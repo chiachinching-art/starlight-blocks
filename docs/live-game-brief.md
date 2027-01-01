@@ -1,6 +1,6 @@
 # Starlight Blocks — Live Game Brief
 
-**Status:** v1 Published Live & Verified (26/26 logic & multiplayer tests + headless Chrome checks at 390×844 & 1280×720, 4 screenshots captured)  
+**Status:** v1.1 Verified & Ready (26/26 logic & multiplayer tests + 7/7 headless Chrome checks at 390×844 & 1280×720, bigger portrait board, fast thumb pads, 15s instant-cooldown Skills, 2-slot rotating Trick Shop & arcade juice)  
 **Live Game URL:** https://chiachinching-art.github.io/starlight-blocks/  
 **Last Updated:** 2027-01-01  
 **Language & Tone:** 100% British English, cheerful storybook charm inspired by Starlight Meadows  
@@ -10,31 +10,32 @@
 
 ## 1. What Starlight Blocks Is
 
-Starlight Blocks is a joyful 2–4 player PvP Tetris web game designed so young children, casual family members, and experienced Tetris players can play together fairly on phones, tablets, or computers. Every match starts completely fresh on equal footing, with gentle per-player difficulty settings, cheering starter Pets, 2 rechargeable Skills, and a 1-tap Match Coin Trick Shop.
+Starlight Blocks is a joyful 2–4 player PvP Tetris web game designed so young children, casual family members, and experienced Tetris players can play together fairly on phones, tablets, or computers. Every match starts completely fresh on equal footing, with gentle per-player difficulty settings, cheering starter Pets, 2 instant-cooldown Skills (ready from 0:00 with a 15-second cooldown), and a 2-slot rotating Match Coin Trick Shop.
 
 ---
 
-## 2. Visual Style & Starter Pets
+## 2. Visual Style, Storybook Stage & Arcade Juice
 
-- **2.5D Storybook Diorama:** A straight-on 10-column wooden board framed over the sunlit Windmill Meadow scene, with chunky glossy bevelled blocks, crisp warm dark-brown outlines, bouncy land-squish, an exact-shape glowing landing shadow, and sparkly line-clear bursts.
+- **2.5D Storybook Diorama:** A straight-on 10-column wooden board framed over the sunlit Windmill Meadow scene with gently turning windmill blades, drifting sunlit sparkles, warm lantern gems along the oak frame that pulse amber/red when the stack climbs high, chunky glossy bevelled blocks, crisp warm dark-brown outlines, bouncy land-squish, an exact-shape glowing landing shadow, and sparkly line-clear bursts.
+- **Arcade Impact & Punchier PvP Drama:** Glowing drop streaks and a subtle board thump on Hard Drop, chunky bouncy callouts ("DOUBLE!", "TRIPLE!", "STARLIGHT!", "COMBO x2/x3!"), shiny gold coins visibly flying out of cleared lines into the Match Coin pouch, crisp edge-warning flashes on incoming attacks, brighter curved spell arcs with playful starburst impacts, and cheeky bounce/shake reactions on rival mini-boards when hit.
 - **4 Selectable Starter Pets:**
   - **Sparky** (Sky-Dragon)
   - **Bloop** (Crown Slime)
   - **Mocha** (Owlet)
   - **Rexy** (Baby Dino)
-- Pets perch beside the board, hop happily on line clears, launch visible curved flying spell arcs toward rival boards, and show short British English cheer bubbles ("Yay!", "Super star!", "Fresh start!", "You got this!").
+- Pets sit on a cosy wooden perch beside the board, hop happily on line clears and combos, launch visible curved flying spell arcs toward rival boards, and show short British English cheer bubbles ("Yay!", "Super star!", "Fresh start!", "You got this!").
 
 ---
 
 ## 3. Controls & Layouts
 
-- **Phone Portrait First (Option A Two-Thumb Layout):**
-  - Top band: 1 larger rival board (1v1) or 2–3 compact rival mini-boards (3–4 players) with live stack silhouettes, green/amber/red danger glow, Pet badges, Golden Hearts, and target badge.
-  - Middle stage: Main 10-column wooden board, vertical NEXT (3 pieces) strip, and cheering Pet.
-  - Lower action strip (with a clear breathing gap above the thumb pads): 3-slot glowing Quick-Buy Trick Shop, Match Coin pouch, and 2 rechargeable Skill buttons.
-  - Bottom curved thumb arc: Left/Right pads + Soft Drop tucked below on the left; extra-big Rotate + Hard Drop along the upper-left curve + HOLD neatly above Rotate on the right.
+- **Phone Portrait First (Option A Two-Thumb Layout, 390×844):**
+  - Top band: 1 larger rival board (1v1) or 2–3 compact rival mini-boards (3–4 players) with live stack silhouettes, full bot names (no clipping), green/amber/red danger glow, Pet badges, Golden Hearts, and target badge.
+  - Middle stage: A ~28% larger 10-column wooden board (250×485px) paired with a neat right column holding vertical NEXT (3 pieces), your Hearts & Stars, cheering Pet on a wooden perch, and 2 big chunky Skill buttons stacked directly underneath.
+  - Lower bar (with a clear 15px breathing gap above the thumb pads): Match Coin pouch (crisp dark-brown outlined gold coin) and 2 larger rotating Quick-Buy Trick slots.
+  - Bottom curved thumb arc: Enlarged, fast-reaction Left/Right pads + Soft Drop below on the left; extra-big Rotate + Hard Drop along the upper-left curve + HOLD neatly above Rotate on the right.
   - **Comfort Settings (Saved Locally):** Flip Left/Right (left-handed mode) and Compact / Wide thumb spacing.
-- **Desktop / Tablet Horizontal View:** Spacious side-by-side arena with full keyboard controls.
+- **Desktop / Tablet Horizontal View (1280×720):** Spacious side-by-side arena with the 2-slot rotating Trick Shop and bold keyboard control key caps on the left, the main board + NEXT + Pet + 2 instant-cooldown Skills in the centre, and rival mini-boards on the right.
 
 ---
 
@@ -52,12 +53,12 @@ Starlight Blocks is a joyful 2–4 player PvP Tetris web game designed so young 
 
 ---
 
-## 5. Fresh-Start Powers (Reset to 0 Every Match)
+## 5. Fresh-Start Powers (Reset Every Match)
 
-- **2 Pre-Match Skill Slots (Pick 2 of 6, recharged by clearing lines):**
+- **2 Pre-Match Skill Slots (Pick 2 of 6 — Ready at 0:00 with 15-Second Cooldown):**
   - *Defence:* **Star Sweep** (clear bottom 2 rows), **Bubble Shield** (block next attack/trick), **Golden 1×1 Drop** (instant 1×1 helper cube).
   - *Mischief:* **Frost Lock** (freeze rival's Next preview in ice), **Meteor Bump** (push 2 messy rows with sparks), **Slime Splat** (wobbly slime patch over a small corner of rival's board for ~4s).
-- **3-Slot Quick-Buy Trick Shop (1-tap buy & fire, Match Coins reset to 0 every match):**
+- **2-Slot Rotating Quick-Buy Trick Shop (1-tap buy & fire, rotates on purchase or every ~15s, Match Coins reset to 0 every match):**
   - **Giggle Twist (3 coins):** Spins rival's falling piece once *(Kid: spins their Next piece before drop)*.
   - **Mystery Ribbon (4 coins):** Wraps rival's next 2 pieces in gift boxes *(Kid: 1 piece with width sparkle clue)*.
   - **Magnet Fix (5 coins):** Smooths jagged gaps on your own board.
@@ -71,4 +72,5 @@ Starlight Blocks is a joyful 2–4 player PvP Tetris web game designed so young 
 | Version / Milestone | Summary | Status |
 |---|---|---|
 | **Setup & v1 Design** | Separated Starlight Blocks into its own folder beside Starlight Meadows, locked in v1 design rules, created session handoff & Live Game Brief. | Done |
-| **v1 Build & Verification** | Complete playable v1: 2.5D Windmill Meadow diorama & 4 cheering Pets, Option A two-thumb portrait (390×844) + desktop (1280×720), Flip Left/Right & Compact/Wide toggles, Kid/Family/Pro rules (All-Pro Bo3 Knockout + Counter & Cancel vs Mixed Heart Rescue + 3:00 fair tie-break + Side-line Supporters), 6 Skills, 5 Quick-Buy Tricks with Kid variants, Pure Classic toggle, 1–3 Friendly Bots, and 4-character Room Code multiplayer with full power/KO sync & Bot takeover. Passed 26/26 tests & full browser checks with 0 errors and 4 review screenshots saved to `testing result/`. | Done |
+| **v1 Build & Verification** | Complete playable v1 with Windmill Meadow diorama, 4 Pets, Option A portrait & desktop layouts, fair Kid/Family/Pro rules, 6 Skills, 5 Quick-Buy Tricks, Pure Classic toggle, Bots & 4-character Room Code multiplayer. Passed 26/26 tests & browser checks. | Done |
+| **v1.1 Playability & Juice Upgrade** | Grew portrait board by ~28% (`250×485px`), enlarged fast-reaction thumb pads with a 15px gap, switched Skills to instant 0:00 ready with a 15s cooldown sweep stacked under the Pet, simplified lower bar to Coins + 2 rotating Trick slots (rotates on buy or ~15s), added Hard Drop streaks/thump, bouncy callouts, flying coins, turning windmill blades, lantern gems, Pet wooden perch, attack flashes/bursts/rival shakes, full bot names (`Bramble`), outlined coin icon & bold desktop key caps. Passed 26/26 logic tests & 7/7 Chrome visual checks. | Done |

@@ -27,9 +27,8 @@
 
   function buildInitialTrickSlots() {
     return [
-      { trickId: 'giggle_twist', cooldown: 0 },
-      { trickId: 'magnet_fix', cooldown: 0 },
-      { trickId: 'mirror_flip', cooldown: 0 },
+      { trickId: 'giggle_twist', cooldown: 0, rotateTimer: C.TRICK_ROTATE_SEC, rotateSeq: 0 },
+      { trickId: 'row_scrambler', cooldown: 0, rotateTimer: C.TRICK_ROTATE_SEC, rotateSeq: 0 },
     ];
   }
 
@@ -77,8 +76,31 @@
       colour: o.colour || '#ffd94a',
       label: o.label || '',
       timer: 0,
-      duration: o.duration || 0.68,
+      duration: o.duration || 0.62,
+      impactSpawned: false,
     });
+  }
+
+  function spawnFlyingCoins(match, playerId, count, rowAvg) {
+    if (!count || count <= 0) return;
+    const n = Math.min(6, count);
+    for (let i = 0; i < n; i++) {
+      match.flyingCoins.push({
+        id: ++match.arcSeq,
+        playerId,
+        row: rowAvg != null ? rowAvg : 16,
+        colOffset: (i - (n - 1) / 2) * 0.12,
+        timer: -i * 0.06,
+        duration: 0.56,
+      });
+    }
+    if (match.flyingCoins.length > 24) match.flyingCoins.splice(0, match.flyingCoins.length - 24);
+  }
+
+  function markTargetHit(target) {
+    if (!target) return;
+    target.hitShakeTimer = Math.max(target.hitShakeTimer || 0, C.RIVAL_HIT_SHAKE_SEC);
+    target.edgeFlashTimer = Math.max(target.edgeFlashTimer || 0, C.EDGE_FLASH_SEC);
   }
 
   function initPlayerForRound(player, mode, pureClassic, rng) {
@@ -96,7 +118,8 @@
     player.isSupporter = false;
     player.supporterCooldown = 0;
     player.coins = 0;
-    player.skillCharges = [0, 0];
+    // v1.1: Both pre-selected Skills start fully ready & glowing at 0:00 (15s cooldown after use)
+    player.skillCooldowns = [0, 0];
     player.trickSlots = buildInitialTrickSlots();
     player.petHopTimer = 0;
     player.petAtkTimer = 0;
@@ -104,6 +127,9 @@
     player.petBubbleTimer = 0;
     player.rescueFlashTimer = 0;
     player.shieldPopTimer = 0;
+    player.hitShakeTimer = 0;
+    player.edgeFlashTimer = 0;
+    player.coinBounceTimer = 0;
     player.whiteFlag = false;
   }
 
@@ -154,6 +180,8 @@
       finishReason: '',
       players,
       spellArcs: [],
+      impactBursts: [],
+      flyingCoins: [],
       arcSeq: 0,
       eventSeq: 0,
       supporterToasts: [],
@@ -233,6 +261,7 @@
       pushEvent(match, { type: 'shield_block', by: target.id, from: attacker.id });
       return { delivered: 0, blocked: true };
     }
+    if (res.queued > 0) markTargetHit(target);
     pushEvent(match, { type: 'garbage', from: attacker.id, to: target.id, rows: res.queued });
     return { delivered: res.queued, blocked: false };
   }
@@ -314,14 +343,13 @@
     pushEvent(match, { type: 'lock', playerId: player.id, linesCleared: res.linesCleared || 0 });
     if (res.linesCleared > 0) {
       const pet = C.PETS[player.petId];
-      if (!match.pureClassic) {
-        player.coins += res.coinsEarned || 0;
-        for (let i = 0; i < 2; i++) {
-          const sk = C.SKILLS[player.skills[i]];
-          if (sk) {
-            player.skillCharges[i] = Math.min(sk.chargeLines, player.skillCharges[i] + res.linesCleared);
-          }
-        }
+      if (!match.pureClassic && res.coinsEarned > 0) {
+        player.coins += res.coinsEarned;
+        player.coinBounceTimer = 0.35;
+        const avgRow = Array.isArray(res.clearedRows) && res.clearedRows.length
+          ? res.clearedRows.reduce((a, b) => a + b, 0) / res.clearedRows.length
+          : 16;
+        spawnFlyingCoins(match, player.id, res.coinsEarned, avgRow);
       }
       if (res.countered) {
         triggerCheer(player, pick(C.CHEER_BUBBLES.counter, match.rng), { hop: true, attack: true });
@@ -406,14 +434,14 @@
     const skillId = p.skills[slotIdx];
     const sk = C.SKILLS[skillId];
     if (!sk) return { ok: false, reason: 'unknown_skill' };
-    if (p.skillCharges[slotIdx] < sk.chargeLines) return { ok: false, reason: 'not_charged' };
+    if (p.skillCooldowns[slotIdx] > 0) return { ok: false, reason: 'cooldown' };
 
     if (sk.target === 'rival') {
       const targetId = resolveTargetId(match, p.id);
       const target = getPlayer(match, targetId);
       if (!target) return { ok: false, reason: 'no_target' };
 
-      p.skillCharges[slotIdx] = 0;
+      p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
       const isKid = target.difficulty === 'kid';
       triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
 
@@ -445,11 +473,12 @@
         target.board.slimeSplatKid = isKid;
         target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
       }
+      markTargetHit(target);
       pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
       return { ok: true, skillId, targetId: target.id, effect: { applied: true, isKid } };
     }
 
-    p.skillCharges[slotIdx] = 0;
+    p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
 
     if (skillId === 'star_sweep') {
       const res = B.applyStarSweep(p.board);
@@ -494,6 +523,7 @@
 
     p.coins -= trick.cost;
     slot.cooldown = C.TRICK_REFRESH_SEC;
+    slot.rotateTimer = C.TRICK_ROTATE_SEC;
     slot.pendingNextId = pickNextTrickForSlot(p.trickSlots, slotIdx, match.rng);
 
     if (trickId === 'magnet_fix') {
@@ -539,6 +569,7 @@
       }
     }
 
+    markTargetHit(target);
     pushEvent(match, { type: 'trick', playerId: p.id, trickId, targetId: target.id, isKid });
     return { ok: true, trickId, targetId: target.id, effect };
   }
@@ -577,6 +608,7 @@
         target.board.slimeSplatKid = isKid;
         target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
       }
+      markTargetHit(target);
       return { ok: true };
     }
     if (payload.kind === 'trick') {
@@ -600,6 +632,7 @@
         if (isKid) target.board.rainbowWaveTimer = 4.0;
         else target.board.mirrorFlipTimer = 5.0;
       }
+      markTargetHit(target);
       return { ok: true };
     }
     return { ok: false };
@@ -630,6 +663,8 @@
     match.status = 'playing';
     match.roundTransitionTimer = 0;
     match.spellArcs = [];
+    match.impactBursts = [];
+    match.flyingCoins = [];
     for (let i = 0; i < match.players.length; i++) {
       const p = match.players[i];
       initPlayerForRound(
@@ -654,6 +689,8 @@
     match.lastRoundWinnerId = null;
     match.finishReason = '';
     match.spellArcs = [];
+    match.impactBursts = [];
+    match.flyingCoins = [];
     match.supporterToasts = [];
     for (let i = 0; i < match.players.length; i++) {
       const p = match.players[i];
@@ -667,11 +704,35 @@
   function stepMatch(match, dt, softDropMap) {
     const safeDt = Math.max(0, Math.min(0.1, dt || 0));
 
-    // Advance flying spell arcs & supporter toasts even during round transition
+    // Advance flying spell arcs, impact bursts, flying coins & supporter toasts
     for (let i = match.spellArcs.length - 1; i >= 0; i--) {
-      match.spellArcs[i].timer += safeDt;
-      if (match.spellArcs[i].timer >= match.spellArcs[i].duration) {
+      const arc = match.spellArcs[i];
+      arc.timer += safeDt;
+      if (arc.timer >= arc.duration) {
+        if (!arc.impactSpawned) {
+          arc.impactSpawned = true;
+          match.impactBursts.push({
+            id: ++match.arcSeq,
+            targetId: arc.toId,
+            colour: arc.colour || '#ffd94a',
+            icon: arc.icon || '✨',
+            timer: 0,
+            duration: 0.44,
+          });
+        }
         match.spellArcs.splice(i, 1);
+      }
+    }
+    for (let i = match.impactBursts.length - 1; i >= 0; i--) {
+      match.impactBursts[i].timer += safeDt;
+      if (match.impactBursts[i].timer >= match.impactBursts[i].duration) {
+        match.impactBursts.splice(i, 1);
+      }
+    }
+    for (let i = match.flyingCoins.length - 1; i >= 0; i--) {
+      match.flyingCoins[i].timer += safeDt;
+      if (match.flyingCoins[i].timer >= match.flyingCoins[i].duration) {
+        match.flyingCoins.splice(i, 1);
       }
     }
     for (let i = match.supporterToasts.length - 1; i >= 0; i--) {
@@ -700,8 +761,19 @@
       }
       if (p.rescueFlashTimer > 0) p.rescueFlashTimer = Math.max(0, p.rescueFlashTimer - safeDt);
       if (p.shieldPopTimer > 0) p.shieldPopTimer = Math.max(0, p.shieldPopTimer - safeDt);
+      if (p.hitShakeTimer > 0) p.hitShakeTimer = Math.max(0, p.hitShakeTimer - safeDt);
+      if (p.edgeFlashTimer > 0) p.edgeFlashTimer = Math.max(0, p.edgeFlashTimer - safeDt);
+      if (p.coinBounceTimer > 0) p.coinBounceTimer = Math.max(0, p.coinBounceTimer - safeDt);
       if (p.supporterCooldown > 0) p.supporterCooldown = Math.max(0, p.supporterCooldown - safeDt);
 
+      // Tick 15-second Skill cooldowns
+      for (let k = 0; k < 2; k++) {
+        if (p.skillCooldowns[k] > 0) {
+          p.skillCooldowns[k] = Math.max(0, p.skillCooldowns[k] - safeDt);
+        }
+      }
+
+      // Tick 2-slot Rotating Trick Shop (post-purchase refresh & ~15s auto-rotation)
       for (let s = 0; s < p.trickSlots.length; s++) {
         const slot = p.trickSlots[s];
         if (slot.cooldown > 0) {
@@ -709,6 +781,15 @@
           if (slot.cooldown === 0 && slot.pendingNextId) {
             slot.trickId = slot.pendingNextId;
             slot.pendingNextId = null;
+            slot.rotateTimer = C.TRICK_ROTATE_SEC;
+            slot.rotateSeq = (slot.rotateSeq || 0) + 1;
+          }
+        } else if (!match.pureClassic) {
+          slot.rotateTimer = (slot.rotateTimer != null ? slot.rotateTimer : C.TRICK_ROTATE_SEC) - safeDt;
+          if (slot.rotateTimer <= 0) {
+            slot.trickId = pickNextTrickForSlot(p.trickSlots, s, match.rng);
+            slot.rotateTimer = C.TRICK_ROTATE_SEC;
+            slot.rotateSeq = (slot.rotateSeq || 0) + 1;
           }
         }
       }

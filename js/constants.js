@@ -20,7 +20,14 @@
   const CLEAR_FLASH_SEC = 0.22;
   const RESCUE_IMMUNITY_SEC = 2.0;
   const SUPPORTER_COOLDOWN_SEC = 1.5;
-  const TRICK_REFRESH_SEC = 0.8;
+  const SKILL_COOLDOWN_SEC = 15.0;
+  const TRICK_REFRESH_SEC = 0.65;
+  const TRICK_ROTATE_SEC = 15.0;
+  const BOARD_THUMP_SEC = 0.16;
+  const DROP_STREAK_SEC = 0.22;
+  const CALLOUT_SEC = 1.15;
+  const EDGE_FLASH_SEC = 0.55;
+  const RIVAL_HIT_SHAKE_SEC = 0.42;
 
   // Classic 7-bag tetrominoes + Kid/Skill 1x1 Golden Helper Cube
   // Each shape stores 4 rotation states as [x, y] offsets in a small local bounding box.
@@ -396,11 +403,11 @@
     },
   };
 
-  // Balanced pools for the 3 Quick-Buy Trick Shop slots (never duplicates across slots)
+  // Balanced pools for the 2 Quick-Buy Trick Shop slots (never duplicates across slots)
+  // Slot 0: quick low-cost trick (3-5 coins); Slot 1: higher-impact cheeky trick (5-10 coins)
   const TRICK_SLOT_POOLS = [
-    ['giggle_twist', 'mystery_ribbon'],
-    ['magnet_fix', 'row_scrambler'],
-    ['mirror_flip', 'row_scrambler', 'mystery_ribbon', 'giggle_twist', 'magnet_fix'],
+    ['giggle_twist', 'mystery_ribbon', 'magnet_fix'],
+    ['row_scrambler', 'mirror_flip', 'magnet_fix'],
   ];
 
   const SUPPORTER_STICKERS = [
@@ -446,7 +453,14 @@
     CLEAR_FLASH_SEC,
     RESCUE_IMMUNITY_SEC,
     SUPPORTER_COOLDOWN_SEC,
+    SKILL_COOLDOWN_SEC,
     TRICK_REFRESH_SEC,
+    TRICK_ROTATE_SEC,
+    BOARD_THUMP_SEC,
+    DROP_STREAK_SEC,
+    CALLOUT_SEC,
+    EDGE_FLASH_SEC,
+    RIVAL_HIT_SHAKE_SEC,
     PIECES,
     GARBAGE_STYLE,
     CODE_TO_STYLE,

@@ -176,6 +176,9 @@
       nextInitialRot: 0,
       squishTimer: 0,
       squishCells: [],
+      thumpTimer: 0,
+      dropStreaks: [],
+      callouts: [],
       clearFlashTimer: 0,
       clearFlashRows: [],
       sparkleBursts: [],
@@ -432,6 +435,28 @@
       board.linesClearedTotal += linesCleared;
       board.score += [0, 100, 300, 500, 800][Math.min(4, linesCleared)] * Math.max(1, board.combo);
 
+      // Chunky bouncy arcade callouts for multi-line clears & combos
+      const clearRowAvg = fullRows.reduce((s, r) => s + (r - C.BUFFER_ROWS), 0) / fullRows.length;
+      if (linesCleared >= 4) {
+        board.callouts.push({ text: 'STARLIGHT!', colour: '#ffd94a', accent: '#ff7086', row: clearRowAvg, timer: C.CALLOUT_SEC, maxTimer: C.CALLOUT_SEC, big: true });
+      } else if (linesCleared === 3) {
+        board.callouts.push({ text: 'TRIPLE!', colour: '#ff9d47', accent: '#fff3a8', row: clearRowAvg, timer: C.CALLOUT_SEC, maxTimer: C.CALLOUT_SEC, big: true });
+      } else if (linesCleared === 2) {
+        board.callouts.push({ text: 'DOUBLE!', colour: '#5cc9ff', accent: '#fff9e6', row: clearRowAvg, timer: C.CALLOUT_SEC, maxTimer: C.CALLOUT_SEC, big: false });
+      }
+      if (board.combo >= 2) {
+        board.callouts.push({
+          text: `COMBO x${board.combo}!`,
+          colour: '#6ce077',
+          accent: '#fffbe0',
+          row: Math.max(2, clearRowAvg - (linesCleared >= 2 ? 2.2 : 0.6)),
+          timer: C.CALLOUT_SEC,
+          maxTimer: C.CALLOUT_SEC,
+          big: board.combo >= 3,
+        });
+      }
+      if (board.callouts.length > 3) board.callouts.splice(0, board.callouts.length - 3);
+
       const baseAttack = C.LINE_ATTACK_TABLE[Math.min(4, linesCleared)] || 0;
       const comboBonus = board.combo >= 3 ? Math.min(2, board.combo - 2) : (board.combo === 2 && linesCleared === 1 ? 1 : 0);
       let rawAttack = baseAttack + comboBonus;
@@ -464,6 +489,7 @@
     return {
       locked: true,
       linesCleared,
+      clearedRows: fullRows.map((r) => r - C.BUFFER_ROWS),
       attackSent,
       cancelledRows,
       countered,
@@ -475,9 +501,38 @@
 
   function hardDrop(board) {
     if (!board.active) return lockActivePiece(board);
+    const def = C.PIECES[board.active.type];
+    const startCells = getActiveCells(board.active);
     const ghost = computeGhostPiece(board);
+    if (ghost.dropDistance >= 2 && def) {
+      const cols = new Map();
+      for (let i = 0; i < startCells.length; i++) {
+        const c = startCells[i];
+        const topVis = Math.max(0, c.y - C.BUFFER_ROWS);
+        const botVis = Math.min(C.VISIBLE_ROWS - 1, c.y + ghost.dropDistance - C.BUFFER_ROWS);
+        const prev = cols.get(c.x);
+        if (!prev) cols.set(c.x, { topVis, botVis });
+        else {
+          prev.topVis = Math.min(prev.topVis, topVis);
+          prev.botVis = Math.max(prev.botVis, botVis);
+        }
+      }
+      cols.forEach((span, colX) => {
+        board.dropStreaks.push({
+          x: colX,
+          yStart: span.topVis,
+          yEnd: span.botVis,
+          colour: def.fill,
+          highlight: def.highlight,
+          timer: C.DROP_STREAK_SEC,
+          maxTimer: C.DROP_STREAK_SEC,
+        });
+      });
+      if (board.dropStreaks.length > 16) board.dropStreaks.splice(0, board.dropStreaks.length - 16);
+    }
     board.active.y += ghost.dropDistance;
     board.score += ghost.dropDistance * 2;
+    board.thumpTimer = C.BOARD_THUMP_SEC;
     return lockActivePiece(board);
   }
 
@@ -492,6 +547,7 @@
     board.elapsedSec += safeDt;
 
     if (board.squishTimer > 0) board.squishTimer = Math.max(0, board.squishTimer - safeDt);
+    if (board.thumpTimer > 0) board.thumpTimer = Math.max(0, board.thumpTimer - safeDt);
     if (board.clearFlashTimer > 0) board.clearFlashTimer = Math.max(0, board.clearFlashTimer - safeDt);
     if (board.rescueImmunityTimer > 0) board.rescueImmunityTimer = Math.max(0, board.rescueImmunityTimer - safeDt);
     if (board.frostLockTimer > 0) board.frostLockTimer = Math.max(0, board.frostLockTimer - safeDt);
@@ -499,6 +555,14 @@
     if (board.mirrorFlipTimer > 0) board.mirrorFlipTimer = Math.max(0, board.mirrorFlipTimer - safeDt);
     if (board.rainbowWaveTimer > 0) board.rainbowWaveTimer = Math.max(0, board.rainbowWaveTimer - safeDt);
 
+    for (let i = board.dropStreaks.length - 1; i >= 0; i--) {
+      board.dropStreaks[i].timer -= safeDt;
+      if (board.dropStreaks[i].timer <= 0) board.dropStreaks.splice(i, 1);
+    }
+    for (let i = board.callouts.length - 1; i >= 0; i--) {
+      board.callouts[i].timer -= safeDt;
+      if (board.callouts[i].timer <= 0) board.callouts.splice(i, 1);
+    }
     for (let i = board.sparkleBursts.length - 1; i >= 0; i--) {
       board.sparkleBursts[i].timer -= safeDt;
       if (board.sparkleBursts[i].timer <= 0) board.sparkleBursts.splice(i, 1);

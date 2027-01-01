@@ -18,7 +18,6 @@ These rules apply to **every session** working in this project folder.
   2. Concise notes on what changed and any remaining known issues / next steps.
 - **Keep `HANDOFF.md` lean (< ~200 lines):** Summarize older milestones so session-start context stays fast.
 - **Sync live Google Doc for Gemini Notebook:** Whenever `HANDOFF.md` is updated for a new version or milestone, also refresh the plain-English **Starlight Blocks — Live Game Brief** Google Doc (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`) via `gdocs mutate import-md "docs/live-game-brief.md" --update 1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4 --auto-fit-tables` so the owner's Gemini Notebook stays automatically up to date.
-- **Embed requested screenshots in Google Doc (and clean up next stage):** Whenever a prompt asks to produce development screenshots, embed them directly into the **Starlight Blocks — Live Game Brief** Google Doc (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`) under a **"Latest Stage Screenshots"** section (via `gdocs mutate insert-image-from-file`) so Gemini Notebook can inspect them. Once that stage is complete, the next session may delete/clear those old screenshots when updating progress (e.g., refreshing the doc cleanly on the next milestone).
 
 ## 2. Architecture & Asset Hygiene
 - **Vanilla stack only:** Pure HTML, CSS, and JS (`window.StarlightBlocks*` modules), **zero build step**, fast load on phones and desktops.

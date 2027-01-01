@@ -275,14 +275,33 @@ async function checkPortraitGeometry(cdp, label) {
     await capture(cdp, '01_lobby_390x844.png');
     checks.push('Lobby 390x844 clean (4 Pet sprites, 6 skills, 100% British English)');
 
-    // 2. 4-Player Mobile Portrait Mid-Match (390x844) + Comfort Toggles + Trick Shop + Spell Arc
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, coins: 9 })`);
+    // 2. 4-Player Mobile Portrait Mid-Match (390x844) + Bigger Board + 15s Skills + 2-Slot Shop + Arcade Juice
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, withCallout: 'DOUBLE!', withFlyingCoins: true, coins: 9, skillCooldowns: [0, 11.2] })`);
     await wait(300);
 
     const gNormal = await checkPortraitGeometry(cdp, '4P Portrait Normal Compact');
+    assert(gNormal.rects.mainBoardCanvas.h >= 460 && gNormal.rects.mainBoardCanvas.w >= 235, `Expected bigger v1.1 board (~25-35% larger than 196x382), got ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}`);
+    assert(gNormal.rects.btnRotate.w >= 90 && gNormal.rects.btnLeft.w >= 74, `Expected larger v1.1 thumb pads, got Rotate=${Math.round(gNormal.rects.btnRotate.w)}px Left=${Math.round(gNormal.rects.btnLeft.w)}px`);
     assert(gNormal.rects.btnLeft.x < gNormal.rects.btnRotate.x, 'Normal layout puts Move left of Rotate');
     assert(gNormal.rects.btnHold.b <= gNormal.rects.btnRotate.y + 2, 'HOLD sits neatly above Rotate');
     assert(gNormal.rects.btnHardDrop.r <= gNormal.rects.btnRotate.x + 2, 'Hard Drop sits left of Rotate along curve');
+
+    // Verify right column split (NEXT -> Pet -> 2 big Skill buttons), 2-slot Trick Shop, and full bot names (e.g. Bramble)
+    const v11Check = await evalJs(cdp, `(() => {
+      const nextR = document.getElementById('nextQueueCanvas').getBoundingClientRect();
+      const petR = document.getElementById('petStageWrap').getBoundingClientRect();
+      const skillsR = document.getElementById('skillButtonsRow').getBoundingClientRect();
+      const trickCount = document.querySelectorAll('#trickShopRow .trick-btn').length;
+      const skillCount = document.querySelectorAll('#skillButtonsRow .skill-btn').length;
+      const names = Array.from(document.querySelectorAll('.rival-name')).map(n => ({ text: n.textContent, clipped: n.scrollWidth > n.clientWidth + 1 }));
+      const badges = Array.from(document.querySelectorAll('#skillButtonsRow .skill-cd-badge')).map(b => b.textContent);
+      return { nextAbovePet: nextR.bottom <= petR.top + 40, skillsBelowPet: skillsR.top >= petR.bottom - 4, trickCount, skillCount, names, badges };
+    })()`);
+    assert(v11Check.trickCount === 2, `Expected 2 Trick Shop slots, got ${v11Check.trickCount}`);
+    assert(v11Check.skillCount === 2, `Expected 2 Skill buttons below Pet, got ${v11Check.skillCount}`);
+    assert(v11Check.skillsBelowPet, 'Skill buttons must sit neatly beneath the Pet in right column');
+    assert(v11Check.names.every(n => !n.clipped), `Bot name clipped on 4P portrait rival card: ${JSON.stringify(v11Check.names)}`);
+    assert(v11Check.badges[0] === 'READY' && /\ds/.test(v11Check.badges[1]), `Expected READY and countdown badge on Skills, got ${JSON.stringify(v11Check.badges)}`);
 
     // Exact landing shadow check
     const ghostCheck = await evalJs(cdp, `window.__SB_TEST__.getState()`);
@@ -290,7 +309,7 @@ async function checkPortraitGeometry(cdp, label) {
     assert(ghostCheck.spellArcCount >= 1, 'Flying spell arc active');
 
     await capture(cdp, '02_4p_portrait_midmatch_390x844.png');
-    checks.push(`4P Portrait 390x844 clean (breathing gap ${gNormal.breathingGap.toFixed(0)}px, 0 overlaps, 0 clipping)`);
+    checks.push(`4P Portrait 390x844 clean (board ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}px, gap ${gNormal.breathingGap.toFixed(0)}px, full names, 2-slot shop & 15s Skills)`);
 
     // Test all 4 Flip x Spacing combinations in 4P Portrait
     for (const [flip, sp] of [[false, 'wide'], [true, 'compact'], [true, 'wide'], [false, 'compact']]) {
@@ -302,18 +321,33 @@ async function checkPortraitGeometry(cdp, label) {
     }
     checks.push('All 4 Flip Left/Right × Compact/Wide combos verified in 4P with 0 clipping/overlap');
 
-    // Test 1-tap Trick Shop buy without pausing/popup + Rematch resets coins to 0
+    // Test fresh 0:00 Skills fire immediately -> 15s cooldown, 1-tap Trick Shop buy & ~15s rotation + Rematch resets coins to 0
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 10, skillCooldowns: [0, 0] })`);
+    const skInit = await evalJs(cdp, `window.__SB_TEST__.getState().skillCooldowns`);
+    assert(skInit[0] === 0 && skInit[1] === 0, `Skills must start ready at 0:00, got ${JSON.stringify(skInit)}`);
+    const skUse = await evalJs(cdp, `window.__SB_TEST__.useSkillSlot(0)`);
+    const skAfter = await evalJs(cdp, `window.__SB_TEST__.getState().skillCooldowns`);
+    assert(skUse.ok && skAfter[0] > 14, `Skill must fire immediately and start 15s cooldown (got ${JSON.stringify(skAfter)})`);
+
     const beforeCoins = await evalJs(cdp, `window.__SB_TEST__.getState().coins`);
+    const slot0Before = await evalJs(cdp, `window.__SB_TEST__.getState().trickSlots[0].trickId`);
     const buyRes = await evalJs(cdp, `window.__SB_TEST__.buyTrickSlot(0)`);
     const afterCoins = await evalJs(cdp, `window.__SB_TEST__.getState().coins`);
     assert(buyRes.ok && afterCoins < beforeCoins, `1-tap Trick Shop buy failed (${beforeCoins} -> ${afterCoins})`);
+    await evalJs(cdp, `window.__SB_TEST__.stepDemo(0.8)`);
+    const slot0AfterBuy = await evalJs(cdp, `window.__SB_TEST__.getState().trickSlots[0].trickId`);
+    assert(slot0AfterBuy !== slot0Before, `Trick slot 0 should rotate after purchase (${slot0Before} -> ${slot0AfterBuy})`);
+    const slot1BeforeTimer = await evalJs(cdp, `window.__SB_TEST__.getState().trickSlots[1].trickId`);
+    await evalJs(cdp, `window.__SB_TEST__.stepDemo(15.2)`);
+    const slot1AfterTimer = await evalJs(cdp, `window.__SB_TEST__.getState().trickSlots[1].trickId`);
+    assert(slot1AfterTimer !== slot1BeforeTimer, `Unbought Trick slot 1 should rotate after ~15s (${slot1BeforeTimer} -> ${slot1AfterTimer})`);
     await evalJs(cdp, `window.__SB_TEST__.rematch()`);
     const rematchCoins = await evalJs(cdp, `window.__SB_TEST__.getState().coins`);
     assert(rematchCoins === 0, `Rematch must reset Match Coins to 0 (got ${rematchCoins})`);
-    checks.push('1-tap Trick Shop fires cleanly without pop-up & Rematch resets Match Coins to 0');
+    checks.push('15s instant Skills, 2-slot Trick rotation (buy + 15s timer) & Rematch 0-coin reset verified');
 
     // 3. 1v1 Mobile Portrait Mid-Match (390x844)
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 2, populateBoard: true, withSpellArc: false, coins: 6 })`);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 2, populateBoard: true, withSpellArc: false, coins: 6, skillCooldowns: [0, 0] })`);
     await wait(260);
     const g1v1 = await checkPortraitGeometry(cdp, '1v1 Portrait');
     const rivalWidth1v1 = await evalJs(cdp, `document.querySelector('#rivalBand .rival-card').getBoundingClientRect().width`);
@@ -324,22 +358,22 @@ async function checkPortraitGeometry(cdp, label) {
       await wait(60);
       await checkPortraitGeometry(cdp, `1v1 Portrait flip=${flip} spacing=${sp}`);
     }
-    checks.push(`1v1 Portrait 390x844 clean (larger rival board ${Math.round(rivalWidth1v1)}px, breathing gap ${g1v1.breathingGap.toFixed(0)}px, all 4 Flip×Spacing combos clean)`);
+    checks.push(`1v1 Portrait 390x844 clean (larger rival board ${Math.round(rivalWidth1v1)}px, board ${Math.round(g1v1.rects.mainBoardCanvas.w)}x${Math.round(g1v1.rects.mainBoardCanvas.h)}px, gap ${g1v1.breathingGap.toFixed(0)}px)`);
 
-    // 4. Pure Classic hides Action Strip cleanly + Room Code flow
+    // 4. Pure Classic hides Action Strip AND Skill Buttons cleanly + Room Code flow
     await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 2, pureClassic: true })`);
     await wait(120);
-    const classicHidden = await evalJs(cdp, `getComputedStyle(document.getElementById('actionStrip')).display === 'none'`);
-    assert(classicHidden, 'Pure Classic (No Tricks) must hide Action Strip cleanly');
+    const classicHidden = await evalJs(cdp, `getComputedStyle(document.getElementById('actionStrip')).display === 'none' && getComputedStyle(document.getElementById('skillButtonsRow')).display === 'none'`);
+    assert(classicHidden, 'Pure Classic (No Tricks) must hide Action Strip and Skill Buttons cleanly');
 
     await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
     const roomRes = await evalJs(cdp, `window.__SB_TEST__.createMockRoom()`);
     assert(roomRes.code && roomRes.code.length === 4 && !/[IO01]/.test(roomRes.code), `Valid 4-char Room Code generated: ${roomRes.code}`);
-    checks.push(`Pure Classic hides tricks cleanly & Room Code UI generates valid code (${roomRes.code})`);
+    checks.push(`Pure Classic hides tricks & skills cleanly & Room Code UI generates valid code (${roomRes.code})`);
 
     // 5. Desktop 4-Player View (1280x720)
     await setViewport(cdp, 1280, 720, false);
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, coins: 11 })`);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, withCallout: 'STARLIGHT!', withFlyingCoins: true, coins: 11, skillCooldowns: [0, 8.4] })`);
     await wait(320);
 
     const deskGeom = await evalJs(cdp, `(() => {

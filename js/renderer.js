@@ -223,7 +223,111 @@
       ctx.strokeStyle = OUTLINE;
       ctx.stroke();
     }
+
+    // Warm lantern gems embedded along left & right wooden rails (pulse amber/red on high stack)
+    const gemPulse = dangerLevel === 'red'
+      ? 0.55 + 0.45 * Math.sin(timeSec * 8.5)
+      : dangerLevel === 'amber'
+        ? 0.55 + 0.45 * Math.sin(timeSec * 4.8)
+        : 0.72 + 0.28 * Math.sin(timeSec * 2.2);
+    const gemFill = dangerLevel === 'red'
+      ? '#ff4d63'
+      : dangerLevel === 'amber'
+        ? '#ffb72b'
+        : '#ffe26a';
+    const gemGlow = dangerLevel === 'red'
+      ? `rgba(255, 70, 92, ${0.65 + 0.35 * gemPulse})`
+      : dangerLevel === 'amber'
+        ? `rgba(255, 184, 42, ${0.55 + 0.35 * gemPulse})`
+        : `rgba(255, 224, 102, ${0.42 + 0.25 * gemPulse})`;
+    const gemPositions = [
+      [fx + inset, fy + fh * 0.28],
+      [fx + fw - inset, fy + fh * 0.28],
+      [fx + inset, fy + fh * 0.68],
+      [fx + fw - inset, fy + fh * 0.68],
+    ];
+    const gemR = Math.max(3.0, frameW * 0.34);
+    for (let i = 0; i < gemPositions.length; i++) {
+      const [gx0, gy0] = gemPositions[i];
+      ctx.save();
+      ctx.shadowColor = gemGlow;
+      ctx.shadowBlur = dangerLevel === 'green' ? 6 : 11 * gemPulse;
+      ctx.beginPath();
+      ctx.arc(gx0, gy0, gemR, 0, Math.PI * 2);
+      ctx.fillStyle = gemFill;
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(gx0 - gemR * 0.28, gy0 - gemR * 0.28, gemR * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
+  }
+
+  function renderMeadowBackdrop(canvas, timeSec, reducedMotion) {
+    const info = prepCanvas(canvas);
+    if (!info) return;
+    const { ctx, w, h } = info;
+    ctx.clearRect(0, 0, w, h);
+    const t = reducedMotion ? 0 : timeSec;
+
+    // Gently turning storybook windmill blades tucked into the upper-left meadow sky
+    const isDesktop = w >= 900;
+    const wx = isDesktop ? w * 0.26 : w * 0.12;
+    const wy = isDesktop ? h * 0.17 : h * 0.20;
+    const bladeLen = isDesktop ? 56 : 36;
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(t * 0.38);
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 2);
+      // Warm wooden sail arm
+      ctx.strokeStyle = 'rgba(122, 68, 30, 0.55)';
+      ctx.lineWidth = isDesktop ? 3.2 : 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -bladeLen);
+      ctx.stroke();
+      // Cream lattice sail
+      ctx.fillStyle = 'rgba(255, 248, 224, 0.58)';
+      ctx.strokeStyle = 'rgba(116, 66, 30, 0.45)';
+      ctx.lineWidth = 1.4;
+      roundRectPath(ctx, 2, -bladeLen + 2, isDesktop ? 13 : 9, bladeLen * 0.72, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Windmill hub
+    ctx.beginPath();
+    ctx.arc(0, 0, isDesktop ? 5.5 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffe082';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(76, 43, 26, 0.65)';
+    ctx.stroke();
+    ctx.restore();
+
+    // Soft drifting sunlit sparkles across the meadow
+    const count = isDesktop ? 18 : 11;
+    for (let i = 0; i < count; i++) {
+      const seed = i * 1.73 + 0.5;
+      const sx = ((seed * 137.5 + t * (8 + (i % 4) * 3)) % (w + 24)) - 12;
+      const sy = ((seed * 89.3 + Math.sin(t * 0.9 + seed) * 14) % (h * 0.85)) + h * 0.06;
+      const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.4 + seed * 3.1));
+      const r = 2.6 + (i % 3) * 1.3;
+      ctx.save();
+      ctx.globalAlpha = twinkle * 0.7;
+      drawStar(ctx, sx, sy, r * 1.4, r * 0.48, 4);
+      ctx.fillStyle = i % 2 === 0 ? '#fff9cc' : '#ffe37a';
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function renderMainBoard(canvas, player, assets, timeSec) {
@@ -233,14 +337,17 @@
     const board = player.board;
     ctx.clearRect(0, 0, w, h);
 
-    const frameW = Math.max(7, Math.min(11, Math.round(Math.min(w, h) * 0.036)));
+    const frameW = Math.max(7, Math.min(11, Math.round(Math.min(w, h) * 0.034)));
     const availW = w - frameW * 2 - 4;
-    const availH = h - frameW * 2 - 4;
+    const availH = h - frameW * 2 - 8;
     const cell = Math.floor(Math.min(availW / C.COLS, availH / C.VISIBLE_ROWS));
     const gridW = cell * C.COLS;
     const gridH = cell * C.VISIBLE_ROWS;
+    const thumpOffset = board.thumpTimer > 0
+      ? Math.sin((board.thumpTimer / C.BOARD_THUMP_SEC) * Math.PI) * 3.6
+      : 0;
     const gx = Math.round((w - gridW) / 2);
-    const gy = Math.round((h - gridH) / 2);
+    const gy = Math.round((h - gridH) / 2 + thumpOffset);
     const fx = gx - frameW;
     const fy = gy - frameW;
     const fw = gridW + frameW * 2;
@@ -292,6 +399,26 @@
     }
     const squishProgress = board.squishTimer > 0 ? board.squishTimer / C.LAND_SQUISH_SEC : 0;
     const rainbowActive = board.rainbowWaveTimer > 0;
+
+    // Glowing vertical drop streaks on Hard Drop (drawn behind pieces so never obscuring!)
+    if (board.dropStreaks && board.dropStreaks.length) {
+      for (let i = 0; i < board.dropStreaks.length; i++) {
+        const st = board.dropStreaks[i];
+        const alpha = Math.max(0, st.timer / st.maxTimer);
+        const sx = gx + st.x * cell;
+        const syTop = gy + st.yStart * cell;
+        const syBot = gy + (st.yEnd + 1) * cell;
+        const grad = ctx.createLinearGradient(sx, syTop, sx, syBot);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        grad.addColorStop(0.65, st.colour || '#ffd94a');
+        grad.addColorStop(1, st.highlight || '#ffffff');
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.fillStyle = grad;
+        ctx.fillRect(sx + cell * 0.14, syTop, cell * 0.72, Math.max(cell, syBot - syTop));
+        ctx.restore();
+      }
+    }
 
     // Locked blocks
     for (let vy = 0; vy < C.VISIBLE_ROWS; vy++) {
@@ -435,11 +562,55 @@
       }
     }
 
+    // Crisp incoming-attack edge warning flash
+    if (player.edgeFlashTimer > 0) {
+      const fAlpha = Math.min(0.75, (player.edgeFlashTimer / C.EDGE_FLASH_SEC) * 0.85);
+      ctx.save();
+      roundRectPath(ctx, fx - 1, fy - 1, fw + 2, fh + 2, 14);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = `rgba(255, 92, 108, ${fAlpha})`;
+      ctx.shadowColor = '#ff5468';
+      ctx.shadowBlur = 14;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Inner grid crisp border
     roundRectPath(ctx, gx, gy, gridW, gridH, 5);
     ctx.lineWidth = 2;
     ctx.strokeStyle = OUTLINE;
     ctx.stroke();
+
+    // Chunky bouncy arcade callouts ("DOUBLE!", "TRIPLE!", "STARLIGHT!", "COMBO x2/x3!")
+    if (board.callouts && board.callouts.length) {
+      for (let i = 0; i < board.callouts.length; i++) {
+        const co = board.callouts[i];
+        const life = 1 - co.timer / co.maxTimer; // 0 -> 1
+        const popScale = life < 0.18 ? (0.6 + (life / 0.18) * 0.56) : (life < 0.34 ? (1.16 - ((life - 0.18) / 0.16) * 0.16) : 1.0);
+        const alpha = life > 0.72 ? Math.max(0, 1 - (life - 0.72) / 0.28) : 1;
+        // Anchor neatly near the clear zone, clamped away from top active spawn area
+        const cy = gy + Math.max(cell * 4.5, Math.min(gridH - cell * 2.5, (co.row + 0.5) * cell)) - life * 24;
+        const cx = gx + gridW / 2;
+        const fontSize = Math.max(14, Math.min(24, Math.round(cell * (co.big ? 0.92 : 0.78))));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(cx, cy);
+        ctx.scale(popScale, popScale);
+        ctx.font = `900 ${fontSize}px "Trebuchet MS", "Nunito", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 5.5;
+        ctx.strokeStyle = OUTLINE;
+        ctx.strokeText(co.text, 0, 0);
+        const tGrad = ctx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5);
+        tGrad.addColorStop(0, co.accent || '#fffbe0');
+        tGrad.addColorStop(1, co.colour || '#ffd94a');
+        ctx.fillStyle = tGrad;
+        ctx.fillText(co.text, 0, 0);
+        ctx.restore();
+      }
+    }
   }
 
   function drawMiniPiece(ctx, type, cx, cy, cellSize, rot) {
@@ -567,17 +738,38 @@
     const useAtk = player.petAtkTimer > 0;
     const img = assets && (useAtk ? assets[`${pet.id}_atk`] : assets[`${pet.id}_idle`]) || (assets && assets[`${pet.id}_idle`]);
 
-    const bob = Math.sin(timeSec * 3.4) * 2.5;
-    const hop = player.petHopTimer > 0 ? Math.sin((player.petHopTimer / 0.55) * Math.PI) * 14 : 0;
-    const spriteSize = Math.min(w * 0.88, h * 0.66);
+    const bob = Math.sin(timeSec * 3.4) * 2.2;
+    const hopProgress = player.petHopTimer > 0 ? player.petHopTimer / 0.55 : 0;
+    const hop = hopProgress > 0 ? Math.sin(hopProgress * Math.PI) * 16 : 0;
+    const perchY = h - 12;
+    const perchW = Math.min(w - 6, Math.max(66, w * 0.88));
+    const perchX = (w - perchW) / 2;
+    const spriteSize = Math.min(w * 0.86, h * 0.68);
     const sx = (w - spriteSize) / 2;
-    const sy = h - spriteSize - 6 + bob - hop;
+    const sy = perchY - spriteSize + 4 + bob - hop;
 
-    // Ground shadow
     ctx.save();
-    ctx.fillStyle = 'rgba(76, 43, 26, 0.24)';
+    // Cosy wooden perch shelf beneath the cheering Pet
+    const pGrad = ctx.createLinearGradient(perchX, perchY - 4, perchX, perchY + 10);
+    pGrad.addColorStop(0, '#e3a158');
+    pGrad.addColorStop(0.55, '#b96d30');
+    pGrad.addColorStop(1, '#87481c');
+    roundRectPath(ctx, perchX, perchY - 3, perchW, 11, 5.5);
+    ctx.fillStyle = pGrad;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+    // Top highlight on wooden perch
+    ctx.fillStyle = 'rgba(255, 236, 190, 0.55)';
+    roundRectPath(ctx, perchX + 4, perchY - 1, perchW - 8, 2.5, 2);
+    ctx.fill();
+
+    // Soft pet shadow on perch (shrinks slightly during hop)
+    const shScale = Math.max(0.55, 1 - hop / 32);
+    ctx.fillStyle = 'rgba(76, 43, 26, 0.30)';
     ctx.beginPath();
-    ctx.ellipse(w / 2, h - 7, spriteSize * 0.34, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(w / 2, perchY + 1, spriteSize * 0.32 * shScale, 3.6 * shScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (img) {
@@ -677,83 +869,168 @@
     }
   }
 
-  function renderSpellArcs(canvas, spellArcs, anchors, timeSec) {
+  function renderSpellArcs(canvas, spellArcs, impactBursts, flyingCoins, anchors, timeSec) {
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
-    if (!spellArcs || !spellArcs.length || !anchors) return;
+    if (!anchors) return;
 
-    for (let i = 0; i < spellArcs.length; i++) {
-      const arc = spellArcs[i];
-      const from = anchors[arc.fromId];
-      const to = anchors[arc.toId];
-      if (!from || !to) continue;
+    // 1. Brighter curved flying spell arcs
+    if (spellArcs && spellArcs.length) {
+      for (let i = 0; i < spellArcs.length; i++) {
+        const arc = spellArcs[i];
+        const from = anchors[arc.fromId];
+        const to = anchors[arc.toId];
+        if (!from || !to) continue;
 
-      const t = Math.max(0, Math.min(1, arc.timer / arc.duration));
-      // Quadratic Bézier control point curving gracefully across the arena
-      const horizSpan = Math.abs(to.x - from.x);
-      const curveSwing = horizSpan < 80 ? -92 : (from.x <= to.x ? -36 : 36);
-      const midX = (from.x + to.x) / 2 + curveSwing;
-      const midY = Math.min(from.y, to.y) - 52;
+        const t = Math.max(0, Math.min(1, arc.timer / arc.duration));
+        const horizSpan = Math.abs(to.x - from.x);
+        const curveSwing = horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42);
+        const midX = (from.x + to.x) / 2 + curveSwing;
+        const midY = Math.min(from.y, to.y) - 58;
 
-      const pointAt = (u) => {
-        const inv = 1 - u;
-        return {
-          x: inv * inv * from.x + 2 * inv * u * midX + u * u * to.x,
-          y: inv * inv * from.y + 2 * inv * u * midY + u * u * to.y,
+        const pointAt = (u) => {
+          const inv = 1 - u;
+          return {
+            x: inv * inv * from.x + 2 * inv * u * midX + u * u * to.x,
+            y: inv * inv * from.y + 2 * inv * u * midY + u * u * to.y,
+          };
         };
-      };
 
-      // Glowing trail segments
-      ctx.save();
-      ctx.lineCap = 'round';
-      for (let s = 0; s < 6; s++) {
-        const u0 = Math.max(0, t - (s + 1) * 0.055);
-        const u1 = Math.max(0, t - s * 0.055);
-        const p0 = pointAt(u0);
-        const p1 = pointAt(u1);
+        // Bright double-core glowing trail segments
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let s = 0; s < 8; s++) {
+          const u0 = Math.max(0, t - (s + 1) * 0.048);
+          const u1 = Math.max(0, t - s * 0.048);
+          const p0 = pointAt(u0);
+          const p1 = pointAt(u1);
+          // Outer bright colour halo
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = arc.colour || '#ffd94a';
+          ctx.globalAlpha = Math.max(0, (1 - s / 8) * 0.92);
+          ctx.lineWidth = Math.max(3, 14 - s * 1.5);
+          ctx.stroke();
+          // Inner sparkling cream-white core
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = '#fffbe0';
+          ctx.globalAlpha = Math.max(0, (1 - s / 8) * 0.85);
+          ctx.lineWidth = Math.max(1.5, 6 - s * 0.65);
+          ctx.stroke();
+        }
+
+        // Main projectile orb + icon
+        const cur = pointAt(t);
+        ctx.globalAlpha = 1;
         ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.strokeStyle = arc.colour || '#ffd94a';
-        ctx.globalAlpha = Math.max(0, (1 - s / 6) * 0.85);
-        ctx.lineWidth = Math.max(2, 10 - s * 1.4);
-        ctx.stroke();
-      }
-
-      // Main projectile orb + icon
-      const cur = pointAt(t);
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.arc(cur.x, cur.y, 15, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff9e6';
-      ctx.shadowColor = arc.colour || '#ffd94a';
-      ctx.shadowBlur = 14;
-      ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = OUTLINE;
-      ctx.stroke();
-
-      ctx.shadowBlur = 0;
-      ctx.font = '16px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(arc.icon || '✨', cur.x, cur.y + 1);
-
-      // Trailing sparkles
-      for (let k = 0; k < 3; k++) {
-        const sp = pointAt(Math.max(0, t - 0.06 * (k + 1)));
-        drawStar(ctx, sp.x + Math.sin(timeSec * 12 + k) * 6, sp.y + Math.cos(timeSec * 12 + k) * 6, 4.5, 1.8, 4);
-        ctx.fillStyle = '#ffe45c';
+        ctx.arc(cur.x, cur.y, 16.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff9e6';
+        ctx.shadowColor = arc.colour || '#ffd94a';
+        ctx.shadowBlur = 18;
         ctx.fill();
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.font = '17px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(arc.icon || '✨', cur.x, cur.y + 1);
+
+        // Trailing sparkles
+        for (let k = 0; k < 4; k++) {
+          const sp = pointAt(Math.max(0, t - 0.05 * (k + 1)));
+          drawStar(ctx, sp.x + Math.sin(timeSec * 14 + k * 2) * 8, sp.y + Math.cos(timeSec * 14 + k * 2) * 8, 5.2, 2.0, 4);
+          ctx.fillStyle = k % 2 === 0 ? '#ffe45c' : '#ffffff';
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
+    }
+
+    // 2. Playful starburst impact bursts on target arrival
+    if (impactBursts && impactBursts.length) {
+      for (let i = 0; i < impactBursts.length; i++) {
+        const b = impactBursts[i];
+        const pt = anchors[b.targetId];
+        if (!pt) continue;
+        const t = Math.max(0, Math.min(1, b.timer / b.duration));
+        const alpha = Math.max(0, 1 - t);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 10 + t * 34, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1.5, 5 * (1 - t));
+        ctx.strokeStyle = b.colour || '#ffd94a';
+        ctx.stroke();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3 + t * 0.9;
+          const dist = 8 + t * 32;
+          drawStar(ctx, pt.x + Math.cos(a) * dist, pt.y + Math.sin(a) * dist, 6 * (1 - t * 0.4), 2.4, 4);
+          ctx.fillStyle = k % 2 === 0 ? '#ffe45c' : (b.colour || '#ff8a47');
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 3. Shiny gold coins flying out of cleared lines into the Match Coin pouch
+    if (flyingCoins && flyingCoins.length && anchors.boardRect && anchors.coinPouch) {
+      const br = anchors.boardRect;
+      const pouch = anchors.coinPouch;
+      for (let i = 0; i < flyingCoins.length; i++) {
+        const fc = flyingCoins[i];
+        if (fc.timer < 0) continue;
+        const t = Math.max(0, Math.min(1, fc.timer / fc.duration));
+        const ease = 1 - Math.pow(1 - t, 2.2);
+        const startX = br.x + br.w * (0.5 + (fc.colOffset || 0));
+        const startY = br.y + br.h * Math.max(0.15, Math.min(0.92, (fc.row + 0.5) / C.VISIBLE_ROWS));
+        const ctrlX = (startX + pouch.x) / 2 + (fc.colOffset >= 0 ? 32 : -32);
+        const ctrlY = Math.min(startY, pouch.y) - 46;
+        const inv = 1 - ease;
+        const cx = inv * inv * startX + 2 * inv * ease * ctrlX + ease * ease * pouch.x;
+        const cy = inv * inv * startY + 2 * inv * ease * ctrlY + ease * ease * pouch.y;
+        const scale = t > 0.85 ? 1 - (t - 0.85) * 2.5 : 1;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(Math.max(0.4, scale), Math.max(0.4, scale));
+        ctx.beginPath();
+        ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd94a';
+        ctx.shadowColor = 'rgba(255, 210, 60, 0.85)';
+        ctx.shadowBlur = 8;
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.strokeStyle = '#c47a00';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = '#fffbe0';
+        ctx.beginPath();
+        ctx.arc(-2.5, -2.5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 
   return {
     loadAssets,
+    renderMeadowBackdrop,
     renderMainBoard,
     renderNextQueue,
     renderHoldPiece,

@@ -615,9 +615,9 @@
         if (repeatable) {
           clearRepeat(action);
           const timeout = setTimeout(() => {
-            const interval = setInterval(() => performAction(action), 54);
+            const interval = setInterval(() => performAction(action), 46);
             repeatTimers.set(action, { timeout: null, interval });
-          }, 165);
+          }, 135);
           repeatTimers.set(action, { timeout, interval: null });
         }
       });
@@ -662,7 +662,6 @@
       else if (code === 'KeyE') { e.preventDefault(); if (!e.repeat) triggerSkill(1); }
       else if (code === 'Digit1') { e.preventDefault(); if (!e.repeat) triggerTrick(0); }
       else if (code === 'Digit2') { e.preventDefault(); if (!e.repeat) triggerTrick(1); }
-      else if (code === 'Digit3') { e.preventDefault(); if (!e.repeat) triggerTrick(2); }
     });
 
     window.addEventListener('keyup', (e) => {
@@ -673,15 +672,18 @@
   // Clean test / E2E staging hook
   window.__SB_TEST__ = {
     getState() {
+      const me = match ? M.getPlayer(match, localPlayerId) : null;
       return {
         prefs,
         lobbyMode,
         inMatch: !!match,
         matchMode: match ? match.mode : null,
         pureClassic: match ? match.pureClassic : prefs.pureClassic,
-        coins: match && M.getPlayer(match, localPlayerId) ? M.getPlayer(match, localPlayerId).coins : 0,
-        ghost: match && M.getPlayer(match, localPlayerId) ? B.computeGhostPiece(M.getPlayer(match, localPlayerId).board) : null,
-        active: match && M.getPlayer(match, localPlayerId) ? M.getPlayer(match, localPlayerId).board.active : null,
+        coins: me ? me.coins : 0,
+        skillCooldowns: me ? me.skillCooldowns.slice() : [0, 0],
+        trickSlots: me ? me.trickSlots.map((s) => ({ trickId: s.trickId, cooldown: s.cooldown, rotateTimer: s.rotateTimer })) : [],
+        ghost: me ? B.computeGhostPiece(me.board) : null,
+        active: me ? me.board.active : null,
         spellArcCount: match ? match.spellArcs.length : 0,
         roomCode: roomCtrl ? roomCtrl.code : null,
       };
@@ -724,9 +726,27 @@
         me.board.active = { type: 'T', rot: 0, x: 3, y: C.BUFFER_ROWS + 3 };
         me.board.holdType = 'I';
         me.coins = pureClassic ? 0 : (o.coins != null ? o.coins : 8);
-        me.skillCharges = pureClassic ? [0, 0] : [6, 3];
+        me.skillCooldowns = pureClassic ? [0, 0] : (Array.isArray(o.skillCooldowns) ? o.skillCooldowns.slice(0, 2) : [0, 0]);
         me.starPoints = 2;
         M.triggerCheer(me, 'Super star!', { hop: true, attack: true, duration: 5.0 });
+
+        if (o.withCallout) {
+          me.board.callouts.push({
+            text: o.withCallout === true ? 'DOUBLE!' : String(o.withCallout),
+            colour: '#ffd94a',
+            accent: '#fffbe0',
+            row: 12,
+            timer: 0.9,
+            maxTimer: 1.15,
+            big: true,
+          });
+        }
+        if (o.withFlyingCoins && !pureClassic) {
+          match.flyingCoins.push(
+            { id: ++match.arcSeq, playerId: 'p1', row: 16, colOffset: -0.1, timer: 0.24, duration: 0.6 },
+            { id: ++match.arcSeq, playerId: 'p1', row: 16, colOffset: 0.12, timer: 0.16, duration: 0.6 }
+          );
+        }
 
         match.players.slice(1).forEach((rv, idx) => {
           const h = idx === 0 ? 15 : (idx === 1 ? 10 : 6);
@@ -752,11 +772,24 @@
       if (opts.thumbSpacing) prefs.thumbSpacing = opts.thumbSpacing;
       ui.applyComfortClasses(prefs);
     },
+    useSkillSlot(idx) {
+      if (!match) return { ok: false };
+      const res = M.useSkill(match, localPlayerId, idx);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return res;
+    },
     buyTrickSlot(idx) {
       if (!match) return { ok: false };
       const res = M.buyTrick(match, localPlayerId, idx);
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       return res;
+    },
+    stepDemo(sec) {
+      if (!match) return;
+      const steps = Math.max(1, Math.ceil((sec || 0.1) / 0.05));
+      const dt = (sec || 0.1) / steps;
+      for (let i = 0; i < steps; i++) M.stepMatch(match, dt);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
     },
     rematch() {
       if (!match) return;

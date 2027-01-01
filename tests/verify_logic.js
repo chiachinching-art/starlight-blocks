@@ -331,7 +331,7 @@ test('test_all_pro_knockout_bo3', () => {
   assertEqual(m.mode, 'knockout_bo3', 'All-Pro room auto-selects Classic Knockout Bo3');
   assertEqual(m.players[0].hearts, 0, 'All-Pro has 0 Hearts');
   m.players[0].coins = 9;
-  m.players[0].skillCharges = [4, 4];
+  m.players[0].skillCooldowns = [8, 12];
 
   // Trigger KO on p2 -> p1 wins Round 1 with 1 crown
   M.handlePlayerTopOut(m, 'p2');
@@ -339,11 +339,11 @@ test('test_all_pro_knockout_bo3', () => {
   assertEqual(m.players[0].crowns, 1, 'p1 earns Round 1 crown');
   assertEqual(m.status, 'round_over', 'Best of 3 pauses briefly between rounds');
 
-  // Advance round transition timer -> Round 2 starts with coins & skills reset to 0
+  // Advance round transition timer -> Round 2 starts with coins at 0 & skills ready at 0:00
   for (let i = 0; i < 40; i++) M.stepMatch(m, 0.1);
   assertEqual(m.status, 'playing', 'Round 2 begins');
   assertEqual(m.players[0].coins, 0, 'Round 2 resets Match Coins to 0');
-  assertDeepEqual(m.players[0].skillCharges, [0, 0], 'Round 2 resets Skill charges to 0');
+  assertDeepEqual(m.players[0].skillCooldowns, [0, 0], 'Round 2 resets Skills to ready (0s cooldown)');
 
   // Second KO wins Bo3 match
   M.handlePlayerTopOut(m, 'p2');
@@ -434,10 +434,11 @@ test('test_trick_shop_coin_reset_and_kid_variants', () => {
     seed: 505,
   });
   assertEqual(m.players[0].coins, 0, 'Coins start at 0');
+  assertEqual(m.players[0].trickSlots.length, 2, 'v1.1 Trick Shop has 2 rotating slots');
+  assertDeepEqual(m.players[0].skillCooldowns, [0, 0], 'Both pre-selected Skills start ready at 0:00');
   m.players[0].coins = 25;
-  m.players[0].trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0 };
-  m.players[0].trickSlots[1] = { trickId: 'mystery_ribbon', cooldown: 0 };
-  m.players[0].trickSlots[2] = { trickId: 'mirror_flip', cooldown: 0 };
+  m.players[0].trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
+  m.players[0].trickSlots[1] = { trickId: 'mirror_flip', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
 
   // Buy Giggle Twist vs Kid -> spins Kid NEXT piece (not active) and deducts 3 coins
   const b1 = M.buyTrick(m, 'p1', 0);
@@ -452,30 +453,46 @@ test('test_trick_shop_coin_reset_and_kid_variants', () => {
   assertEqual(dup.ok, false, 'Rapid double-tap blocked during slot refresh');
   assertEqual(m.players[0].coins, 22, 'No double-spend on rapid tap');
 
-  // Buy Mystery Ribbon vs Kid -> wraps 1 piece with width clue
-  const b2 = M.buyTrick(m, 'p1', 1);
-  assertEqual(b2.ok, true, 'Mystery Ribbon succeeds');
-  assertEqual(m.players[1].board.mysteryRibbonRemaining, 1, 'Kid Mystery Ribbon wraps 1 piece');
-  assertEqual(m.players[1].board.mysteryRibbonKid, true, 'Kid width sparkle clue enabled');
-
   // Buy Mirror Flip vs Kid -> triggers harmless rainbow wave (not board flip!)
-  const b3 = M.buyTrick(m, 'p1', 2);
+  const b3 = M.buyTrick(m, 'p1', 1);
   assertEqual(b3.ok, true, 'Mirror Flip succeeds');
   assertEqual(m.players[1].board.mirrorFlipTimer, 0, 'Kid is NOT mirror-flipped');
   assert(m.players[1].board.rainbowWaveTimer > 0, 'Kid gets harmless rainbow colour-swap wave');
 
+  // Buy Mystery Ribbon vs Kid -> wraps 1 piece with width clue
+  m.players[0].trickSlots[0] = { trickId: 'mystery_ribbon', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
+  const b2 = M.buyTrick(m, 'p1', 0);
+  assertEqual(b2.ok, true, 'Mystery Ribbon succeeds');
+  assertEqual(m.players[1].board.mysteryRibbonRemaining, 1, 'Kid Mystery Ribbon wraps 1 piece');
+  assertEqual(m.players[1].board.mysteryRibbonKid, true, 'Kid width sparkle clue enabled');
+
   // Bubble Shield blocks incoming offensive trick
   m.players[1].board.bubbleShield = true;
-  m.players[0].trickSlots[0] = { trickId: 'row_scrambler', cooldown: 0 };
+  m.players[0].trickSlots[0] = { trickId: 'row_scrambler', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
   const b4 = M.buyTrick(m, 'p1', 0);
   assertEqual(b4.ok, true, 'Attack fired');
   assertEqual(m.players[1].board.bubbleShield, false, 'Bubble Shield popped blocking trick');
 
-  // Rematch resets Match Coins & Skill charges cleanly to 0
-  m.players[0].skillCharges = [5, 5];
+  // 15s unbought Trick auto-rotation check
+  const beforeRotId = m.players[0].trickSlots[1].trickId;
+  m.players[0].trickSlots[1].cooldown = 0;
+  m.players[0].trickSlots[1].rotateTimer = 0.05;
+  M.stepMatch(m, 0.1);
+  assert(m.players[0].trickSlots[1].trickId !== beforeRotId, 'Unbought trick rotates to a fresh trick after ~15s');
+
+  // Instant 15s Skill cooldown check
+  const sk1 = M.useSkill(m, 'p1', 0);
+  assertEqual(sk1.ok, true, 'Pre-selected Skill fires immediately at 0:00');
+  assertEqual(m.players[0].skillCooldowns[0], 15, 'Skill enters 15-second cooldown');
+  assertEqual(M.useSkill(m, 'p1', 0).reason, 'cooldown', 'Skill blocked during 15s cooldown');
+  for (let i = 0; i < 155; i++) M.stepMatch(m, 0.1);
+  assertEqual(m.players[0].skillCooldowns[0], 0, 'Skill ready again after 15s');
+
+  // Rematch resets Match Coins to 0 & Skills back to ready (0s cooldown)
+  m.players[0].skillCooldowns = [9, 6];
   M.resetForRematch(m);
   assertEqual(m.players[0].coins, 0, 'Rematch resets coins to 0');
-  assertDeepEqual(m.players[0].skillCharges, [0, 0], 'Rematch resets skills to 0');
+  assertDeepEqual(m.players[0].skillCooldowns, [0, 0], 'Rematch resets skills to ready (0s cooldown)');
 });
 
 test('test_pure_classic_hides_and_blocks_powers', () => {
@@ -489,7 +506,7 @@ test('test_pure_classic_hides_and_blocks_powers', () => {
     seed: 606,
   });
   m.players[0].coins = 20;
-  m.players[0].skillCharges = [10, 10];
+  m.players[0].skillCooldowns = [0, 0];
   assertEqual(M.buyTrick(m, 'p1', 0).reason, 'pure_classic', 'Pure Classic blocks Trick Shop');
   assertEqual(M.useSkill(m, 'p1', 0).reason, 'pure_classic', 'Pure Classic blocks Skills');
 });
@@ -659,12 +676,12 @@ test('test_no_target_preserves_coins_and_charge', () => {
   });
   m.players[1].ko = true; // No standing rival target
   m.players[0].coins = 10;
-  m.players[0].skillCharges = [6, 5];
-  m.players[0].trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0 };
+  m.players[0].skillCooldowns = [0, 0];
+  m.players[0].trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
 
   const skRes = M.useSkill(m, 'p1', 1);
   assertEqual(skRes.ok, false, 'Offensive skill with no target fails');
-  assertEqual(m.players[0].skillCharges[1], 5, 'Skill charge preserved when no target');
+  assertEqual(m.players[0].skillCooldowns[1], 0, 'Skill stays ready (0s cooldown) when no target');
 
   const trRes = M.buyTrick(m, 'p1', 0);
   assertEqual(trRes.ok, false, 'Offensive trick with no target fails');
@@ -702,8 +719,8 @@ test('test_rescue_immunity_blocks_skills_and_tricks', () => {
   });
   m.players[1].board.rescueImmunityTimer = 2.0;
   m.players[0].coins = 20;
-  m.players[0].skillCharges = [6, 6];
-  m.players[0].trickSlots[0] = { trickId: 'mirror_flip', cooldown: 0 };
+  m.players[0].skillCooldowns = [0, 0];
+  m.players[0].trickSlots[0] = { trickId: 'mirror_flip', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
 
   M.useSkill(m, 'p1', 0);
   assertEqual(m.players[1].board.frostLockTimer, 0, 'Rescue immunity blocks Frost Lock');

@@ -71,8 +71,12 @@
   function createUI(handlers) {
     const rivalCanvases = new Map(); // playerId -> { card, canvas, heartsEl, pointsEl, targetBadge }
     let trickSlotEls = [];
+    let lastTrickSeqs = [0, 0];
     let skillBtnEls = [];
     let activeToastTimers = [];
+    const reducedMotionQuery = typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
 
     function showToast(text) {
       const stack = el('toastStack');
@@ -289,6 +293,7 @@
 
       // Pure Classic hides Trick Shop, Coin Pouch, and Skill buttons cleanly!
       el('actionStrip').classList.toggle('hidden', !!match.pureClassic);
+      el('skillButtonsRow').classList.toggle('hidden', !!match.pureClassic);
 
       // Build Rival Band
       const rivalBand = el('rivalBand');
@@ -344,16 +349,18 @@
         rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge });
       });
 
-      // Build 3-Slot Quick-Buy Trick Shop
+      // Build 2-Slot Rotating Quick-Buy Trick Shop
       const shopRow = el('trickShopRow');
       shopRow.innerHTML = '';
       trickSlotEls = [];
-      for (let i = 0; i < 3; i++) {
+      lastTrickSeqs = [0, 0];
+      const miniCoinSvg = '<svg class="trick-cost-coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#ffd94a" stroke="#4c2b1a" stroke-width="2.8"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#c47a00" stroke-width="1.6"/></svg>';
+      for (let i = 0; i < 2; i++) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'trick-btn';
         btn.dataset.slot = String(i);
-        btn.innerHTML = `<span class="key-badge">${i + 1}</span><span class="trick-icon"></span><span class="trick-name"></span><span class="trick-cost"></span>`;
+        btn.innerHTML = `<span class="key-badge">${i + 1}</span><span class="trick-main"><span class="trick-icon"></span><span class="trick-name"></span></span><span class="trick-cost">${miniCoinSvg}<span class="trick-cost-num"></span></span><div class="trick-rotate-bar" style="width:100%"></div>`;
         btn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           handlers.onBuyTrick(i);
@@ -362,7 +369,7 @@
         trickSlotEls.push(btn);
       }
 
-      // Build 2 Rechargeable Skill Buttons
+      // Build 2 Big Instant-Cooldown Skill Buttons (Stacked cleanly below Pet)
       const skillRow = el('skillButtonsRow');
       skillRow.innerHTML = '';
       skillBtnEls = [];
@@ -372,9 +379,9 @@
         const sk = C.SKILLS[me.skills[i]];
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'skill-btn';
-        btn.title = sk ? `${sk.name}: ${sk.desc}` : '';
-        btn.innerHTML = `<div class="skill-fill" style="height:0%"></div><span class="key-badge">${keys[i]}</span><div class="skill-btn-content"><span class="skill-btn-icon">${sk ? sk.icon : '⭐'}</span><span class="skill-btn-label">${sk ? sk.shortName : ''}</span></div>`;
+        btn.className = 'skill-btn ready';
+        btn.title = sk ? `${sk.name}: ${sk.desc} (15s cooldown)` : '';
+        btn.innerHTML = `<div class="skill-sweep"></div><span class="key-badge">${keys[i]}</span><div class="skill-btn-content"><span class="skill-btn-left"><span class="skill-btn-icon">${sk ? sk.icon : '⭐'}</span><span class="skill-btn-label">${sk ? sk.shortName : ''}</span></span><span class="skill-cd-badge">READY</span></div>`;
         btn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           handlers.onUseSkill(i);
@@ -434,10 +441,13 @@
         el('roundBanner').classList.add('hidden');
       }
 
-      // Action strip updates
+      // Action strip & Skill buttons updates
       if (!match.pureClassic) {
         el('coinCount').textContent = String(me.coins);
-        for (let i = 0; i < 3; i++) {
+        const pouchEl = el('coinPouch');
+        if (pouchEl) pouchEl.classList.toggle('coin-bounce', (me.coinBounceTimer || 0) > 0);
+
+        for (let i = 0; i < 2; i++) {
           const slot = me.trickSlots[i];
           const btn = trickSlotEls[i];
           if (!slot || !btn) continue;
@@ -448,29 +458,53 @@
           btn.classList.toggle('cooling', slot.cooldown > 0);
           btn.querySelector('.trick-icon').textContent = tr.icon;
           btn.querySelector('.trick-name').textContent = tr.shortName;
-          btn.querySelector('.trick-cost').textContent = `🪙${tr.cost}`;
+          btn.querySelector('.trick-cost-num').textContent = String(tr.cost);
+          const bar = btn.querySelector('.trick-rotate-bar');
+          if (bar) {
+            const pct = Math.max(0, Math.min(100, ((slot.rotateTimer != null ? slot.rotateTimer : C.TRICK_ROTATE_SEC) / C.TRICK_ROTATE_SEC) * 100));
+            bar.style.width = `${pct.toFixed(1)}%`;
+          }
+          if ((slot.rotateSeq || 0) !== lastTrickSeqs[i]) {
+            lastTrickSeqs[i] = slot.rotateSeq || 0;
+            btn.classList.remove('trick-flip-pop');
+            void btn.offsetWidth;
+            btn.classList.add('trick-flip-pop');
+          }
         }
 
         for (let i = 0; i < 2; i++) {
           const sk = C.SKILLS[me.skills[i]];
           const btn = skillBtnEls[i];
           if (!sk || !btn) continue;
-          const pct = Math.min(100, Math.round((me.skillCharges[i] / sk.chargeLines) * 100));
-          const ready = me.skillCharges[i] >= sk.chargeLines && !me.ko && match.status === 'playing';
+          const cd = Math.max(0, me.skillCooldowns[i] || 0);
+          const ready = cd <= 0 && !me.ko && match.status === 'playing';
           btn.classList.toggle('ready', ready);
-          const fill = btn.querySelector('.skill-fill');
-          if (fill) fill.style.height = `${pct}%`;
+          btn.classList.toggle('cooling', cd > 0);
+          const sweep = btn.querySelector('.skill-sweep');
+          if (sweep) {
+            const deg = Math.round((cd / C.SKILL_COOLDOWN_SEC) * 360);
+            sweep.style.setProperty('--sweep-deg', `${deg}deg`);
+          }
+          const badge = btn.querySelector('.skill-cd-badge');
+          if (badge) {
+            badge.textContent = cd > 0 ? `${Math.ceil(cd)}s` : 'READY';
+          }
         }
       }
 
-      // Render main board, NEXT, HOLD, Pet
+      // Edge-warning flash on incoming attack
+      const edgeEl = el('edgeWarningFlash');
+      if (edgeEl) edgeEl.classList.toggle('active', (me.edgeFlashTimer || 0) > 0);
+
+      // Render animated Windmill Meadow backdrop, main board, NEXT, HOLD, Pet
+      R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches));
       R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec);
       R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
       R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
       R.renderPetStage(el('petStageCanvas'), me, assets, timeSec);
 
-      // Render rivals & Auto-Leader target badge
+      // Render rivals & Auto-Leader target badge + cheeky hit shake
       const targetId = M.resolveTargetId(match, localId);
       const showTargetBadge = match.players.length >= 3;
       rivalCanvases.forEach((entry, pid) => {
@@ -480,6 +514,7 @@
         entry.card.classList.remove('danger-green', 'danger-amber', 'danger-red');
         entry.card.classList.add(`danger-${danger}`);
         entry.card.classList.toggle('is-ko', !!rv.ko);
+        entry.card.classList.toggle('hit-shake', (rv.hitShakeTimer || 0) > 0);
         entry.heartsEl.textContent = renderHearts(rv, match.mode);
         entry.pointsEl.textContent = match.mode === 'knockout_bo3'
           ? `${rv.board.linesClearedTotal} lines`
@@ -488,9 +523,9 @@
         R.renderRivalBoard(entry.canvas, rv, timeSec);
       });
 
-      // Render curved flying spell arcs across arena overlay
+      // Render curved flying spell arcs, impact bursts & flying gold coins across arena overlay
       const anchors = computeSpellAnchors(localId);
-      R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, anchors, timeSec);
+      R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, match.impactBursts, match.flyingCoins, anchors, timeSec);
     }
 
     function computeSpellAnchors(localId) {
@@ -502,6 +537,16 @@
       if (petEl) {
         const r = petEl.getBoundingClientRect();
         map[localId] = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height * 0.45 };
+      }
+      const boardEl = el('mainBoardCanvas');
+      if (boardEl) {
+        const r = boardEl.getBoundingClientRect();
+        map.boardRect = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+      }
+      const pouchEl = el('coinPouch');
+      if (pouchEl) {
+        const r = pouchEl.getBoundingClientRect();
+        map.coinPouch = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 };
       }
       rivalCanvases.forEach((entry, pid) => {
         const r = entry.card.getBoundingClientRect();

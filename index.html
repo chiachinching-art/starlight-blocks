@@ -9,6 +9,9 @@
 </head>
 <body>
   <div id="appShell" class="app-shell">
+    <!-- Animated Storybook Windmill Meadow Backdrop (turning blades & drifting sunlit sparkles) -->
+    <canvas id="meadowBackdropCanvas" class="meadow-backdrop-canvas" aria-hidden="true"></canvas>
+
     <!-- ================================================================
          LOBBY VIEW (Mobile Portrait First + Clean Desktop Card)
          ================================================================ -->
@@ -161,26 +164,29 @@
             <canvas id="desktopHoldCanvas" class="hold-canvas" width="76" height="58"></canvas>
           </div>
 
-          <!-- Action Strip: Trick Shop + Match Coins + 2 Skills (Shared DOM, styled per viewport!) -->
-          <div id="actionStrip" class="action-strip" aria-label="Quick-Buy Trick Shop and Skills">
-            <div id="trickShopRow" class="trick-shop-row"></div>
+          <!-- Action Strip: Match Coin Pouch + 2 Rotating Quick-Buy Trick Slots -->
+          <div id="actionStrip" class="action-strip" aria-label="Match Coins and Rotating Trick Shop">
             <div id="coinPouch" class="coin-pouch" title="Match Coins (resets to 0 every match)">
-              <span class="coin-icon" aria-hidden="true">🪙</span>
+              <svg class="coin-svg" viewBox="0 0 28 28" aria-hidden="true">
+                <circle cx="14" cy="14" r="11.5" fill="#ffd94a" stroke="#4c2b1a" stroke-width="3"/>
+                <circle cx="14" cy="14" r="7.2" fill="none" stroke="#c47a00" stroke-width="1.8"/>
+                <circle cx="10.2" cy="9.8" r="2.2" fill="#fffbe0"/>
+              </svg>
               <span id="coinCount">0</span>
             </div>
-            <div id="skillButtonsRow" class="skill-buttons-row"></div>
+            <div id="trickShopRow" class="trick-shop-row"></div>
           </div>
 
           <div class="desktop-keys-card desktop-only">
             <div class="panel-mini-title">Controls</div>
             <div class="keys-grid">
-              <span>← / →</span><span>Move</span>
-              <span>↑ / X</span><span>Rotate</span>
-              <span>↓ / S</span><span>Soft Drop</span>
-              <span>Space</span><span>Hard Drop</span>
-              <span>C / Shift</span><span>Hold</span>
-              <span>1 · 2 · 3</span><span>Quick Trick</span>
-              <span>Q · E</span><span>Skills</span>
+              <span class="key-cap">← / →</span><span>Move</span>
+              <span class="key-cap">↑ / X</span><span>Rotate</span>
+              <span class="key-cap">↓ / S</span><span>Soft Drop</span>
+              <span class="key-cap">Space</span><span>Hard Drop</span>
+              <span class="key-cap">C / Shift</span><span>Hold</span>
+              <span class="key-cap">1 · 2</span><span>Quick Trick</span>
+              <span class="key-cap">Q · E</span><span>Skills (15s)</span>
             </div>
           </div>
         </aside>
@@ -212,6 +218,8 @@
               <canvas id="petStageCanvas" class="pet-canvas"></canvas>
               <div id="petNameTag" class="pet-name-tag">Sparky</div>
             </div>
+            <!-- 2 Instant-Cooldown Pre-Selected Skill Buttons (Stacked cleanly below Pet) -->
+            <div id="skillButtonsRow" class="skill-buttons-row" aria-label="Match Skills"></div>
           </div>
         </section>
 
@@ -236,8 +244,11 @@
         </section>
       </div>
 
-      <!-- Full-Arena Transparent Spell Arc Canvas Overlay -->
+      <!-- Full-Arena Transparent Spell Arc, Impact Burst & Flying Coins Overlay -->
       <canvas id="spellOverlayCanvas" class="spell-overlay-canvas" aria-hidden="true"></canvas>
+
+      <!-- Crisp Incoming-Attack Edge-Warning Flash -->
+      <div id="edgeWarningFlash" class="edge-warning-flash" aria-hidden="true"></div>
 
       <!-- Floating Cheer Sticker / Event Toasts -->
       <div id="toastStack" class="toast-stack" aria-live="polite"></div>
