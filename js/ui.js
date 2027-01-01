@@ -158,7 +158,7 @@
       const activeDiff = C.DIFFICULTIES[prefs.difficulty] || C.DIFFICULTIES.family;
       el('difficultyHint').textContent = activeDiff.summary;
 
-      // 2-Skill Picker
+      // 2-Skill Picker (always-visible 1-line British English description beneath each Skill name)
       const skillGrid = el('skillPickerGrid');
       skillGrid.innerHTML = '';
       Object.values(C.SKILLS).forEach((sk) => {
@@ -167,7 +167,21 @@
         btn.type = 'button';
         btn.className = `skill-pick-btn${selected ? ' selected' : ''}`;
         btn.title = sk.desc;
-        btn.innerHTML = `<span>${sk.icon} ${sk.shortName}</span><span class="skill-pick-tag">${sk.category === 'defence' ? 'Defence' : 'Mischief'}</span>`;
+        const head = document.createElement('div');
+        head.className = 'skill-pick-head';
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'skill-pick-title';
+        titleSpan.textContent = `${sk.icon} ${sk.name}`;
+        const tagSpan = document.createElement('span');
+        tagSpan.className = 'skill-pick-tag';
+        tagSpan.textContent = sk.category === 'defence' ? 'Defence' : 'Mischief';
+        head.appendChild(titleSpan);
+        head.appendChild(tagSpan);
+        const descSpan = document.createElement('span');
+        descSpan.className = 'skill-pick-desc';
+        descSpan.textContent = sk.desc;
+        btn.appendChild(head);
+        btn.appendChild(descSpan);
         btn.addEventListener('click', () => handlers.onToggleSkill(sk.id));
         skillGrid.appendChild(btn);
       });
@@ -280,7 +294,7 @@
       el('matchView').classList.remove('hidden');
 
       const modeLabel = match.pureClassic
-        ? (match.mode === 'knockout_bo3' ? '👑 Classic KO' : '💛 Pure Classic')
+        ? (match.mode === 'knockout_bo3' ? '👑 Pure Classic KO' : '💛 Pure Classic')
         : (match.mode === 'knockout_bo3' ? '👑 Knockout Bo3' : '💛 Heart Rescue');
       el('matchModeBadge').textContent = modeLabel;
       const roomPill = el('matchRoomPill');
@@ -291,9 +305,39 @@
         roomPill.classList.add('hidden');
       }
 
-      // Pure Classic hides Trick Shop, Coin Pouch, and Skill buttons cleanly!
+      // Show Solo Pause button in Solo mode only; show Strategy Pill in 3-4P only
+      if (el('matchPauseBtn')) el('matchPauseBtn').classList.toggle('hidden', !!roomCode);
+      if (el('targetStrategyBtn')) el('targetStrategyBtn').classList.toggle('hidden', match.players.length < 3);
+
+      // Pure Classic hides Trick Shop, Coin Pouch, Skill buttons, and Desktop Controls power keys cleanly!
       el('actionStrip').classList.toggle('hidden', !!match.pureClassic);
       el('skillButtonsRow').classList.toggle('hidden', !!match.pureClassic);
+      document.querySelectorAll('.powers-only-key').forEach((node) => {
+        node.classList.toggle('hidden', !!match.pureClassic);
+      });
+
+      // Reset Sunset Fever & Popovers
+      if (el('appShell')) el('appShell').classList.remove('sunset-fever');
+      if (el('sunsetRibbon')) el('sunsetRibbon').classList.add('hidden');
+      if (el('rescueBanner')) el('rescueBanner').classList.add('hidden');
+      if (el('petStickerPopover')) el('petStickerPopover').classList.add('hidden');
+
+      // Build 4 Safe 1-Tap Pet Stickers inside popover
+      const petPop = el('petStickerPopover');
+      if (petPop) {
+        petPop.innerHTML = '';
+        (C.PET_STICKERS || []).forEach((st) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'pet-sticker-pill';
+          b.textContent = `${st.icon} ${st.text}`;
+          b.addEventListener('click', () => {
+            petPop.classList.add('hidden');
+            if (handlers.onSendPetSticker) handlers.onSendPetSticker(st.id);
+          });
+          petPop.appendChild(b);
+        });
+      }
 
       // Build Rival Band
       const rivalBand = el('rivalBand');
@@ -344,9 +388,23 @@
         targetBadge.textContent = '🎯';
         card.appendChild(targetBadge);
 
+        const crownBadge = document.createElement('span');
+        crownBadge.className = 'rival-crown-badge hidden';
+        crownBadge.textContent = '👑';
+        crownBadge.title = 'Star Crown Bounty (+1 attack row)';
+        card.appendChild(crownBadge);
+
+        if (rivals.length >= 2) {
+          card.classList.add('tappable-rival');
+          card.title = `Tap to target ${rv.name}`;
+          card.addEventListener('click', () => {
+            if (handlers.onTapRival) handlers.onTapRival(rv.id);
+          });
+        }
+
         card.appendChild(meta);
         rivalBand.appendChild(card);
-        rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge });
+        rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge, crownBadge });
       });
 
       // Build 2-Slot Rotating Quick-Buy Trick Shop
@@ -420,6 +478,52 @@
       } else {
         el('matchClockPill').textContent = `⏱ ${formatClock(match.timerRemaining)}`;
       }
+      el('matchClockPill').classList.toggle('sunset-clock', !!match.sunsetFever);
+
+      // Final 45-Second Sunset Fever sky & brief top ribbon
+      if (el('appShell')) el('appShell').classList.toggle('sunset-fever', !!match.sunsetFever);
+      const ribbon = el('sunsetRibbon');
+      if (ribbon) {
+        const showRibbon = (match.sunsetBannerTimer || 0) > 0;
+        ribbon.classList.toggle('hidden', !showRibbon);
+        if (showRibbon) {
+          ribbon.textContent = match.pureClassic ? '🌅 Sunset Fever!' : '🌅 Sunset Fever! Double Coins!';
+        }
+      }
+
+      // Non-blocking Heart Rescue ("Fresh start!") banner neatly pinned to top edge of board
+      const rescueEl = el('rescueBanner');
+      if (rescueEl) {
+        rescueEl.classList.toggle('hidden', !((me.rescueFlashTimer || 0) > 0));
+      }
+
+      // Snappy "3 · 2 · 1 · GO!" Start Countdown
+      const cdEl = el('countdownOverlay');
+      const cdText = el('countdownText');
+      if (cdEl && cdText) {
+        const cd = match.countdownTimer || 0;
+        if (cd > 0) {
+          cdEl.classList.remove('hidden');
+          if (cd > 1.75) cdText.textContent = '3';
+          else if (cd > 1.1) cdText.textContent = '2';
+          else if (cd > 0.4) cdText.textContent = '1';
+          else cdText.textContent = 'GO!';
+          cdText.classList.toggle('is-go', cd <= 0.4);
+        } else {
+          cdEl.classList.add('hidden');
+        }
+      }
+
+      // Strategy Pill (3-4P)
+      const stratBtn = el('targetStrategyBtn');
+      if (stratBtn && match.players.length >= 3) {
+        if (me.manualTargetId) {
+          const mt = M.getPlayer(match, me.manualTargetId);
+          stratBtn.textContent = mt && !mt.ko ? `🎯 ${mt.name}` : `🎯 ${(C.TARGET_MODE_LABELS && C.TARGET_MODE_LABELS[me.targetMode]) || 'Leader'}`;
+        } else {
+          stratBtn.textContent = `🎯 ${(C.TARGET_MODE_LABELS && C.TARGET_MODE_LABELS[me.targetMode]) || 'Leader'}`;
+        }
+      }
 
       // Self stats
       const myHearts = renderHearts(me, match.mode);
@@ -454,6 +558,8 @@
           const tr = C.TRICKS[slot.trickId];
           if (!tr) continue;
           const canBuy = slot.cooldown <= 0 && me.coins >= tr.cost && !me.ko && match.status === 'playing';
+          btn.dataset.trickId = tr.id;
+          btn.title = `${tr.name} (${tr.cost} coins): ${tr.desc}`;
           btn.classList.toggle('affordable', canBuy);
           btn.classList.toggle('cooling', slot.cooldown > 0);
           btn.querySelector('.trick-icon').textContent = tr.icon;
@@ -496,30 +602,35 @@
       const edgeEl = el('edgeWarningFlash');
       if (edgeEl) edgeEl.classList.toggle('active', (me.edgeFlashTimer || 0) > 0);
 
-      // Render animated Windmill Meadow backdrop, main board, NEXT, HOLD, Pet
-      R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches));
+      // Render animated Windmill Meadow backdrop (with Sunset Fever glow), main board, NEXT, HOLD, Pet
+      R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever);
       R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec);
       R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
       R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
       R.renderPetStage(el('petStageCanvas'), me, assets, timeSec);
 
-      // Render rivals & Auto-Leader target badge + cheeky hit shake
+      // Render rivals & target badge + Star Crown bounty + cheeky hit shake
       const targetId = M.resolveTargetId(match, localId);
       const showTargetBadge = match.players.length >= 3;
       rivalCanvases.forEach((entry, pid) => {
         const rv = M.getPlayer(match, pid);
         if (!rv) return;
         const danger = B.getDangerLevel(rv.board);
+        const isTargeted = showTargetBadge && pid === targetId && !rv.ko;
         entry.card.classList.remove('danger-green', 'danger-amber', 'danger-red');
         entry.card.classList.add(`danger-${danger}`);
         entry.card.classList.toggle('is-ko', !!rv.ko);
+        entry.card.classList.toggle('is-targeted', isTargeted);
         entry.card.classList.toggle('hit-shake', (rv.hitShakeTimer || 0) > 0);
         entry.heartsEl.textContent = renderHearts(rv, match.mode);
         entry.pointsEl.textContent = match.mode === 'knockout_bo3'
           ? `${rv.board.linesClearedTotal} lines`
           : `⭐ ${rv.starPoints} · ${rv.board.linesClearedTotal}L`;
-        entry.targetBadge.classList.toggle('hidden', !showTargetBadge || pid !== targetId || rv.ko);
+        entry.targetBadge.classList.toggle('hidden', !isTargeted);
+        if (entry.crownBadge) {
+          entry.crownBadge.classList.toggle('hidden', match.pureClassic || !rv.hasStarCrown || !!rv.ko);
+        }
         R.renderRivalBoard(entry.canvas, rv, timeSec);
       });
 
@@ -555,10 +666,39 @@
       return map;
     }
 
+    function wiggleTrickSlot(slotIdx) {
+      const btn = trickSlotEls[slotIdx];
+      if (!btn) return;
+      btn.classList.remove('trick-wiggle');
+      void btn.offsetWidth;
+      btn.classList.add('trick-wiggle');
+    }
+
+    function togglePetStickerPopover(force) {
+      const pop = el('petStickerPopover');
+      if (!pop) return;
+      if (typeof force === 'boolean') pop.classList.toggle('hidden', !force);
+      else pop.classList.toggle('hidden');
+    }
+
+    function openHowToPlayDialog() {
+      const dlg = el('howToPlayDialog');
+      if (dlg && !dlg.open) dlg.showModal();
+    }
+
+    function closeHowToPlayDialog() {
+      const dlg = el('howToPlayDialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
     function openSettingsDialog(inMatch, isLiveMultiplayer) {
       const dlg = el('settingsDialog');
       if (!dlg) return;
       el('settingsMatchActions').classList.toggle('hidden', !inMatch);
+      if (el('restartMatchBtn')) {
+        el('restartMatchBtn').classList.toggle('hidden', !inMatch || !!isLiveMultiplayer);
+      }
+      el('settingsDialogTitle').textContent = (inMatch && !isLiveMultiplayer) ? '⏸ Game Paused' : '⚙️ Comfort & Settings';
       el('settingsPauseNote').textContent = !inMatch
         ? 'Your comfort controls are saved right on this device.'
         : (isLiveMultiplayer
@@ -613,6 +753,12 @@
       rematchBtn.textContent = isRoomGuest ? 'Waiting for Host Rematch…' : '✨ Play Again!';
 
       if (!dlg.open) dlg.showModal();
+      // Never auto-focus "Play Again!" on Space so players never accidentally skip results!
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      const titleEl = el('victoryTitle');
+      if (titleEl && typeof titleEl.focus === 'function') titleEl.focus();
     }
 
     function closeVictoryDialog() {
@@ -623,6 +769,8 @@
     function showLobbyView() {
       closeSettingsDialog();
       closeVictoryDialog();
+      closeHowToPlayDialog();
+      if (el('appShell')) el('appShell').classList.remove('sunset-fever');
       el('matchView').classList.add('hidden');
       el('lobbyView').classList.remove('hidden');
     }
@@ -634,6 +782,10 @@
       renderLobby,
       setupMatchDOM,
       updateMatchHUD,
+      wiggleTrickSlot,
+      togglePetStickerPopover,
+      openHowToPlayDialog,
+      closeHowToPlayDialog,
       openSettingsDialog,
       closeSettingsDialog,
       showVictoryDialog,

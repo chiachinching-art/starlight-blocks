@@ -26,6 +26,7 @@
             </div>
           </div>
           <div class="lobby-top-actions">
+            <button type="button" id="howToPlayBtn" class="mini-pill how-to-pill" aria-label="How to Play">❓ How to Play</button>
             <button type="button" id="lobbySoundBtn" class="icon-pill-btn" aria-label="Toggle sound" title="Sound On / Off">🔊</button>
             <button type="button" id="lobbySettingsBtn" class="icon-pill-btn" aria-label="Comfort settings" title="Thumb & Comfort Settings">⚙️</button>
           </div>
@@ -87,6 +88,7 @@
                 <button type="button" id="joinRoomBtn" class="glossy-btn btn-sky">Join</button>
               </div>
               <p id="roomStatusText" class="micro-hint">Zero accounts, zero servers — share a 4-character Room Code on any phone or computer.</p>
+              <p class="room-safety-note">🔒 Private family rooms — share your code only with people you know, and use a fun nickname.</p>
             </div>
             <div id="roomLobbyBox" class="room-lobby-box hidden">
               <div class="room-code-banner">
@@ -130,15 +132,24 @@
       <!-- Top Slim Utility Bar -->
       <header class="match-topbar">
         <div class="topbar-left">
-          <span id="matchModeBadge" class="hud-pill hud-pill-warm">💖 Heart Rescue</span>
+          <span id="matchModeBadge" class="hud-pill hud-pill-warm">💛 Heart Rescue</span>
+          <button type="button" id="targetStrategyBtn" class="hud-pill hud-pill-target hidden" title="Tap to switch target strategy (or tap any rival board)">🎯 Leader</button>
           <span id="matchRoomPill" class="hud-pill hidden">🔗 ----</span>
         </div>
         <div id="matchClockPill" class="hud-pill hud-pill-clock">⏱ 3:00</div>
         <div class="topbar-right">
+          <button type="button" id="petStickerToggleBtn" class="icon-mini-btn" aria-label="Pet stickers" title="Send a cheerful Pet sticker">💬</button>
+          <button type="button" id="matchPauseBtn" class="icon-mini-btn" aria-label="Pause match" title="Pause (Esc / P)">⏸</button>
           <button type="button" id="matchSoundBtn" class="icon-mini-btn" aria-label="Toggle sound">🔊</button>
           <button type="button" id="matchSettingsBtn" class="icon-mini-btn" aria-label="Settings and pause">⚙️</button>
         </div>
       </header>
+
+      <!-- Out-of-the-way 1-Tap Pet Stickers Popover (Top-right, well clear of thumb pads) -->
+      <div id="petStickerPopover" class="pet-sticker-popover hidden" role="dialog" aria-label="Pet Stickers"></div>
+
+      <!-- Brief Sunset Fever Top Ribbon -->
+      <div id="sunsetRibbon" class="sunset-ribbon hidden" aria-live="polite">🌅 Sunset Fever! Double Coins!</div>
 
       <!-- Responsive Main Arena Grid -->
       <div class="arena-layout" id="arenaLayout">
@@ -185,8 +196,9 @@
               <span class="key-cap">↓ / S</span><span>Soft Drop</span>
               <span class="key-cap">Space</span><span>Hard Drop</span>
               <span class="key-cap">C / Shift</span><span>Hold</span>
-              <span class="key-cap">1 · 2</span><span>Quick Trick</span>
-              <span class="key-cap">Q · E</span><span>Skills (15s)</span>
+              <span class="key-cap">Esc / P</span><span>Pause</span>
+              <span class="key-cap powers-only-key">1 · 2</span><span class="powers-only-key">Quick Trick</span>
+              <span class="key-cap powers-only-key">Q · E</span><span class="powers-only-key">Skills (15s)</span>
             </div>
           </div>
         </aside>
@@ -195,6 +207,12 @@
         <section id="boardStage" class="board-stage" aria-label="Your Tetris Board">
           <div class="board-wrap" id="mainBoardWrap">
             <canvas id="mainBoardCanvas" class="main-board-canvas"></canvas>
+            <!-- Non-blocking Heart Rescue Banner neatly pinned to top edge of board -->
+            <div id="rescueBanner" class="rescue-top-banner hidden" aria-live="polite">💛 Fresh start!</div>
+            <!-- Snappy 3 · 2 · 1 · GO! Start Countdown -->
+            <div id="countdownOverlay" class="countdown-overlay hidden" aria-live="assertive">
+              <div id="countdownText" class="countdown-text">3</div>
+            </div>
             <!-- Side-line Supporter Overlay (Shown when player is KO'd in Mixed Heart Rescue) -->
             <div id="supporterOverlay" class="supporter-overlay hidden">
               <div class="supporter-card">
@@ -296,7 +314,55 @@
 
         <div class="dialog-actions" id="settingsMatchActions">
           <button type="button" id="resumeMatchBtn" class="glossy-btn btn-play">Resume</button>
+          <button type="button" id="restartMatchBtn" class="glossy-btn btn-gold">🔄 Restart</button>
           <button type="button" id="quitMatchBtn" class="glossy-btn btn-soft-red">Back to Lobby</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ================================================================
+         NATIVE <dialog> PICTURE-LED "HOW TO PLAY" GUIDE
+         ================================================================ -->
+    <dialog id="howToPlayDialog" class="storybook-dialog how-to-dialog" aria-labelledby="howToPlayTitle">
+      <div class="dialog-inner how-to-inner">
+        <div class="dialog-head">
+          <h2 id="howToPlayTitle">📖 How to Play</h2>
+          <button type="button" id="closeHowToPlayBtn" class="icon-mini-btn" aria-label="Close How to Play">✕</button>
+        </div>
+        <div class="how-to-grid">
+          <div class="how-to-tile">
+            <div class="how-to-icon">🏆</div>
+            <div class="how-to-name">How to Win</div>
+            <div class="how-to-desc">Clear lines to send messy rows. Last star standing — or most Stars at 3:00 — wins!</div>
+          </div>
+          <div class="how-to-tile">
+            <div class="how-to-icon">💛</div>
+            <div class="how-to-name">Golden Hearts</div>
+            <div class="how-to-desc">Top out with Hearts left? Your Pet sweeps half your board for a Fresh start!</div>
+          </div>
+          <div class="how-to-tile">
+            <div class="how-to-icon">🪃</div>
+            <div class="how-to-name">Counter the Bar</div>
+            <div class="how-to-desc">Watch the side warning bar (grey → yellow → red). Clear a line to bounce rows back!</div>
+          </div>
+          <div class="how-to-tile">
+            <div class="how-to-icon">🪙</div>
+            <div class="how-to-name">Match Coins</div>
+            <div class="how-to-desc">Earn coins on line clears and every 3 pieces placed. Resets to 0 each match!</div>
+          </div>
+          <div class="how-to-tile">
+            <div class="how-to-icon">✨</div>
+            <div class="how-to-name">Quick Tricks</div>
+            <div class="how-to-desc">Spend 3–10 coins on 1-tap Tricks, or tick Pure Classic for classic play.</div>
+          </div>
+          <div class="how-to-tile">
+            <div class="how-to-icon">🟨</div>
+            <div class="how-to-name">1×1 Helper Cubes</div>
+            <div class="how-to-desc">Kid mode and the Golden 1×1 Skill drop single cubes to plug tricky gaps!</div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="gotItHowToBtn" class="glossy-btn btn-play">Got it!</button>
         </div>
       </div>
     </dialog>
@@ -307,7 +373,7 @@
     <dialog id="victoryDialog" class="storybook-dialog" aria-labelledby="victoryTitle">
       <div class="dialog-inner victory-inner">
         <div class="victory-crown" aria-hidden="true">👑</div>
-        <h2 id="victoryTitle">Super Star Victory!</h2>
+        <h2 id="victoryTitle" tabindex="-1">Super Star Victory!</h2>
         <p id="victorySub" class="micro-hint"></p>
         <div id="victoryStandings" class="standings-list"></div>
         <div class="dialog-actions">

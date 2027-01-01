@@ -89,26 +89,31 @@
     }
   }
 
+  function getSpawnY(type, rot) {
+    const def = C.PIECES[type];
+    const offsets = def ? def.rotations[((rot || 0) % 4 + 4) % 4] : [[0, 0]];
+    let minOffY = offsets[0][1];
+    for (let i = 1; i < offsets.length; i++) {
+      if (offsets[i][1] < minOffY) minOffY = offsets[i][1];
+    }
+    // Place top row of piece at row 0 of visible grid so first falling piece is immediately visible!
+    return C.BUFFER_ROWS - minOffY;
+  }
+
   function spawnPieceOfType(board, type, initialRot) {
     const rot = ((initialRot || 0) % 4 + 4) % 4;
-    const x = type === 'H1' ? 3 : 3;
-    const y = C.BUFFER_ROWS - 2;
-    const candidate = { type, rot, x, y };
-    if (canPlace(board, candidate)) {
-      board.active = candidate;
-      board.gravityTimer = 0;
-      board.lockTimer = 0;
-      board.lockResets = 0;
-      return { spawned: true, toppedOut: false };
-    }
-    // Try one row higher in buffer
-    const high = { type, rot, x, y: y - 1 };
-    if (canPlace(board, high)) {
-      board.active = high;
-      board.gravityTimer = 0;
-      board.lockTimer = 0;
-      board.lockResets = 0;
-      return { spawned: true, toppedOut: false };
+    const x = 3;
+    const baseY = getSpawnY(type, rot);
+    const tries = [baseY, baseY - 1, baseY - 2];
+    for (let i = 0; i < tries.length; i++) {
+      const candidate = { type, rot, x, y: tries[i] };
+      if (canPlace(board, candidate)) {
+        board.active = candidate;
+        board.gravityTimer = 0;
+        board.lockTimer = 0;
+        board.lockResets = 0;
+        return { spawned: true, toppedOut: false };
+      }
     }
     board.active = null;
     return { spawned: false, toppedOut: true };
@@ -159,6 +164,8 @@
       lockResets: 0,
       elapsedSec: 0,
       linesClearedTotal: 0,
+      piecesPlaced: 0,
+      sunsetSpeedMult: 1.0,
       combo: 0,
       score: 0,
       pendingGarbage: [],
@@ -264,8 +271,12 @@
   function canSpawnType(board, type, initialRot) {
     const rot = ((initialRot || 0) % 4 + 4) % 4;
     const x = 3;
-    const y = C.BUFFER_ROWS - 2;
-    return canPlace(board, { type, rot, x, y }) || canPlace(board, { type, rot, x, y: y - 1 });
+    const baseY = getSpawnY(type, rot);
+    return (
+      canPlace(board, { type, rot, x, y: baseY }) ||
+      canPlace(board, { type, rot, x, y: baseY - 1 }) ||
+      canPlace(board, { type, rot, x, y: baseY - 2 })
+    );
   }
 
   function nudgeActiveAboveCollisions(board) {
@@ -316,10 +327,19 @@
       amount = Math.floor(amount / 2);
       if (amount <= 0) return { queued: 0, blockedByShield: false };
     }
+    // Global Breathing Room: cap total incoming warning garbage at MAX_PENDING_GARBAGE (4 rows)
+    const maxPending = C.MAX_PENDING_GARBAGE || 4;
+    const currentPending = getPendingGarbageTotal(board);
+    const room = Math.max(0, maxPending - currentPending);
+    amount = Math.min(amount, room);
+    if (amount <= 0) return { queued: 0, blockedByShield: false };
+    const delay = o.delay != null ? o.delay : C.WARNING_DELAY_SEC;
     board.pendingGarbage.push({
       rows: amount,
-      timer: o.delay != null ? o.delay : C.WARNING_DELAY_SEC,
+      timer: delay,
+      maxTimer: delay,
       gapWidth: diff.easyGapWidth || 1,
+      fromId: o.fromId || null,
     });
     return { queued: amount, blockedByShield: false };
   }
@@ -394,6 +414,7 @@
     board.squishCells = cells.map((c) => ({ x: c.x, y: c.y }));
     board.lastLockY = maxY;
     board.active = null;
+    board.piecesPlaced = (board.piecesPlaced || 0) + 1;
 
     // Detect full lines
     const fullRows = [];
@@ -412,7 +433,9 @@
     let attackSent = 0;
     let cancelledRows = 0;
     let countered = false;
-    let coinsEarned = 0;
+    let counterTargetId = null;
+    let lineCoins = 0;
+    const pieceCoins = (!board.pureClassic && (board.piecesPlaced % (C.PIECES_PER_COIN || 3) === 0)) ? 1 : 0;
 
     if (linesCleared > 0) {
       board.clearFlashTimer = C.CLEAR_FLASH_SEC;
@@ -455,26 +478,40 @@
           big: board.combo >= 3,
         });
       }
-      if (board.callouts.length > 3) board.callouts.splice(0, board.callouts.length - 3);
 
       const baseAttack = C.LINE_ATTACK_TABLE[Math.min(4, linesCleared)] || 0;
       const comboBonus = board.combo >= 3 ? Math.min(2, board.combo - 2) : (board.combo === 2 && linesCleared === 1 ? 1 : 0);
-      let rawAttack = baseAttack + comboBonus;
+      const rawAttack = baseAttack + comboBonus;
 
+      // Rival Tennis Bounce-Back: clearing any line in time cancels incoming warning rows & bounces surplus straight back!
       const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
-      if (diff.counterCancel && rawAttack > 0 && board.pendingGarbage.length > 0) {
-        const res = cancelPendingGarbage(board, rawAttack);
+      if (diff.counterCancel && board.pendingGarbage.length > 0) {
+        counterTargetId = board.pendingGarbage[0].fromId || null;
+        const cancelPower = Math.max(rawAttack, linesCleared);
+        const res = cancelPendingGarbage(board, cancelPower);
         cancelledRows = res.cancelled;
-        attackSent = res.surplus;
+        attackSent = Math.max(0, rawAttack - cancelledRows);
         countered = cancelledRows > 0;
+        if (countered) {
+          board.callouts.push({
+            text: 'COUNTER!',
+            colour: '#5cc9ff',
+            accent: '#fffbe0',
+            row: Math.max(3, clearRowAvg - 1.2),
+            timer: C.CALLOUT_SEC,
+            maxTimer: C.CALLOUT_SEC,
+            big: true,
+          });
+        }
       } else {
         attackSent = rawAttack;
       }
+      if (board.callouts.length > 3) board.callouts.splice(0, board.callouts.length - 3);
 
       if (!board.pureClassic) {
         const baseCoins = C.LINE_COIN_TABLE[Math.min(4, linesCleared)] || 0;
         const comboCoins = board.combo >= 2 ? 1 : 0;
-        coinsEarned = baseCoins + comboCoins;
+        lineCoins = baseCoins + comboCoins;
       }
     } else {
       board.combo = 0;
@@ -483,6 +520,7 @@
       if (garb.toppedOut) allAboveVisible = true;
     }
 
+    const coinsEarned = lineCoins + pieceCoins;
     const spawned = spawnNextPiece(board);
     const toppedOut = allAboveVisible || spawned.toppedOut;
 
@@ -493,6 +531,9 @@
       attackSent,
       cancelledRows,
       countered,
+      counterTargetId,
+      lineCoins,
+      pieceCoins,
       coinsEarned,
       combo: board.combo,
       toppedOut,
@@ -539,7 +580,8 @@
   function getFallInterval(board) {
     const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
     const minutes = board.elapsedSec / 60;
-    return Math.max(diff.minFallSec, diff.fallSec - minutes * diff.rampPerMin);
+    const base = Math.max(diff.minFallSec, diff.fallSec - minutes * diff.rampPerMin);
+    return base * (board.sunsetSpeedMult || 1.0);
   }
 
   function stepBoard(board, dt, softDropHeld) {

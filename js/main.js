@@ -22,6 +22,7 @@
   let botControllers = [];
   let isPaused = false;
   let victoryShown = false;
+  let victoryOpenedAt = 0;
   let lastFrameTs = 0;
   let elapsedRenderSec = 0;
   let snapshotAccum = 0;
@@ -54,6 +55,12 @@
     },
     onSelectDifficulty(diff) {
       prefs.difficulty = diff;
+      // Option A Relaxed Family Ladder: auto-default Solo lobby bots to Kid whenever player chooses Kid (still editable!)
+      if (diff === 'kid' && Array.isArray(prefs.botConfigs)) {
+        for (let i = 0; i < prefs.botConfigs.length; i++) {
+          prefs.botConfigs[i].difficulty = 'kid';
+        }
+      }
       ui.savePrefs(prefs);
       A.playButton();
       syncRoomProfile();
@@ -99,6 +106,26 @@
         if (roomCtrl) roomCtrl.sendSticker(stickerId);
       }
     },
+    onSendPetSticker(stickerId) {
+      if (!match) return;
+      const res = M.sendPetSticker(match, localPlayerId, stickerId);
+      if (res.ok) {
+        A.playButton();
+        if (roomCtrl) roomCtrl.sendSticker(`pet:${stickerId}`);
+      }
+    },
+    onTapRival(rivalId) {
+      if (!match || isPaused || match.status !== 'playing') return;
+      const locked = M.setManualTarget(match, localPlayerId, rivalId);
+      A.playButton();
+      if (locked) {
+        const rv = M.getPlayer(match, locked);
+        if (rv) ui.showToast(`🎯 Targeting ${rv.name}!`);
+      } else {
+        ui.showToast('🎯 Auto targeting restored');
+      }
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    },
   });
 
   prefs = ui.loadPrefs();
@@ -126,17 +153,23 @@
 
   function triggerTrick(slotIdx) {
     if (!match || isPaused || match.status !== 'playing') return;
+    if ((match.countdownTimer || 0) > 0.4) return;
     const res = M.buyTrick(match, localPlayerId, slotIdx);
     if (res.ok) {
       A.playTrick();
       if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
         roomCtrl.sendActionEvent({ kind: 'trick', trickId: res.trickId, targetId: res.targetId });
       }
+    } else if (res.reason === 'insufficient_coins') {
+      ui.wiggleTrickSlot(slotIdx);
+      const n = Math.max(1, res.needed || 1);
+      ui.showToast(`🪙 Need ${n} more ${n === 1 ? 'coin' : 'coins'}!`);
     }
   }
 
   function triggerSkill(slotIdx) {
     if (!match || isPaused || match.status !== 'playing') return;
+    if ((match.countdownTimer || 0) > 0.4) return;
     const res = M.useSkill(match, localPlayerId, slotIdx);
     if (res.ok) {
       A.playSkill();
@@ -146,11 +179,12 @@
     }
   }
 
-  function startMatchFromSeats(seats, pureClassic, seed, myId, roomCode) {
+  function startMatchFromSeats(seats, pureClassic, seed, myId, roomCode, opts) {
+    const o = opts || {};
     clearAllRepeats();
     localPlayerId = myId;
     const isGuestRoom = !!(roomCtrl && !roomCtrl.isHost);
-    match = M.createMatch({ seats, pureClassic, seed });
+    match = M.createMatch({ seats, pureClassic, seed, countdown: !o.skipCountdown });
     botControllers = [];
     // In Room Code multiplayer, Host authoritatively simulates bots and broadcasts their snapshots
     if (!isGuestRoom) {
@@ -160,12 +194,28 @@
     }
     isPaused = false;
     victoryShown = false;
+    victoryOpenedAt = 0;
     lastSeenEventSeq = 0;
     snapshotAccum = 0;
     ui.closeVictoryDialog();
     ui.closeSettingsDialog();
+    ui.closeHowToPlayDialog();
     ui.setupMatchDOM(match, localPlayerId, roomCode);
     ui.applyComfortClasses(prefs);
+    ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+  }
+
+  function restartSoloMatch() {
+    if (!match || roomCtrl) return;
+    clearAllRepeats();
+    M.resetForRematch(match, { countdown: true });
+    botControllers = match.players.filter((p) => p.isBot).map((p) => Bot.createBotController(p.id, p.difficulty));
+    victoryShown = false;
+    victoryOpenedAt = 0;
+    isPaused = false;
+    lastSeenEventSeq = 0;
+    ui.closeSettingsDialog();
+    ui.closeVictoryDialog();
     ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
   }
 
@@ -222,6 +272,7 @@
       if (ev.summary && ev.summary.winnerId) match.winnerId = ev.summary.winnerId;
       if (ev.summary && ev.summary.finishReason) match.finishReason = ev.summary.finishReason;
       victoryShown = true;
+      victoryOpenedAt = performance.now();
       clearAllRepeats();
       A.playVictory();
       ui.showVictoryDialog(match, !!(roomCtrl && !roomCtrl.isHost));
@@ -248,9 +299,18 @@
         p.board.linesClearedTotal = ev.snap.lines || 0;
       }
     } else if (ev.type === 'sticker' && ev.fromId !== localPlayerId) {
-      const st = C.SUPPORTER_STICKERS.find((x) => x.id === ev.stickerId);
       const from = M.getPlayer(match, ev.fromId);
-      if (st) ui.showToast(`${st.icon} ${from ? from.name + ': ' : ''}${st.text}`);
+      if (String(ev.stickerId || '').startsWith('pet:')) {
+        const sid = String(ev.stickerId).slice(4);
+        const st = (C.PET_STICKERS || []).find((x) => x.id === sid);
+        if (st) {
+          if (from) M.triggerCheer(from, `${st.icon} ${st.text}`, { hop: true, duration: 2.2 });
+          ui.showToast(`${st.icon} ${from ? from.name + ': ' : ''}${st.text}`);
+        }
+      } else {
+        const st = C.SUPPORTER_STICKERS.find((x) => x.id === ev.stickerId);
+        if (st) ui.showToast(`${st.icon} ${from ? from.name + ': ' : ''}${st.text}`);
+      }
     } else if (ev.type === 'action_event' && ev.fromId !== localPlayerId && ev.payload) {
       const pl = ev.payload;
       const sourceId = pl.sourceId || ev.fromId;
@@ -321,12 +381,16 @@
       } else if (ev.type === 'rescue') {
         A.playRescue();
         if (ev.playerId === localPlayerId) {
-          ui.showToast('✨ Fresh start! Pet rescued your board!');
           if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'rescue', sourceId: localPlayerId });
         } else if (roomCtrl && roomCtrl.isHost) {
           const p = M.getPlayer(match, ev.playerId);
           if (p && p.isBot) roomCtrl.sendActionEvent({ kind: 'rescue', sourceId: p.id });
         }
+      } else if (ev.type === 'sunset_fever') {
+        A.playSkill();
+      } else if (ev.type === 'crown_bounty') {
+        const holder = M.getPlayer(match, ev.playerId);
+        if (holder) ui.showToast(`👑 ${holder.name} claimed the Star Crown (+1 row)!`);
       } else if (ev.type === 'ko') {
         A.playKO();
         if (ev.playerId === localPlayerId && roomCtrl) {
@@ -388,6 +452,7 @@
 
       if (match.status === 'finished' && !victoryShown) {
         victoryShown = true;
+        victoryOpenedAt = performance.now();
         clearAllRepeats();
         if (roomCtrl && roomCtrl.isHost) {
           roomCtrl.markMatchFinished({ winnerId: match.winnerId, finishReason: match.finishReason });
@@ -527,17 +592,46 @@
     document.getElementById('matchSoundBtn').addEventListener('click', toggleMute);
     document.getElementById('toggleSoundDialogBtn').addEventListener('click', toggleMute);
 
+    document.getElementById('howToPlayBtn').addEventListener('click', () => {
+      A.playButton();
+      ui.openHowToPlayDialog();
+    });
+    document.getElementById('closeHowToPlayBtn').addEventListener('click', () => {
+      A.playButton();
+      ui.closeHowToPlayDialog();
+    });
+    document.getElementById('gotItHowToBtn').addEventListener('click', () => {
+      A.playButton();
+      ui.closeHowToPlayDialog();
+    });
+
+    document.getElementById('targetStrategyBtn').addEventListener('click', () => {
+      if (!match || isPaused) return;
+      const mode = M.cycleTargetMode(match, localPlayerId);
+      A.playButton();
+      ui.showToast(`🎯 Target mode: ${(C.TARGET_MODE_LABELS && C.TARGET_MODE_LABELS[mode]) || mode}`);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    });
+
+    document.getElementById('petStickerToggleBtn').addEventListener('click', () => {
+      A.playButton();
+      ui.togglePetStickerPopover();
+    });
+
     document.getElementById('lobbySettingsBtn').addEventListener('click', () => {
       A.playButton();
       ui.openSettingsDialog(false, false);
     });
-    document.getElementById('matchSettingsBtn').addEventListener('click', () => {
+    const openMatchPause = () => {
       A.playButton();
       const liveMp = !!roomCtrl;
       if (!liveMp) isPaused = true;
       clearAllRepeats();
+      ui.togglePetStickerPopover(false);
       ui.openSettingsDialog(true, liveMp);
-    });
+    };
+    document.getElementById('matchSettingsBtn').addEventListener('click', openMatchPause);
+    document.getElementById('matchPauseBtn').addEventListener('click', openMatchPause);
     document.getElementById('closeSettingsBtn').addEventListener('click', () => {
       ui.closeSettingsDialog();
       isPaused = false;
@@ -545,6 +639,10 @@
     document.getElementById('resumeMatchBtn').addEventListener('click', () => {
       ui.closeSettingsDialog();
       isPaused = false;
+    });
+    document.getElementById('restartMatchBtn').addEventListener('click', () => {
+      A.playButton();
+      restartSoloMatch();
     });
     document.getElementById('settingsDialog').addEventListener('close', () => {
       isPaused = false;
@@ -574,15 +672,17 @@
       A.playButton();
     });
 
-    // Victory dialog buttons
+    // Victory dialog buttons (with ~1.5s Space auto-restart guard)
     document.getElementById('rematchBtn').addEventListener('click', () => {
+      if (performance.now() - victoryOpenedAt < (C.VICTORY_INPUT_GUARD_MS || 1500)) return;
       A.playButton();
       if (roomCtrl && roomCtrl.isHost) {
         roomCtrl.triggerRematch();
       } else if (match) {
-        M.resetForRematch(match);
+        M.resetForRematch(match, { countdown: true });
         botControllers = match.players.filter((p) => p.isBot).map((p) => Bot.createBotController(p.id, p.difficulty));
         victoryShown = false;
+        victoryOpenedAt = 0;
         isPaused = false;
         lastSeenEventSeq = 0;
         ui.closeVictoryDialog();
@@ -634,6 +734,14 @@
 
     // Desktop Keyboard Controls
     window.addEventListener('keydown', (e) => {
+      const victoryDlg = document.getElementById('victoryDialog');
+      if (victoryDlg && victoryDlg.open) {
+        // Space Auto-Restart Guard: never accidentally trigger Play Again on Space/Enter!
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+        }
+        return;
+      }
       if (!match) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       const code = e.code;
@@ -645,6 +753,8 @@
           isPaused = false;
         } else {
           if (!roomCtrl) isPaused = true;
+          clearAllRepeats();
+          ui.togglePetStickerPopover(false);
           ui.openSettingsDialog(true, !!roomCtrl);
         }
         return;
@@ -684,6 +794,15 @@
         trickSlots: me ? me.trickSlots.map((s) => ({ trickId: s.trickId, cooldown: s.cooldown, rotateTimer: s.rotateTimer })) : [],
         ghost: me ? B.computeGhostPiece(me.board) : null,
         active: me ? me.board.active : null,
+        activeVisible: me && me.board.active ? B.getActiveCells(me.board.active).some((c) => c.y >= C.BUFFER_ROWS) : false,
+        pendingGarbage: me ? B.getPendingGarbageTotal(me.board) : 0,
+        targetId: match ? M.resolveTargetId(match, localPlayerId) : null,
+        targetMode: me ? me.targetMode : 'leader',
+        hasStarCrown: me ? !!me.hasStarCrown : false,
+        sunsetFever: match ? !!match.sunsetFever : false,
+        countdownTimer: match ? (match.countdownTimer || 0) : 0,
+        isPaused,
+        victoryShown,
         spellArcCount: match ? match.spellArcs.length : 0,
         roomCode: roomCtrl ? roomCtrl.code : null,
       };
@@ -709,7 +828,9 @@
         { id: 'bot3', name: 'Bramble', petId: 'rexy', difficulty: 'pro', isBot: true },
       ];
       for (let i = 0; i < count - 1; i++) seats.push(botSpecs[i]);
-      startMatchFromSeats(seats, pureClassic, o.seed || 1234, 'p1', null);
+      startMatchFromSeats(seats, pureClassic, o.seed || 1234, 'p1', null, {
+        skipCountdown: o.withCountdown ? false : true,
+      });
 
       if (o.populateBoard) {
         const me = M.getPlayer(match, 'p1');
@@ -761,11 +882,51 @@
 
         if (o.withSpellArc && !pureClassic) {
           const targetId = M.resolveTargetId(match, 'p1');
-          M.spawnSpellArc(match, 'p1', targetId, { icon: '☄️', colour: '#ff9642', label: 'Meteor', duration: 10 });
+          M.spawnSpellArc(match, 'p1', targetId, {
+            icon: o.boomerang ? '🪃' : '☄️',
+            colour: o.boomerang ? '#5cc9ff' : '#ff9642',
+            label: o.boomerang ? 'COUNTER!' : 'Meteor',
+            isBoomerang: !!o.boomerang,
+            duration: 10,
+          });
           match.spellArcs[match.spellArcs.length - 1].timer = 4.6;
+        }
+        if (o.pendingWarningRows) {
+          B.queueGarbage(me.board, o.pendingWarningRows, { fromId: 'bot3', delay: o.warningTimer != null ? o.warningTimer : 0.65 });
+          if (me.board.pendingGarbage[0]) me.board.pendingGarbage[0].maxTimer = C.WARNING_DELAY_SEC;
+        }
+        if (o.sunsetFever) {
+          match.sunsetFever = true;
+          match.sunsetBannerTimer = 3.5;
+          match.timerRemaining = 42;
+        }
+        if (o.withCrown) {
+          me.hasStarCrown = true;
+          match.bountyHolderId = 'p1';
+        }
+        if (o.withRescueBanner) {
+          me.rescueFlashTimer = 1.0;
         }
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
+    },
+    openHowToPlay() { ui.openHowToPlayDialog(); },
+    closeHowToPlay() { ui.closeHowToPlayDialog(); },
+    openPause() {
+      isPaused = true;
+      ui.openSettingsDialog(true, false);
+    },
+    closePause() {
+      ui.closeSettingsDialog();
+      isPaused = false;
+    },
+    triggerDemoVictory() {
+      if (!match) return;
+      match.status = 'finished';
+      match.winnerId = localPlayerId;
+      victoryShown = true;
+      victoryOpenedAt = performance.now();
+      ui.showVictoryDialog(match, false);
     },
     setComfort(opts) {
       if (opts.flipControls != null) prefs.flipControls = !!opts.flipControls;

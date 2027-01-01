@@ -68,8 +68,13 @@ test('test_constants_spec_values', () => {
   assertEqual(C.DIFFICULTIES.family.hearts, 2, 'Family hearts');
   assertEqual(C.DIFFICULTIES.pro.hearts, 1, 'Pro hearts');
   assertEqual(C.DIFFICULTIES.kid.fallSec, 1.05, 'Kid fall speed');
-  assertEqual(C.DIFFICULTIES.family.fallSec, 0.68, 'Family fall speed');
-  assertEqual(C.DIFFICULTIES.pro.fallSec, 0.40, 'Pro fall speed');
+  assertEqual(C.DIFFICULTIES.family.fallSec, 0.74, 'Family fall speed');
+  assertEqual(C.DIFFICULTIES.pro.fallSec, 0.46, 'Pro fall speed');
+  assertEqual(C.MAX_PENDING_GARBAGE, 4, 'Global breathing room cap');
+  assertEqual(C.WARNING_DELAY_SEC, 2.0, '2s warning bar delay');
+  assertEqual(C.SUNSET_FEVER_SEC, 45, '45s Sunset Fever');
+  assertEqual(C.PIECES_PER_COIN, 3, '3 pieces per beginner coin');
+  assertEqual(C.PET_STICKERS.length, 4, '4 pet stickers');
 
   const skills = Object.values(C.SKILLS);
   assertEqual(skills.length, 6, '6 skills');
@@ -226,27 +231,33 @@ test('test_pro_counter_and_cancel', () => {
     }
   };
 
-  // Non-combo 1-line clear generates 0 attack rows -> cancels 0 pending rows
+  // v1.2 Rival Tennis: clearing a single line in time cancels 1 incoming warning row with COUNTER!
   fillRowsWithGap(1);
   pro.combo = 0;
   pro.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS }; // H1 offset is [1,1] so x=-1 -> col 0
   const r1 = B.hardDrop(pro);
   assertEqual(r1.linesCleared, 1, '1 line cleared');
-  assertEqual(r1.attackSent, 0, 'Non-combo single sends 0');
-  assertEqual(B.getPendingGarbageTotal(pro), 2, 'Non-combo single cancels 0 pending rows');
+  assertEqual(r1.cancelledRows, 1, 'Single line cancels 1 incoming warning row');
+  assertEqual(r1.countered, true, 'Countered flag set on single clear');
+  assertEqual(r1.attackSent, 0, 'No surplus bounced back on single');
+  assertEqual(B.getPendingGarbageTotal(pro), 1, '1 pending row remains');
+  assert(pro.callouts.some((c) => c.text === 'COUNTER!'), 'COUNTER! callout pushed');
 
-  // 2-line clear generates 1 attack row -> cancels 1 pending row (1 left)
+  // Re-queue 1 row so 2 are pending, then 2-line clear cancels 2 incoming rows
+  B.queueGarbage(pro, 1);
+  assertEqual(B.getPendingGarbageTotal(pro), 2, '2 pending rows queued');
   fillRowsWithGap(2);
   pro.combo = 0;
   pro.active = { type: 'O', rot: 0, x: -1, y: C.BUFFER_ROWS };
   for (let i = 0; i < 2; i++) pro.grid[C.TOTAL_ROWS - 1 - i][1] = 0;
   const r2 = B.hardDrop(pro);
   assertEqual(r2.linesCleared, 2, '2 lines cleared');
-  assertEqual(r2.cancelledRows, 1, 'Double cancels 1 pending row');
-  assertEqual(r2.attackSent, 0, 'No surplus after cancelling 1 of 2');
-  assertEqual(B.getPendingGarbageTotal(pro), 1, '1 pending row remains');
+  assertEqual(r2.cancelledRows, 2, 'Double cancels 2 pending rows');
+  assertEqual(r2.attackSent, 0, 'No surplus after cancelling 2 of 2');
+  assertEqual(B.getPendingGarbageTotal(pro), 0, '0 pending rows remain');
 
-  // 4-line clear generates 4 attack rows (+1 combo bonus = 5? Reset combo=0 first for pure 4)
+  // Re-queue 1 row, then 4-line clear cancels 1 and bounces 3 surplus rows back!
+  B.queueGarbage(pro, 1);
   fillRowsWithGap(4);
   pro.combo = 0;
   pro.active = { type: 'I', rot: 3, x: -1, y: C.BUFFER_ROWS }; // I rot 3 col offset is x+1 = 0
@@ -813,6 +824,162 @@ test('test_multiplayer_full_sync_and_bot_takeover_hydration', () => {
 test('test_ui_name_xss_safety', () => {
   const uiSrc = fs.readFileSync(path.join(ROOT, 'js', 'ui.js'), 'utf8');
   assert(!/innerHTML\s*=.*\$\{[^}]*\.name\b/.test(uiSrc), 'ui.js must never interpolate .name inside innerHTML');
+});
+
+// ============================================================================
+// v1.2 Option A Ladder, Rival Tennis PvP, Sunset Fever & Beginner Coins Tests
+// ============================================================================
+test('test_v12_option_a_ladder_and_breathing_room', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const Bot = require(path.join(ROOT, 'js', 'bot.js'));
+
+  // 1. Global Breathing Room: incoming warning garbage never queues past 4 rows
+  const famBoard = B.createBoard({ difficulty: 'family', rng: makeRng(501) });
+  B.queueGarbage(famBoard, 3);
+  assertEqual(B.getPendingGarbageTotal(famBoard), 3, '3 rows queued');
+  const over = B.queueGarbage(famBoard, 3);
+  assertEqual(over.queued, 1, 'Only 1 additional row fits under 4-row cap');
+  assertEqual(B.getPendingGarbageTotal(famBoard), 4, 'Never exceeds 4 pending warning rows');
+
+  // 2. Kid-vs-Kid sends 0 garbage
+  const kvkm = M.createMatch({
+    seats: [
+      { id: 'k1', name: 'Kid A', petId: 'sparky', difficulty: 'kid' },
+      { id: 'k2', name: 'Kid B', petId: 'bloop', difficulty: 'kid', isBot: true },
+    ],
+    seed: 502,
+  });
+  // Fill 4 rows on k1 and clear with I piece
+  for (let i = 0; i < 4; i++) {
+    for (let x = 1; x < C.COLS; x++) kvkm.players[0].board.grid[C.TOTAL_ROWS - 1 - i][x] = 3;
+  }
+  kvkm.players[0].board.active = { type: 'I', rot: 3, x: -1, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(kvkm, 'k1', 'hard');
+  assertEqual(B.getPendingGarbageTotal(kvkm.players[1].board), 0, 'Kid-vs-Kid sends 0 garbage');
+
+  // 3. Simulate 60s of Kid, Family, and Pro bots to verify Option A pacing order
+  const simLines = (diff) => {
+    const m = M.createMatch({
+      seats: [
+        { id: 'b1', name: 'Bot', petId: 'bloop', difficulty: diff, isBot: true },
+        { id: 'p2', name: 'Idle', petId: 'sparky', difficulty: 'family', isBot: false },
+      ],
+      pureClassic: true,
+      seed: 777,
+    });
+    const bot = Bot.createBotController('b1', diff);
+    for (let t = 0; t < 600; t++) {
+      // Keep idle player alive
+      m.players[1].board.grid.forEach((r) => r.fill(0));
+      Bot.stepBot(bot, m, 0.1);
+      M.stepMatch(m, 0.1);
+    }
+    return m.players[0].board.linesClearedTotal;
+  };
+  const kidL = simLines('kid');
+  const famL = simLines('family');
+  const proL = simLines('pro');
+  assert(kidL <= 6, `Kid bot should be gentle (<=6 lines in 60s, got ${kidL})`);
+  assert(famL > kidL && famL <= 14, `Family bot should be casual adult pace (${famL} lines in 60s, kid=${kidL})`);
+  assert(proL > famL && proL <= 28, `Pro bot should be brisk human pace (${proL} lines in 60s, family=${famL})`);
+});
+
+test('test_v12_pvp_targeting_crown_sunset_and_stickers', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family' },
+      { id: 'b1', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+      { id: 'b2', name: 'Clover', petId: 'mocha', difficulty: 'family', isBot: true },
+      { id: 'b3', name: 'Bramble', petId: 'rexy', difficulty: 'pro', isBot: true },
+    ],
+    seed: 601,
+  });
+
+  // Tap-to-target manual lock
+  M.setManualTarget(m, 'p1', 'b2');
+  assertEqual(M.resolveTargetId(m, 'p1'), 'b2', 'Manual tap-to-target locks onto Clover');
+  // Cycle strategy pill clears manual lock -> Revenge
+  assertEqual(M.cycleTargetMode(m, 'p1'), 'revenge', 'Cycles Leader -> Revenge');
+  m.players[0].lastAttackerId = 'b3';
+  assertEqual(M.resolveTargetId(m, 'p1'), 'b3', 'Revenge targets last attacker Bramble');
+  // Cycle -> Almost KO (highest stack)
+  assertEqual(M.cycleTargetMode(m, 'p1'), 'almost_ko', 'Cycles Revenge -> Almost KO');
+  m.players[1].board.grid[C.BUFFER_ROWS + 2][0] = 5; // Pip has very high stack
+  assertEqual(M.resolveTargetId(m, 'p1'), 'b1', 'Almost KO targets highest stack Pip');
+
+  // Star Crown Bounty on Heart take
+  m.players[1].lastAttackerId = 'p1';
+  M.handlePlayerTopOut(m, 'b1');
+  assertEqual(m.players[0].hasStarCrown, true, 'Taking rival Heart awards Star Crown');
+  // Rematch resets Star Crown to false
+  M.resetForRematch(m);
+  assertEqual(m.players[0].hasStarCrown, false, 'Star Crown resets next match');
+
+  // Final 45-second Sunset Fever -> warm flag, pace lift, double Match Coins on line clears
+  m.timerRemaining = 45.05;
+  M.stepMatch(m, 0.1);
+  assertEqual(m.sunsetFever, true, 'Sunset Fever triggers at 0:45 remaining');
+  assert(m.players[0].board.sunsetSpeedMult < 1.0, 'Sunset Fever gently lifts fall pace');
+  // Clear 1 line during Sunset Fever -> 1 base coin * 2 = 2 coins
+  m.players[0].coins = 0;
+  m.players[0].board.piecesPlaced = 0;
+  for (let x = 1; x < C.COLS; x++) m.players[0].board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  m.players[0].board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(m, 'p1', 'hard');
+  assertEqual(m.players[0].coins, 2, 'Sunset Fever awards double Match Coins on line clears');
+
+  // 1-Tap Pet Stickers
+  const st = M.sendPetSticker(m, 'p1', 'woohoo');
+  assertEqual(st.ok, true, 'Pet sticker sends cleanly');
+  assert(m.players[0].petBubble.includes('Woohoo!'), 'Pet sticker pops beside Pet');
+});
+
+test('test_v12_beginner_coins_trick_prices_and_first_piece_visible', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  // All Trick Shop prices strictly 3-10 coins
+  Object.values(C.TRICKS).forEach((t) => {
+    assert(t.cost >= 3 && t.cost <= 10, `Trick ${t.id} cost must be 3-10 (got ${t.cost})`);
+  });
+
+  // First falling piece renders visibly at top immediately on spawn
+  for (const type of ['I', 'O', 'T', 'S', 'Z', 'J', 'L', 'H1']) {
+    const b = B.createBoard({ difficulty: 'family', rng: makeRng(88) });
+    b.nextQueue = [type, 'O', 'T', 'S', 'Z'];
+    B.spawnNextPiece(b);
+    const cells = B.getActiveCells(b.active);
+    assert(cells.every((c) => c.y >= C.BUFFER_ROWS), `Piece ${type} must spawn visibly inside visible top rows`);
+  }
+
+  // +1 Match Coin for every 3 pieces placed (without clearing lines)
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Kid', petId: 'sparky', difficulty: 'kid' },
+      { id: 'b1', name: 'Pip', petId: 'bloop', difficulty: 'kid', isBot: true },
+    ],
+    seed: 909,
+  });
+  assertEqual(m.players[0].coins, 0, 'Fresh start 0 coins');
+  // Unaffordable trick gives needed count
+  const failBuy = M.buyTrick(m, 'p1', 0);
+  assertEqual(failBuy.ok, false, 'Cannot buy trick with 0 coins');
+  assertEqual(failBuy.reason, 'insufficient_coins', 'Reports insufficient_coins');
+  assert(failBuy.needed >= 3, 'Reports exact needed coins');
+
+  // Drop 3 pieces in different columns so no lines clear
+  for (let i = 0; i < 3; i++) {
+    m.players[0].board.active = { type: 'H1', rot: 0, x: i * 2, y: C.BUFFER_ROWS };
+    M.applyPlayerAction(m, 'p1', 'hard');
+  }
+  assertEqual(m.players[0].coins, 1, '3 placed pieces award +1 Match Coin');
 });
 
 // ============================================================================

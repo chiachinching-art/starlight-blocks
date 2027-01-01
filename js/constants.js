@@ -12,8 +12,13 @@
   const TOTAL_ROWS = VISIBLE_ROWS + BUFFER_ROWS;
 
   const MIXED_MATCH_SECONDS = 180;
+  const SUNSET_FEVER_SEC = 45;
   const KO_WINS_NEEDED = 2;
-  const WARNING_DELAY_SEC = 1.2;
+  const WARNING_DELAY_SEC = 2.0;
+  const MAX_PENDING_GARBAGE = 4;
+  const PIECES_PER_COIN = 3;
+  const COUNTDOWN_TOTAL_SEC = 2.4;
+  const VICTORY_INPUT_GUARD_MS = 1500;
   const LOCK_DELAY_SEC = 0.5;
   const MAX_LOCK_RESETS = 8;
   const LAND_SQUISH_SEC = 0.16;
@@ -241,41 +246,41 @@
       badge: '🌟',
       fallSec: 1.05,
       minFallSec: 0.78,
-      rampPerMin: 0.08,
+      rampPerMin: 0.06,
       hearts: 3,
       helperCadence: 5,
       halveIncoming: true,
       easyGapWidth: 2,
-      counterCancel: false,
-      summary: 'Slower blocks, 1×1 helper cubes, 3 Golden Hearts, gentler tricks.',
+      counterCancel: true,
+      summary: 'Gentle speed, 1×1 helper cubes, 3 Golden Hearts, relaxed bots.',
     },
     family: {
       id: 'family',
       label: 'Family',
       badge: '🏡',
-      fallSec: 0.68,
-      minFallSec: 0.38,
-      rampPerMin: 0.09,
+      fallSec: 0.74,
+      minFallSec: 0.46,
+      rampPerMin: 0.055,
       hearts: 2,
       helperCadence: 0,
       halveIncoming: false,
       easyGapWidth: 1,
-      counterCancel: false,
-      summary: 'Balanced speed, classic shapes, 2 Golden Hearts, normal tricks.',
+      counterCancel: true,
+      summary: 'Cosy adult pace, classic shapes, 2 Golden Hearts, Counter bounce-back.',
     },
     pro: {
       id: 'pro',
       label: 'Pro',
       badge: '👑',
-      fallSec: 0.40,
-      minFallSec: 0.14,
-      rampPerMin: 0.086,
+      fallSec: 0.46,
+      minFallSec: 0.22,
+      rampPerMin: 0.06,
       hearts: 1,
       helperCadence: 0,
       halveIncoming: false,
       easyGapWidth: 1,
       counterCancel: true,
-      summary: 'Fast speed ramp, classic shapes, Counter & Cancel push-back.',
+      summary: 'Brisk pace, classic shapes, Counter & Cancel Rival Tennis.',
     },
   };
 
@@ -289,7 +294,7 @@
       chargeLines: 6,
       target: 'self',
       colour: '#ffca3a',
-      desc: 'Clear your bottom 2 rows in a starry wave.',
+      desc: 'Clears your bottom 2 rows in a starry wave.',
     },
     bubble_shield: {
       id: 'bubble_shield',
@@ -300,7 +305,7 @@
       chargeLines: 4,
       target: 'self',
       colour: '#5cd6ff',
-      desc: 'Block the very next incoming attack or trick.',
+      desc: 'Blocks the next incoming attack or trick.',
     },
     golden_drop: {
       id: 'golden_drop',
@@ -311,7 +316,7 @@
       chargeLines: 4,
       target: 'self',
       colour: '#ffe04f',
-      desc: 'Drop a handy golden 1×1 helper cube next.',
+      desc: 'Drops a handy 1×1 golden helper cube next.',
     },
     frost_lock: {
       id: 'frost_lock',
@@ -322,7 +327,7 @@
       chargeLines: 5,
       target: 'rival',
       colour: '#74d7ff',
-      desc: 'Briefly freeze a rival’s Next preview in ice.',
+      desc: 'Freezes a rival’s Next preview in ice.',
     },
     meteor_bump: {
       id: 'meteor_bump',
@@ -333,7 +338,7 @@
       chargeLines: 6,
       target: 'rival',
       colour: '#ff8a47',
-      desc: 'Send 2 sparkly messy rows to the leader.',
+      desc: 'Sends 2 sparkly messy rows to a rival.',
     },
     slime_splat: {
       id: 'slime_splat',
@@ -344,7 +349,7 @@
       chargeLines: 5,
       target: 'rival',
       colour: '#70de59',
-      desc: 'Stick a wobbly slime patch on a rival corner for 4s.',
+      desc: 'Splats wobbly slime on a rival corner.',
     },
   };
 
@@ -417,6 +422,20 @@
     { id: 'got_this', icon: '💛', text: 'You got this!' },
   ];
 
+  const PET_STICKERS = [
+    { id: 'nice_try', icon: '👏', text: 'Nice try!' },
+    { id: 'uh_oh', icon: '😮', text: 'Uh oh!' },
+    { id: 'revenge', icon: '😤', text: 'Revenge!' },
+    { id: 'woohoo', icon: '🎉', text: 'Woohoo!' },
+  ];
+
+  const TARGET_MODES = ['leader', 'revenge', 'almost_ko'];
+  const TARGET_MODE_LABELS = {
+    leader: 'Leader',
+    revenge: 'Revenge',
+    almost_ko: 'Almost KO',
+  };
+
   const CHEER_BUBBLES = {
     clear1: ['Yay!', 'Nice!', 'Tidy!'],
     clear2: ['Super star!', 'Lovely!', 'Splendid!'],
@@ -445,8 +464,13 @@
     BUFFER_ROWS,
     TOTAL_ROWS,
     MIXED_MATCH_SECONDS,
+    SUNSET_FEVER_SEC,
     KO_WINS_NEEDED,
     WARNING_DELAY_SEC,
+    MAX_PENDING_GARBAGE,
+    PIECES_PER_COIN,
+    COUNTDOWN_TOTAL_SEC,
+    VICTORY_INPUT_GUARD_MS,
     LOCK_DELAY_SEC,
     MAX_LOCK_RESETS,
     LAND_SQUISH_SEC,
@@ -474,6 +498,9 @@
     TRICKS,
     TRICK_SLOT_POOLS,
     SUPPORTER_STICKERS,
+    PET_STICKERS,
+    TARGET_MODES,
+    TARGET_MODE_LABELS,
     CHEER_BUBBLES,
     LINE_ATTACK_TABLE,
     LINE_COIN_TABLE,

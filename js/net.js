@@ -46,11 +46,11 @@
 
   function normalizeRoomCode(input) {
     const t = extractToken(input).toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!t) return { ok: false, code: '', error: 'Enter a 4-character Room Code.' };
-    if (t.length !== 4) return { ok: false, code: t.slice(0, 4), error: 'Room Code must be 4 characters (e.g. K7M9).' };
+    if (!t) return { ok: false, code: '', error: 'Pop in a 4-letter Room Code to join your family!' };
+    if (t.length !== 4) return { ok: false, code: t.slice(0, 4), error: 'Room Codes are 4 characters long (like K7M9) — have another look!' };
     for (let i = 0; i < 4; i++) {
       if (CODE_ALPHABET.indexOf(t[i]) === -1) {
-        return { ok: false, code: t, error: `Character "${t[i]}" is skipped in Room Codes (no I, O, 0, 1).` };
+        return { ok: false, code: t, error: `Letter "${t[i]}" isn’t used in Room Codes (we skip I, O, 0 and 1 so they’re easy to read!).` };
       }
     }
     return { ok: true, code: t, error: '' };
@@ -176,7 +176,7 @@
             close() { connA.close(); },
           };
           if (!remote || remote.destroyed) {
-            setTimeout(() => peer.emit('error', { type: 'peer-unavailable', message: 'Room not found.' }), 0);
+            setTimeout(() => peer.emit('error', { type: 'peer-unavailable', message: 'We couldn’t find that Room Code — check the 4 letters and try again!' }), 0);
             return connA;
           }
           remote.emit('connection', connB);
@@ -483,12 +483,12 @@
           peer.on('open', () => {
             const c = peer.connect(hostPeerId, { reliable: true });
             c.on('open', () => wireConn(c));
-            c.on('error', (err) => {
-              if (typeof o.onError === 'function') o.onError((err && err.message) || 'Could not reach room.');
+            c.on('error', () => {
+              if (typeof o.onError === 'function') o.onError('We couldn’t reach that Room Code — check the 4 letters and try again!');
             });
           });
-          peer.on('error', (err) => {
-            if (typeof o.onError === 'function') o.onError((err && err.message) || 'Room not found.');
+          peer.on('error', () => {
+            if (typeof o.onError === 'function') o.onError('We couldn’t find that Room Code — check the 4 letters and try again!');
           });
         })
         .catch((err) => {

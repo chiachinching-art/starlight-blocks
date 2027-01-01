@@ -15,10 +15,14 @@
 })(typeof window !== 'undefined' ? window : globalThis, function (C, B, M) {
   'use strict';
 
+  // Option A: Relaxed Family Ladder pacing
+  // Kid: ~1 line every 15-20s with occasional harmless mis-drops
+  // Family: ~1 line every 6-8s with breathing pauses
+  // Pro: ~1 line every 3-4s, brisk human pace
   const BOT_TUNING = {
-    kid: { actionInterval: 0.34, mistakeRate: 0.32, powerInterval: 5.5, hardDropChance: 0.38 },
-    family: { actionInterval: 0.17, mistakeRate: 0.12, powerInterval: 3.4, hardDropChance: 0.72 },
-    pro: { actionInterval: 0.085, mistakeRate: 0.0, powerInterval: 2.2, hardDropChance: 0.96 },
+    kid: { actionInterval: 0.68, piecePause: 2.5, mistakeRate: 0.44, powerInterval: 15.0, hardDropChance: 0.12 },
+    family: { actionInterval: 0.27, piecePause: 1.05, mistakeRate: 0.16, powerInterval: 6.5, hardDropChance: 0.46 },
+    pro: { actionInterval: 0.13, piecePause: 0.35, mistakeRate: 0.04, powerInterval: 4.2, hardDropChance: 0.85 },
   };
 
   function createBotController(playerId, difficulty) {
@@ -26,8 +30,9 @@
     return {
       playerId,
       difficulty: diff,
-      actionTimer: 0.25,
-      powerTimer: 5.0,
+      actionTimer: 0.4,
+      pauseTimer: 0.5,
+      powerTimer: diff === 'kid' ? 12.0 : (diff === 'family' ? 6.5 : 4.5),
       plan: null,
       plannedPieceSig: '',
     };
@@ -136,6 +141,7 @@
 
   function stepBot(bot, match, dt) {
     if (match.status !== 'playing') return;
+    if ((match.countdownTimer || 0) > 0.4) return;
     const player = M.getPlayer(match, bot.playerId);
     if (!player) return;
 
@@ -155,6 +161,11 @@
       tryBotPowers(bot, match, player);
     }
 
+    if (bot.pauseTimer > 0) {
+      bot.pauseTimer = Math.max(0, bot.pauseTimer - dt);
+      return;
+    }
+
     bot.actionTimer -= dt;
     if (bot.actionTimer > 0) return;
     bot.actionTimer = tuning.actionInterval;
@@ -162,13 +173,14 @@
     const act = player.board.active;
     if (!act) return;
 
-    const sig = `${act.type}:${player.board.linesClearedTotal}:${player.board.score}`;
+    const sig = `${act.type}:${player.board.piecesPlaced || 0}:${player.board.linesClearedTotal}`;
     if (!bot.plan || bot.plannedPieceSig !== sig) {
       bot.plan = choosePlacement(player.board, bot.difficulty, match.rng);
       bot.plannedPieceSig = sig;
     }
     if (!bot.plan) {
       M.applyPlayerAction(match, player.id, 'hard');
+      bot.pauseTimer = tuning.piecePause * (0.8 + match.rng() * 0.4);
       return;
     }
 
@@ -194,6 +206,7 @@
     if (match.rng() < tuning.hardDropChance) {
       M.applyPlayerAction(match, player.id, 'hard');
       bot.plan = null;
+      bot.pauseTimer = tuning.piecePause * (0.8 + match.rng() * 0.4);
     } else {
       M.applyPlayerAction(match, player.id, 'soft');
     }

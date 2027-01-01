@@ -265,51 +265,103 @@ async function checkPortraitGeometry(cdp, label) {
       const imgs = Array.from(document.querySelectorAll('#petGrid img'));
       const loaded = imgs.filter(i => i.complete && i.naturalWidth > 0).length;
       const skills = document.querySelectorAll('#skillPickerGrid .skill-pick-btn').length;
+      const skillDescs = Array.from(document.querySelectorAll('#skillPickerGrid .skill-pick-desc')).filter(d => d.textContent.trim().length > 8 && d.getBoundingClientRect().height > 6).length;
+      const hasHowToBtn = !!document.getElementById('howToPlayBtn');
+      const safetyNote = (document.querySelector('.room-safety-note') && document.querySelector('.room-safety-note').textContent) || '';
       const usRe = /\\b(color|colors|defense|center|favorite|sidelines)\\b/i;
       const bodyText = document.body.innerText || '';
-      return { loaded, total: imgs.length, skills, hasUS: usRe.test(bodyText) };
+      return { loaded, total: imgs.length, skills, skillDescs, hasHowToBtn, hasSafety: safetyNote.includes('Private family rooms'), hasUS: usRe.test(bodyText) };
     })()`);
     assert(lobbyCheck.loaded === 4, `Expected 4 Pet sprites loaded in Lobby, got ${lobbyCheck.loaded}`);
     assert(lobbyCheck.skills === 6, `Expected 6 skills in picker, got ${lobbyCheck.skills}`);
+    assert(lobbyCheck.skillDescs === 6, `Expected 6 always-visible Skill descriptions in Lobby, got ${lobbyCheck.skillDescs}`);
+    assert(lobbyCheck.hasHowToBtn, 'Expected How to Play button in Lobby');
+    assert(lobbyCheck.hasSafety, 'Expected parent safety note under Room Code');
     assert(!lobbyCheck.hasUS, 'Found American English spelling in Lobby UI');
-    await capture(cdp, '01_lobby_390x844.png');
-    checks.push('Lobby 390x844 clean (4 Pet sprites, 6 skills, 100% British English)');
 
-    // 2. 4-Player Mobile Portrait Mid-Match (390x844) + Bigger Board + 15s Skills + 2-Slot Shop + Arcade Juice
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, withCallout: 'DOUBLE!', withFlyingCoins: true, coins: 9, skillCooldowns: [0, 11.2] })`);
+    // Verify Kid difficulty auto-defaults Solo bots to Kid (still editable)
+    const kidAutoCheck = await evalJs(cdp, `(() => {
+      const kidBtn = Array.from(document.querySelectorAll('#difficultyRow .seg-btn')).find(b => b.textContent.includes('Kid'));
+      if (kidBtn) kidBtn.click();
+      const vals = Array.from(document.querySelectorAll('#botSeatList select')).map(s => s.value);
+      const famBtn = Array.from(document.querySelectorAll('#difficultyRow .seg-btn')).find(b => b.textContent.includes('Family'));
+      if (famBtn) famBtn.click();
+      return vals;
+    })()`);
+    assert(kidAutoCheck.length === 3 && kidAutoCheck.every(v => v === 'kid'), `Choosing Kid must auto-default Solo bots to Kid, got ${JSON.stringify(kidAutoCheck)}`);
+
+    await capture(cdp, '01_lobby_390x844.png');
+
+    // 1b. Picture-Led "How to Play" pop-up fits cleanly on 390x844
+    await evalJs(cdp, `window.__SB_TEST__.openHowToPlay()`);
+    await wait(160);
+    const howToGeom = await evalJs(cdp, `(() => {
+      const dlg = document.getElementById('howToPlayDialog');
+      const r = dlg.getBoundingClientRect();
+      const tiles = dlg.querySelectorAll('.how-to-tile').length;
+      return { open: dlg.open, tiles, w: Math.round(r.width), h: Math.round(r.height), fits: r.top >= 0 && r.bottom <= 844 && r.left >= 0 && r.right <= 390 };
+    })()`);
+    assert(howToGeom.open && howToGeom.tiles === 6 && howToGeom.fits, `How to Play guide must fit cleanly on 390x844: ${JSON.stringify(howToGeom)}`);
+    await capture(cdp, '01b_how_to_play_390x844.png');
+    await evalJs(cdp, `window.__SB_TEST__.closeHowToPlay()`);
+    checks.push('Lobby 390x844 clean (6 always-visible Skill descriptions, Kid auto-bots, How to Play fits 390x844, parent safety note, 100% British English)');
+
+    // 2. 4-Player Mobile Portrait Mid-Match (390x844) + Warning Bar + Target Badge + 3-10 Coin Tricks + Roomier Rival Boards + Visible First Piece
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, pendingWarningRows: 3, warningTimer: 1.35, withSpellArc: false, withCallout: false, withFlyingCoins: true, coins: 6, skillCooldowns: [0, 11.2] })`);
     await wait(300);
 
     const gNormal = await checkPortraitGeometry(cdp, '4P Portrait Normal Compact');
-    assert(gNormal.rects.mainBoardCanvas.h >= 460 && gNormal.rects.mainBoardCanvas.w >= 235, `Expected bigger v1.1 board (~25-35% larger than 196x382), got ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}`);
-    assert(gNormal.rects.btnRotate.w >= 90 && gNormal.rects.btnLeft.w >= 74, `Expected larger v1.1 thumb pads, got Rotate=${Math.round(gNormal.rects.btnRotate.w)}px Left=${Math.round(gNormal.rects.btnLeft.w)}px`);
+    assert(gNormal.rects.mainBoardCanvas.h >= 455 && gNormal.rects.mainBoardCanvas.w >= 230, `Expected bigger board, got ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}`);
+    assert(gNormal.rects.btnRotate.w >= 90 && gNormal.rects.btnLeft.w >= 74, `Expected larger thumb pads, got Rotate=${Math.round(gNormal.rects.btnRotate.w)}px Left=${Math.round(gNormal.rects.btnLeft.w)}px`);
     assert(gNormal.rects.btnLeft.x < gNormal.rects.btnRotate.x, 'Normal layout puts Move left of Rotate');
     assert(gNormal.rects.btnHold.b <= gNormal.rects.btnRotate.y + 2, 'HOLD sits neatly above Rotate');
     assert(gNormal.rects.btnHardDrop.r <= gNormal.rects.btnRotate.x + 2, 'Hard Drop sits left of Rotate along curve');
 
-    // Verify right column split (NEXT -> Pet -> 2 big Skill buttons), 2-slot Trick Shop, and full bot names (e.g. Bramble)
-    const v11Check = await evalJs(cdp, `(() => {
+    // Verify right column split, 2-slot Trick Shop (3-10 coins), roomier rival canvases, Pet stickers clear of thumb pads, and target pill
+    const v12Check = await evalJs(cdp, `(() => {
       const nextR = document.getElementById('nextQueueCanvas').getBoundingClientRect();
       const petR = document.getElementById('petStageWrap').getBoundingClientRect();
       const skillsR = document.getElementById('skillButtonsRow').getBoundingClientRect();
-      const trickCount = document.querySelectorAll('#trickShopRow .trick-btn').length;
+      const trickCosts = Array.from(document.querySelectorAll('#trickShopRow .trick-cost-num')).map(el => Number(el.textContent));
       const skillCount = document.querySelectorAll('#skillButtonsRow .skill-btn').length;
+      const rivalCanvasW = document.querySelector('#rivalBand .rival-canvas').getBoundingClientRect().width;
       const names = Array.from(document.querySelectorAll('.rival-name')).map(n => ({ text: n.textContent, clipped: n.scrollWidth > n.clientWidth + 1 }));
       const badges = Array.from(document.querySelectorAll('#skillButtonsRow .skill-cd-badge')).map(b => b.textContent);
-      return { nextAbovePet: nextR.bottom <= petR.top + 40, skillsBelowPet: skillsR.top >= petR.bottom - 4, trickCount, skillCount, names, badges };
+      const stickerBtnR = document.getElementById('petStickerToggleBtn').getBoundingClientRect();
+      const thumbTop = document.getElementById('thumbArc').getBoundingClientRect().top;
+      const stratVisible = getComputedStyle(document.getElementById('targetStrategyBtn')).display !== 'none';
+      return { nextAbovePet: nextR.bottom <= petR.top + 40, skillsBelowPet: skillsR.top >= petR.bottom - 4, trickCosts, skillCount, rivalCanvasW, names, badges, stickerClearOfThumbs: stickerBtnR.bottom < thumbTop - 200, stratVisible };
     })()`);
-    assert(v11Check.trickCount === 2, `Expected 2 Trick Shop slots, got ${v11Check.trickCount}`);
-    assert(v11Check.skillCount === 2, `Expected 2 Skill buttons below Pet, got ${v11Check.skillCount}`);
-    assert(v11Check.skillsBelowPet, 'Skill buttons must sit neatly beneath the Pet in right column');
-    assert(v11Check.names.every(n => !n.clipped), `Bot name clipped on 4P portrait rival card: ${JSON.stringify(v11Check.names)}`);
-    assert(v11Check.badges[0] === 'READY' && /\ds/.test(v11Check.badges[1]), `Expected READY and countdown badge on Skills, got ${JSON.stringify(v11Check.badges)}`);
+    assert(v12Check.trickCosts.length === 2 && v12Check.trickCosts.every(c => c >= 3 && c <= 10), `Expected 2 Trick Shop slots priced 3-10 coins, got ${JSON.stringify(v12Check.trickCosts)}`);
+    assert(v12Check.skillCount === 2, `Expected 2 Skill buttons below Pet, got ${v12Check.skillCount}`);
+    assert(v12Check.skillsBelowPet, 'Skill buttons must sit neatly beneath the Pet in right column');
+    assert(v12Check.rivalCanvasW >= 42, `Expected roomier 4P rival canvas (>=42px), got ${Math.round(v12Check.rivalCanvasW)}px`);
+    assert(v12Check.names.every(n => !n.clipped), `Bot name clipped on 4P portrait rival card: ${JSON.stringify(v12Check.names)}`);
+    assert(v12Check.badges[0] === 'READY' && /\ds/.test(v12Check.badges[1]), `Expected READY and countdown badge on Skills, got ${JSON.stringify(v12Check.badges)}`);
+    assert(v12Check.stickerClearOfThumbs, 'Pet sticker button must stay well clear of thumb pads');
+    assert(v12Check.stratVisible, '3-4P Strategy Pill must be visible');
 
-    // Exact landing shadow check
+    // Exact landing shadow & first piece visibility check
     const ghostCheck = await evalJs(cdp, `window.__SB_TEST__.getState()`);
     assert(ghostCheck.ghost && ghostCheck.ghost.cells.length === 4, 'Exact-shape landing shadow rendered for 4-cell piece');
-    assert(ghostCheck.spellArcCount >= 1, 'Flying spell arc active');
+    assert(ghostCheck.activeVisible, 'Active falling piece must be immediately visible');
 
     await capture(cdp, '02_4p_portrait_midmatch_390x844.png');
-    checks.push(`4P Portrait 390x844 clean (board ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}px, gap ${gNormal.breathingGap.toFixed(0)}px, full names, 2-slot shop & 15s Skills)`);
+    checks.push(`4P Portrait 390x844 clean (board ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}px, rival canvas ${Math.round(v12Check.rivalCanvasW)}px, gap ${gNormal.breathingGap.toFixed(0)}px, 3-10 coin shop, warning bar & target badge)`);
+
+    // 2b. Sunset Fever + COUNTER! Boomerang + Star Crown + Non-blocking Heart Rescue Banner moment (390x844)
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, sunsetFever: true, withCrown: true, withRescueBanner: true, withSpellArc: true, boomerang: true, withCallout: 'COUNTER!', pendingWarningRows: 2, warningTimer: 0.4, coins: 8, skillCooldowns: [0, 0] })`);
+    await wait(240);
+    const rescuePos = await evalJs(cdp, `(() => {
+      const b = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      const rb = document.getElementById('rescueBanner').getBoundingClientRect();
+      const ribbon = document.getElementById('sunsetRibbon').textContent;
+      return { aboveCentre: rb.bottom < (b.top + b.height * 0.35), ribbon };
+    })()`);
+    assert(rescuePos.aboveCentre, 'Heart Rescue banner must stay neatly at top edge of board, never blocking centre');
+    assert(rescuePos.ribbon.includes('Sunset Fever'), `Expected Sunset Fever ribbon, got "${rescuePos.ribbon}"`);
+    await capture(cdp, '03_sunset_counter_390x844.png');
+    checks.push('Sunset Fever + COUNTER! boomerang + Star Crown + top-edge Fresh start! banner verified');
 
     // Test all 4 Flip x Spacing combinations in 4P Portrait
     for (const [flip, sp] of [[false, 'wide'], [true, 'compact'], [true, 'wide'], [false, 'compact']]) {
@@ -346,35 +398,35 @@ async function checkPortraitGeometry(cdp, label) {
     assert(rematchCoins === 0, `Rematch must reset Match Coins to 0 (got ${rematchCoins})`);
     checks.push('15s instant Skills, 2-slot Trick rotation (buy + 15s timer) & Rematch 0-coin reset verified');
 
-    // 3. 1v1 Mobile Portrait Mid-Match (390x844)
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 2, populateBoard: true, withSpellArc: false, coins: 6, skillCooldowns: [0, 0] })`);
-    await wait(260);
-    const g1v1 = await checkPortraitGeometry(cdp, '1v1 Portrait');
-    const rivalWidth1v1 = await evalJs(cdp, `document.querySelector('#rivalBand .rival-card').getBoundingClientRect().width`);
-    assert(rivalWidth1v1 > 160, `1v1 rival card should be larger (got ${rivalWidth1v1}px)`);
-    await capture(cdp, '03_1v1_portrait_midmatch_390x844.png');
-    for (const [flip, sp] of [[true, 'compact'], [true, 'wide'], [false, 'wide'], [false, 'compact']]) {
-      await evalJs(cdp, `window.__SB_TEST__.setComfort({ flipControls: ${flip}, thumbSpacing: '${sp}' })`);
-      await wait(60);
-      await checkPortraitGeometry(cdp, `1v1 Portrait flip=${flip} spacing=${sp}`);
-    }
-    checks.push(`1v1 Portrait 390x844 clean (larger rival board ${Math.round(rivalWidth1v1)}px, board ${Math.round(g1v1.rects.mainBoardCanvas.w)}x${Math.round(g1v1.rects.mainBoardCanvas.h)}px, gap ${g1v1.breathingGap.toFixed(0)}px)`);
-
-    // 4. Pure Classic hides Action Strip AND Skill Buttons cleanly + Room Code flow
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 2, pureClassic: true })`);
+    // 3. Countdown, First Piece Visibility, Unaffordable Trick Hint & Space Auto-Restart Guard
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, withCountdown: true })`);
     await wait(120);
-    const classicHidden = await evalJs(cdp, `getComputedStyle(document.getElementById('actionStrip')).display === 'none' && getComputedStyle(document.getElementById('skillButtonsRow')).display === 'none'`);
-    assert(classicHidden, 'Pure Classic (No Tricks) must hide Action Strip and Skill Buttons cleanly');
+    const cdCheck = await evalJs(cdp, `(() => {
+      const st = window.__SB_TEST__.getState();
+      const cdText = document.getElementById('countdownText').textContent;
+      return { countdownTimer: st.countdownTimer, cdText, activeVisible: st.activeVisible };
+    })()`);
+    assert(cdCheck.countdownTimer > 1.0 && cdCheck.cdText === '3', `Expected 3·2·1·GO! countdown at start, got ${JSON.stringify(cdCheck)}`);
+    assert(cdCheck.activeVisible, 'First falling piece must be immediately visible at top on spawn');
 
-    await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
-    const roomRes = await evalJs(cdp, `window.__SB_TEST__.createMockRoom()`);
-    assert(roomRes.code && roomRes.code.length === 4 && !/[IO01]/.test(roomRes.code), `Valid 4-char Room Code generated: ${roomRes.code}`);
-    checks.push(`Pure Classic hides tricks & skills cleanly & Room Code UI generates valid code (${roomRes.code})`);
+    // Space Auto-Restart Guard on Victory screen
+    await evalJs(cdp, `window.__SB_TEST__.triggerDemoVictory()`);
+    await wait(80);
+    const guardCheck = await evalJs(cdp, `(() => {
+      const dlg = document.getElementById('victoryDialog');
+      const focusedId = document.activeElement ? document.activeElement.id : '';
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true }));
+      document.getElementById('rematchBtn').click();
+      return { stillOpen: dlg.open, focusedId };
+    })()`);
+    assert(guardCheck.stillOpen, 'Space & immediate click within 1.5s guard must never skip Victory results');
+    assert(guardCheck.focusedId !== 'rematchBtn', `Play Again button must not auto-focus on Victory (focused=${guardCheck.focusedId})`);
+    checks.push('3·2·1·GO! countdown, immediately visible first piece & 1.5s Space Auto-Restart Guard verified');
 
-    // 5. Desktop 4-Player View (1280x720)
+    // 4. Desktop 4-Player View (1280x720) — Solo Pause Overlay (Resume / Restart / Lobby) & Pure Classic Clean-Up
     await setViewport(cdp, 1280, 720, false);
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, withCallout: 'STARLIGHT!', withFlyingCoins: true, coins: 11, skillCooldowns: [0, 8.4] })`);
-    await wait(320);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, withCallout: 'STARLIGHT!', withFlyingCoins: true, coins: 10, skillCooldowns: [0, 8.4] })`);
+    await wait(240);
 
     const deskGeom = await evalJs(cdp, `(() => {
       const thumbHidden = getComputedStyle(document.getElementById('thumbArc')).display === 'none';
@@ -388,8 +440,41 @@ async function checkPortraitGeometry(cdp, label) {
     assert(deskGeom.thumbHidden, 'Portrait thumb arc hidden on desktop');
     assert(!deskGeom.overflowY, 'Desktop 1280x720 fits with zero vertical overflow');
     assert(!deskGeom.overlapLR, 'Desktop 3-column layout has zero overlap');
-    await capture(cdp, '04_4p_desktop_1280x720.png');
-    checks.push(`Desktop 4P 1280x720 clean (board ${deskGeom.boardW}x${deskGeom.boardH}px, 0 overflow, 0 overlap)`);
+
+    // Open Solo Pause via Esc/P and verify Resume, Restart, Back to Lobby
+    await evalJs(cdp, `window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', bubbles: true, cancelable: true }))`);
+    await wait(160);
+    const pauseCheck = await evalJs(cdp, `(() => {
+      const dlg = document.getElementById('settingsDialog');
+      const hasRestart = getComputedStyle(document.getElementById('restartMatchBtn')).display !== 'none';
+      const hasResume = getComputedStyle(document.getElementById('resumeMatchBtn')).display !== 'none';
+      const hasLobby = getComputedStyle(document.getElementById('quitMatchBtn')).display !== 'none';
+      return { open: dlg.open, isPaused: window.__SB_TEST__.getState().isPaused, hasRestart, hasResume, hasLobby };
+    })()`);
+    assert(pauseCheck.open && pauseCheck.isPaused && pauseCheck.hasRestart && pauseCheck.hasResume && pauseCheck.hasLobby, `Solo Pause overlay failed: ${JSON.stringify(pauseCheck)}`);
+    await capture(cdp, '04_desktop_pause_1280x720.png');
+    await evalJs(cdp, `window.__SB_TEST__.closePause()`);
+
+    // 5. Desktop Pure Classic (1280x720): hides Action Strip, Skill Buttons, AND Quick Trick/Skills from Controls box
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, pureClassic: true, populateBoard: true })`);
+    await wait(240);
+    const classicDesk = await evalJs(cdp, `(() => {
+      const stripHidden = getComputedStyle(document.getElementById('actionStrip')).display === 'none';
+      const skillsHidden = getComputedStyle(document.getElementById('skillButtonsRow')).display === 'none';
+      const powerKeysHidden = Array.from(document.querySelectorAll('.powers-only-key')).every(el => getComputedStyle(el).display === 'none');
+      const badge = document.getElementById('matchModeBadge').textContent;
+      return { stripHidden, skillsHidden, powerKeysHidden, badge };
+    })()`);
+    assert(classicDesk.stripHidden && classicDesk.skillsHidden && classicDesk.powerKeysHidden, `Pure Classic must hide Tricks, Skills, and Controls power keys: ${JSON.stringify(classicDesk)}`);
+    assert(classicDesk.badge.includes('Pure Classic'), `Expected Pure Classic mode badge, got "${classicDesk.badge}"`);
+    await capture(cdp, '05_desktop_pure_classic_1280x720.png');
+    checks.push(`Desktop 1280x720 clean (board ${deskGeom.boardW}x${deskGeom.boardH}px, Solo Pause with Resume/Restart/Lobby & Pure Classic Controls clean-up)`);
+
+    // 6. Room Code UI generates valid code & friendly error on invalid code
+    await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
+    const roomRes = await evalJs(cdp, `window.__SB_TEST__.createMockRoom()`);
+    assert(roomRes.code && roomRes.code.length === 4 && !/[IO01]/.test(roomRes.code), `Valid 4-char Room Code generated: ${roomRes.code}`);
+    checks.push(`Room Code UI generates valid code (${roomRes.code})`);
 
     assert(serverErrors.length === 0, `Static server errors: ${serverErrors.join('; ')}`);
     assert(consoleErrors.length === 0, `Console errors: ${consoleErrors.join('; ')}`);

@@ -75,6 +75,7 @@
       icon: o.icon || '✨',
       colour: o.colour || '#ffd94a',
       label: o.label || '',
+      isBoomerang: !!o.isBoomerang,
       timer: 0,
       duration: o.duration || 0.62,
       impactSpawned: false,
@@ -131,6 +132,12 @@
     player.edgeFlashTimer = 0;
     player.coinBounceTimer = 0;
     player.whiteFlag = false;
+    player.targetMode = player.targetMode || 'leader';
+    player.manualTargetId = null;
+    player.lastAttackerId = null;
+    player.hasStarCrown = false;
+    player.botAttackCooldown = 0;
+    player.petStickerCooldown = 0;
   }
 
   function createMatch(opts) {
@@ -171,9 +178,13 @@
       seed,
       rng,
       status: 'playing', // 'playing' | 'round_over' | 'finished'
+      countdownTimer: o.countdown ? C.COUNTDOWN_TOTAL_SEC : 0,
       roundNumber: 1,
       roundTransitionTimer: 0,
       timerRemaining: mode === 'heart_rescue' ? C.MIXED_MATCH_SECONDS : 0,
+      sunsetFever: false,
+      sunsetBannerTimer: 0,
+      bountyHolderId: null,
       elapsedSec: 0,
       winnerId: null,
       lastRoundWinnerId: null,
@@ -223,14 +234,77 @@
     return match.players.slice().sort((a, b) => compareStandings(match, a, b));
   }
 
+  function setTargetMode(match, playerId, mode) {
+    const p = getPlayer(match, playerId);
+    if (!p || !C.TARGET_MODES.includes(mode)) return false;
+    p.targetMode = mode;
+    p.manualTargetId = null;
+    return true;
+  }
+
+  function cycleTargetMode(match, playerId) {
+    const p = getPlayer(match, playerId);
+    if (!p) return 'leader';
+    p.manualTargetId = null;
+    const idx = C.TARGET_MODES.indexOf(p.targetMode || 'leader');
+    p.targetMode = C.TARGET_MODES[(idx + 1) % C.TARGET_MODES.length];
+    return p.targetMode;
+  }
+
+  function setManualTarget(match, playerId, targetId) {
+    const p = getPlayer(match, playerId);
+    if (!p) return null;
+    if (!targetId || p.manualTargetId === targetId) {
+      p.manualTargetId = null;
+      return null;
+    }
+    const target = getPlayer(match, targetId);
+    if (!target || target.id === p.id || target.ko) return p.manualTargetId;
+    p.manualTargetId = target.id;
+    return p.manualTargetId;
+  }
+
   function resolveTargetId(match, attackerId) {
+    const attacker = getPlayer(match, attackerId);
     const candidates = match.players.filter((p) => p.id !== attackerId && !p.ko);
     if (!candidates.length) return null;
     if (candidates.length === 1) return candidates[0].id;
+
+    // 1. Manual tap-to-target lock takes priority while rival is standing
+    if (attacker && attacker.manualTargetId) {
+      const manual = candidates.find((c) => c.id === attacker.manualTargetId);
+      if (manual) return manual.id;
+      attacker.manualTargetId = null;
+    }
+
+    const mode = (attacker && attacker.targetMode) || 'leader';
+
+    // 2. Revenge: auto-targets whoever just hit you
+    if (mode === 'revenge' && attacker && attacker.lastAttackerId) {
+      const rev = candidates.find((c) => c.id === attacker.lastAttackerId);
+      if (rev) return rev.id;
+    }
+
+    // 3. Almost KO: rival closest to topping out (highest stack, tie-break fewest hearts)
+    if (mode === 'almost_ko') {
+      candidates.sort((a, b) => {
+        const hA = B.getStackHeight(a.board);
+        const hB = B.getStackHeight(b.board);
+        if (hB !== hA) return hB - hA;
+        if (match.mode === 'heart_rescue' && a.hearts !== b.hearts) return a.hearts - b.hearts;
+        return (a.board.linesClearedTotal || 0) - (b.board.linesClearedTotal || 0);
+      });
+      return candidates[0].id;
+    }
+
+    // 4. Default Leader (prioritising Star Crown bounty holder on tied scores)
     candidates.sort((a, b) => {
       const scoreA = match.mode === 'knockout_bo3' ? a.crowns : a.starPoints;
       const scoreB = match.mode === 'knockout_bo3' ? b.crowns : b.starPoints;
       if (scoreB !== scoreA) return scoreB - scoreA;
+      if (!match.pureClassic && Number(!!b.hasStarCrown) !== Number(!!a.hasStarCrown)) {
+        return Number(!!b.hasStarCrown) - Number(!!a.hasStarCrown);
+      }
       const hA = B.getStackHeight(a.board);
       const hB = B.getStackHeight(b.board);
       if (hA !== hB) return hA - hB; // Lowest stack height = safest leader
@@ -245,25 +319,68 @@
     if (match.eventLog.length > 40) match.eventLog.shift();
   }
 
-  function deliverGarbageAttack(match, attacker, targetId, rows, label, icon, colour) {
-    if (!rows || rows <= 0 || !targetId) return { delivered: 0, blocked: false };
+  function deliverGarbageAttack(match, attacker, targetId, rows, label, icon, colour, opts) {
+    const o = opts || {};
+    let amount = Math.max(0, Math.floor(rows || 0));
+    if (!amount || !targetId) return { delivered: 0, blocked: false };
     const target = getPlayer(match, targetId);
     if (!target || target.ko) return { delivered: 0, blocked: false };
+
+    // Option A Relaxed Family Ladder: 0 garbage sent to Kid players in Kid-vs-Kid play
+    if (attacker.difficulty === 'kid' && target.difficulty === 'kid') {
+      return { delivered: 0, blocked: false };
+    }
+
+    // Crown Bounty: +1 bonus row on outgoing attacks (non-Pure-Classic only)
+    if (!match.pureClassic && attacker.hasStarCrown) {
+      amount += 1;
+    }
+
+    // Option A Bot burst caps & breathing pauses
+    if (attacker.isBot) {
+      if (attacker.difficulty === 'pro') {
+        amount = Math.min(amount, 3);
+      } else if (attacker.difficulty === 'family') {
+        if ((attacker.botAttackCooldown || 0) > 0) return { delivered: 0, blocked: false };
+        amount = Math.min(amount, 2);
+        attacker.botAttackCooldown = 5.5;
+      } else if (attacker.difficulty === 'kid') {
+        amount = Math.min(amount, 1);
+      }
+    }
+
     spawnSpellArc(match, attacker.id, target.id, {
       icon: icon || '✨',
       colour: colour || C.PETS[attacker.petId].accent,
-      label: label || `+${rows}`,
+      label: label || `+${amount}`,
+      isBoomerang: !!o.isBoomerang,
     });
-    const res = B.queueGarbage(target.board, rows);
+    const res = B.queueGarbage(target.board, amount, { fromId: attacker.id });
     if (res.blockedByShield) {
       target.shieldPopTimer = 0.85;
       triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
       pushEvent(match, { type: 'shield_block', by: target.id, from: attacker.id });
       return { delivered: 0, blocked: true };
     }
-    if (res.queued > 0) markTargetHit(target);
+    if (res.queued > 0) {
+      target.lastAttackerId = attacker.id;
+      markTargetHit(target);
+    }
     pushEvent(match, { type: 'garbage', from: attacker.id, to: target.id, rows: res.queued });
     return { delivered: res.queued, blocked: false };
+  }
+
+  function awardCrownBounty(match, victim) {
+    if (match.pureClassic || !victim || !victim.lastAttackerId) return;
+    const att = getPlayer(match, victim.lastAttackerId);
+    if (!att || att.ko || att.id === victim.id) return;
+    for (let i = 0; i < match.players.length; i++) {
+      match.players[i].hasStarCrown = false;
+    }
+    att.hasStarCrown = true;
+    match.bountyHolderId = att.id;
+    triggerCheer(att, '👑 Star Crown!', { hop: true, duration: 2.4 });
+    pushEvent(match, { type: 'crown_bounty', playerId: att.id, victimId: victim.id });
   }
 
   function checkMatchEndAfterTopOut(match) {
@@ -316,6 +433,7 @@
           other.starPoints++;
         }
       }
+      awardCrownBounty(match, p);
       pushEvent(match, { type: 'rescue', playerId: p.id, heartsLeft: p.hearts });
       return { rescued: true, ko: false };
     }
@@ -323,6 +441,10 @@
     // Knockout!
     p.ko = true;
     p.whiteFlag = true;
+    if (p.hasStarCrown) {
+      p.hasStarCrown = false;
+      if (match.bountyHolderId === p.id) match.bountyHolderId = null;
+    }
     if (match.mode === 'heart_rescue') {
       p.isSupporter = true;
       for (let i = 0; i < match.players.length; i++) {
@@ -332,6 +454,7 @@
         }
       }
     }
+    awardCrownBounty(match, p);
     triggerCheer(p, 'KO!', { duration: 3.0 });
     pushEvent(match, { type: 'ko', playerId: p.id });
     checkMatchEndAfterTopOut(match);
@@ -341,16 +464,25 @@
   function processLockResult(match, player, res) {
     if (!res || !res.locked) return res;
     pushEvent(match, { type: 'lock', playerId: player.id, linesCleared: res.linesCleared || 0 });
-    if (res.linesCleared > 0) {
-      const pet = C.PETS[player.petId];
-      if (!match.pureClassic && res.coinsEarned > 0) {
-        player.coins += res.coinsEarned;
+
+    // Sunset Fever doubles line-clear coins (Pure Classic hides coins & double coins)
+    let totalCoins = 0;
+    if (!match.pureClassic) {
+      const lineCoins = (res.lineCoins || 0) * (match.sunsetFever ? 2 : 1);
+      const pieceCoins = res.pieceCoins || 0;
+      totalCoins = lineCoins + pieceCoins;
+      if (totalCoins > 0) {
+        player.coins += totalCoins;
         player.coinBounceTimer = 0.35;
         const avgRow = Array.isArray(res.clearedRows) && res.clearedRows.length
           ? res.clearedRows.reduce((a, b) => a + b, 0) / res.clearedRows.length
-          : 16;
-        spawnFlyingCoins(match, player.id, res.coinsEarned, avgRow);
+          : Math.max(2, (player.board.lastLockY || 18) - C.BUFFER_ROWS);
+        spawnFlyingCoins(match, player.id, totalCoins, avgRow);
       }
+    }
+
+    if (res.linesCleared > 0) {
+      const pet = C.PETS[player.petId];
       if (res.countered) {
         triggerCheer(player, pick(C.CHEER_BUBBLES.counter, match.rng), { hop: true, attack: true });
       } else {
@@ -364,21 +496,33 @@
         type: 'clear',
         playerId: player.id,
         lines: res.linesCleared,
-        coins: res.coinsEarned || 0,
+        coins: totalCoins,
         countered: !!res.countered,
       });
 
+      const targetId = (res.countered && res.counterTargetId && getPlayer(match, res.counterTargetId) && !getPlayer(match, res.counterTargetId).ko)
+        ? res.counterTargetId
+        : resolveTargetId(match, player.id);
+
       if (res.attackSent > 0) {
-        const targetId = resolveTargetId(match, player.id);
         deliverGarbageAttack(
           match,
           player,
           targetId,
           res.attackSent,
-          res.countered ? '↩️ Counter!' : `+${res.attackSent}`,
-          res.countered ? '↩️' : '✨',
-          pet.accent
+          res.countered ? '🪃 COUNTER!' : `+${res.attackSent}`,
+          res.countered ? '🪃' : '✨',
+          res.countered ? '#5cc9ff' : pet.accent,
+          { isBoomerang: !!res.countered }
         );
+      } else if (res.countered && targetId) {
+        // Deflection boomerang visual arc even when all incoming rows were cancelled cleanly
+        spawnSpellArc(match, player.id, targetId, {
+          icon: '🪃',
+          colour: '#5cc9ff',
+          label: 'COUNTER!',
+          isBoomerang: true,
+        });
       }
     }
     if (res.toppedOut) {
@@ -389,6 +533,7 @@
 
   function applyPlayerAction(match, playerId, action) {
     if (match.status !== 'playing') return { ok: false };
+    if ((match.countdownTimer || 0) > 0.4) return { ok: false };
     const p = getPlayer(match, playerId);
     if (!p || p.ko) return { ok: false };
     const mirrored = p.board.mirrorFlipTimer > 0;
@@ -473,6 +618,7 @@
         target.board.slimeSplatKid = isKid;
         target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
       }
+      target.lastAttackerId = p.id;
       markTargetHit(target);
       pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
       return { ok: true, skillId, targetId: target.id, effect: { applied: true, isKid } };
@@ -511,7 +657,9 @@
     if (slot.cooldown > 0) return { ok: false, reason: 'refreshing' };
     const trick = C.TRICKS[slot.trickId];
     if (!trick) return { ok: false, reason: 'unknown_trick' };
-    if (p.coins < trick.cost) return { ok: false, reason: 'insufficient_coins' };
+    if (p.coins < trick.cost) {
+      return { ok: false, reason: 'insufficient_coins', needed: trick.cost - p.coins, cost: trick.cost };
+    }
 
     const trickId = trick.id;
     let target = null;
@@ -569,6 +717,7 @@
       }
     }
 
+    target.lastAttackerId = p.id;
     markTargetHit(target);
     pushEvent(match, { type: 'trick', playerId: p.id, trickId, targetId: target.id, isKid });
     return { ok: true, trickId, targetId: target.id, effect };
@@ -658,6 +807,27 @@
     return { ok: true, sticker: st };
   }
 
+  function sendPetSticker(match, playerId, stickerId) {
+    const p = getPlayer(match, playerId);
+    if (!p) return { ok: false, reason: 'unknown_player' };
+    if ((p.petStickerCooldown || 0) > 0) return { ok: false, reason: 'cooldown' };
+    const st = C.PET_STICKERS.find((s) => s.id === stickerId) || C.PET_STICKERS[0];
+    p.petStickerCooldown = 1.2;
+    triggerCheer(p, `${st.icon} ${st.text}`, { hop: true, duration: 2.2 });
+    const toast = {
+      id: ++match.arcSeq,
+      fromName: p.name,
+      petId: p.petId,
+      icon: st.icon,
+      text: st.text,
+      timer: 2.2,
+    };
+    match.supporterToasts.push(toast);
+    if (match.supporterToasts.length > 4) match.supporterToasts.shift();
+    pushEvent(match, { type: 'pet_sticker', playerId: p.id, sticker: st });
+    return { ok: true, sticker: st };
+  }
+
   function startNextBo3Round(match) {
     match.roundNumber++;
     match.status = 'playing';
@@ -677,13 +847,18 @@
     pushEvent(match, { type: 'round_start', roundNumber: match.roundNumber });
   }
 
-  function resetForRematch(match) {
+  function resetForRematch(match, opts) {
+    const o = opts || {};
     match.seed = (match.seed + 7919) >>> 0;
     match.rng = makeRng(match.seed);
     match.status = 'playing';
+    match.countdownTimer = o.countdown ? C.COUNTDOWN_TOTAL_SEC : 0;
     match.roundNumber = 1;
     match.roundTransitionTimer = 0;
     match.timerRemaining = match.mode === 'heart_rescue' ? C.MIXED_MATCH_SECONDS : 0;
+    match.sunsetFever = false;
+    match.sunsetBannerTimer = 0;
+    match.bountyHolderId = null;
     match.elapsedSec = 0;
     match.winnerId = null;
     match.lastRoundWinnerId = null;
@@ -749,6 +924,15 @@
     }
     if (match.status !== 'playing') return;
 
+    if ((match.countdownTimer || 0) > 0) {
+      match.countdownTimer = Math.max(0, match.countdownTimer - safeDt);
+      if (match.countdownTimer > 0.4) return;
+    }
+
+    if (match.sunsetBannerTimer > 0) {
+      match.sunsetBannerTimer = Math.max(0, match.sunsetBannerTimer - safeDt);
+    }
+
     match.elapsedSec += safeDt;
 
     for (let i = 0; i < match.players.length; i++) {
@@ -765,6 +949,8 @@
       if (p.edgeFlashTimer > 0) p.edgeFlashTimer = Math.max(0, p.edgeFlashTimer - safeDt);
       if (p.coinBounceTimer > 0) p.coinBounceTimer = Math.max(0, p.coinBounceTimer - safeDt);
       if (p.supporterCooldown > 0) p.supporterCooldown = Math.max(0, p.supporterCooldown - safeDt);
+      if (p.petStickerCooldown > 0) p.petStickerCooldown = Math.max(0, p.petStickerCooldown - safeDt);
+      if (p.botAttackCooldown > 0) p.botAttackCooldown = Math.max(0, p.botAttackCooldown - safeDt);
 
       // Tick 15-second Skill cooldowns
       for (let k = 0; k < 2; k++) {
@@ -805,6 +991,14 @@
 
     if (match.status === 'playing' && match.mode === 'heart_rescue') {
       match.timerRemaining = Math.max(0, match.timerRemaining - safeDt);
+      if (!match.sunsetFever && match.timerRemaining <= C.SUNSET_FEVER_SEC && match.timerRemaining > 0) {
+        match.sunsetFever = true;
+        match.sunsetBannerTimer = 4.0;
+        for (let i = 0; i < match.players.length; i++) {
+          match.players[i].board.sunsetSpeedMult = 0.86;
+        }
+        pushEvent(match, { type: 'sunset_fever' });
+      }
       if (match.timerRemaining <= 0) {
         match.finishReason = 'timer';
         const ranked = getStandings(match);
@@ -820,6 +1014,9 @@
     getPlayer,
     getStandingPlayers,
     getStandings,
+    setTargetMode,
+    cycleTargetMode,
+    setManualTarget,
     resolveTargetId,
     handlePlayerTopOut,
     applyPlayerAction,
@@ -827,6 +1024,7 @@
     buyTrick,
     applyIncomingPower,
     sendSupporterSticker,
+    sendPetSticker,
     stepMatch,
     resetForRematch,
     spawnSpellArc,

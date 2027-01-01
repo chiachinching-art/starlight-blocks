@@ -269,12 +269,22 @@
     ctx.restore();
   }
 
-  function renderMeadowBackdrop(canvas, timeSec, reducedMotion) {
+  function renderMeadowBackdrop(canvas, timeSec, reducedMotion, sunsetFever) {
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
     const t = reducedMotion ? 0 : timeSec;
+
+    // Warm sunset sky wash during Final 45-Second Sunset Fever
+    if (sunsetFever) {
+      const sunGrad = ctx.createLinearGradient(0, 0, 0, h * 0.78);
+      sunGrad.addColorStop(0, 'rgba(255, 118, 66, 0.42)');
+      sunGrad.addColorStop(0.5, 'rgba(255, 178, 72, 0.30)');
+      sunGrad.addColorStop(1, 'rgba(255, 210, 110, 0.08)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // Gently turning storybook windmill blades tucked into the upper-left meadow sky
     const isDesktop = w >= 900;
@@ -338,7 +348,8 @@
     ctx.clearRect(0, 0, w, h);
 
     const frameW = Math.max(7, Math.min(11, Math.round(Math.min(w, h) * 0.034)));
-    const availW = w - frameW * 2 - 4;
+    const warnBarSpace = 13; // Dedicated glowing vertical warning bar beside the wooden board
+    const availW = w - frameW * 2 - warnBarSpace - 4;
     const availH = h - frameW * 2 - 8;
     const cell = Math.floor(Math.min(availW / C.COLS, availH / C.VISIBLE_ROWS));
     const gridW = cell * C.COLS;
@@ -346,7 +357,7 @@
     const thumpOffset = board.thumpTimer > 0
       ? Math.sin((board.thumpTimer / C.BOARD_THUMP_SEC) * Math.PI) * 3.6
       : 0;
-    const gx = Math.round((w - gridW) / 2);
+    const gx = Math.round((w - gridW + warnBarSpace) / 2);
     const gy = Math.round((h - gridH) / 2 + thumpOffset);
     const fx = gx - frameW;
     const fy = gy - frameW;
@@ -545,22 +556,66 @@
       ctx.restore();
     }
 
-    // Pending Incoming Garbage Warning Pips on left wooden rail
+    // Glowing Vertical Bounce-Back Warning Bar beside the main wooden board (grey -> yellow -> red over ~2s)
     const pendingTotal = B.getPendingGarbageTotal(board);
+    const barW = 9;
+    const barX = Math.max(2, fx - barW - 3);
+    const barY = gy + 4;
+    const barH = gridH - 8;
+    ctx.save();
+    roundRectPath(ctx, barX, barY, barW, barH, 4.5);
+    ctx.fillStyle = 'rgba(42, 24, 16, 0.45)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+
     if (pendingTotal > 0) {
-      const pips = Math.min(10, pendingTotal);
-      const pipH = Math.max(6, Math.floor((gridH - 12) / 14));
-      const pipW = Math.max(5, frameW - 3);
-      for (let i = 0; i < pips; i++) {
-        const py = gy + gridH - 6 - (i + 1) * (pipH + 2);
-        roundRectPath(ctx, fx + 1.5, py, pipW, pipH, 2.5);
-        ctx.fillStyle = i >= 4 ? '#ff5468' : '#ffad42';
-        ctx.fill();
-        ctx.lineWidth = 1.2;
-        ctx.strokeStyle = OUTLINE;
-        ctx.stroke();
+      const head = board.pendingGarbage[0];
+      const maxT = (head && head.maxTimer) || C.WARNING_DELAY_SEC || 2.0;
+      const timerVal = head ? head.timer : 0;
+      const progress = 1 - Math.max(0, Math.min(1, timerVal / maxT)); // 0 -> 1
+      let fillCol = '#b8b0a8';
+      let hiCol = '#ece6df';
+      let glowCol = 'rgba(184, 176, 168, 0.65)';
+      if (progress >= 0.68) {
+        fillCol = '#ff4d63';
+        hiCol = '#ffb3be';
+        glowCol = `rgba(255, 77, 99, ${0.72 + 0.28 * Math.sin(timeSec * 14)})`;
+      } else if (progress >= 0.34) {
+        fillCol = '#ffd94a';
+        hiCol = '#fff6b8';
+        glowCol = 'rgba(255, 217, 74, 0.88)';
       }
+
+      const maxRows = C.MAX_PENDING_GARBAGE || 4;
+      const clamped = Math.min(maxRows, pendingTotal);
+      const segGap = 3;
+      const segH = Math.max(12, Math.floor((barH - 6 - (maxRows - 1) * segGap) / maxRows));
+      ctx.shadowColor = glowCol;
+      ctx.shadowBlur = progress >= 0.68 ? 12 : 8;
+      for (let i = 0; i < clamped; i++) {
+        const sy = barY + barH - 3 - (i + 1) * segH - i * segGap;
+        roundRectPath(ctx, barX + 1.5, sy, barW - 3, segH, 3);
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        ctx.fillStyle = hiCol;
+        ctx.fillRect(barX + 2.5, sy + 2, 2, Math.max(4, segH - 4));
+      }
+      ctx.shadowBlur = 0;
+
+      // Crisp "+N" count badge right above the active pips
+      const badgeY = Math.max(barY + 10, barY + barH - 6 - clamped * (segH + segGap) - 8);
+      ctx.font = '900 10px "Trebuchet MS", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = OUTLINE;
+      ctx.strokeText(`+${pendingTotal}`, barX + barW / 2, badgeY);
+      ctx.fillStyle = fillCol;
+      ctx.fillText(`+${pendingTotal}`, barX + barW / 2, badgeY);
     }
+    ctx.restore();
 
     // Crisp incoming-attack edge warning flash
     if (player.edgeFlashTimer > 0) {
@@ -781,6 +836,19 @@
       ctx.fillText(pet.badge, w / 2, sy + spriteSize / 2);
     }
 
+    // Glowing Star Crown Bounty perched cleanly above Pet's head (+1 outgoing attack row for this match only)
+    if (player.hasStarCrown && !player.ko) {
+      const crownY = sy + spriteSize * 0.08 + Math.sin(timeSec * 5.2) * 1.8;
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 217, 74, 0.95)';
+      ctx.shadowBlur = 12;
+      ctx.font = `${Math.max(18, Math.round(spriteSize * 0.30))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👑', w / 2, Math.max(24, crownY));
+      ctx.restore();
+    }
+
     // Cheeky white flag on KO
     if (player.whiteFlag || player.ko) {
       const fx = sx + spriteSize * 0.72;
@@ -809,7 +877,7 @@
       const bw = Math.min(w - 4, Math.max(46, tw + 14));
       const bh = 22;
       const bx = Math.max(2, Math.min(w - bw - 2, (w - bw) / 2));
-      const by = Math.max(2, sy - bh - 4);
+      const by = Math.max(2, sy - bh - (player.hasStarCrown ? 8 : 4));
 
       roundRectPath(ctx, bx, by, bw, bh, 9);
       ctx.fillStyle = '#fff9e6';
@@ -886,9 +954,11 @@
 
         const t = Math.max(0, Math.min(1, arc.timer / arc.duration));
         const horizSpan = Math.abs(to.x - from.x);
-        const curveSwing = horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42);
+        const curveSwing = arc.isBoomerang
+          ? (from.x <= to.x ? -118 : 118)
+          : (horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42));
         const midX = (from.x + to.x) / 2 + curveSwing;
-        const midY = Math.min(from.y, to.y) - 58;
+        const midY = Math.min(from.y, to.y) - (arc.isBoomerang ? 84 : 58);
 
         const pointAt = (u) => {
           const inv = 1 - u;

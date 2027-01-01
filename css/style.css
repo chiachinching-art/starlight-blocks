@@ -70,6 +70,13 @@ input {
   background-size: cover;
   background-position: center;
   overflow: hidden;
+  transition: filter 0.8s ease;
+}
+
+.app-shell.sunset-fever {
+  background-image:
+    linear-gradient(180deg, rgba(255, 110, 62, 0.45) 0%, rgba(255, 178, 74, 0.28) 55%, rgba(72, 34, 48, 0.35) 100%),
+    url("../assets/map_windmill_meadow.webp");
 }
 
 .meadow-backdrop-canvas {
@@ -155,9 +162,9 @@ input {
 }
 
 .icon-mini-btn {
-  inline-size: 30px;
-  block-size: 28px;
-  font-size: 14px;
+  inline-size: 26px;
+  block-size: 26px;
+  font-size: 13px;
 }
 
 .mini-pill {
@@ -239,7 +246,15 @@ input {
 
 .lobby-top-actions {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
+}
+
+.how-to-pill {
+  padding: 5px 8px;
+  font-size: 11px;
+  background: linear-gradient(180deg, #fff5b8 0%, #ffd85c 100%);
+  white-space: nowrap;
 }
 
 .lobby-section {
@@ -370,23 +385,23 @@ input {
 
 .skill-picker-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 5px;
 }
 
 .skill-pick-btn {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 5px 4px;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 5px 7px;
   border: 2px solid var(--outline);
   border-radius: 12px;
   background: #fffdf6;
   cursor: pointer;
   font-size: 11px;
   font-weight: 800;
-  text-align: center;
+  text-align: left;
   box-shadow: 0 2px 0 var(--outline);
 }
 
@@ -394,11 +409,44 @@ input {
   background: linear-gradient(180deg, #fff096 0%, #ffbe3b 100%);
 }
 
+.skill-pick-head {
+  inline-size: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.skill-pick-title {
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
 .skill-pick-tag {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 900;
   text-transform: uppercase;
   opacity: 0.78;
+}
+
+.skill-pick-desc {
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #6b3b1e;
+}
+
+.room-safety-note {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(255, 241, 184, 0.72);
+  border: 1.5px solid rgba(76, 43, 26, 0.28);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #5d3216;
+  line-height: 1.25;
 }
 
 .mode-tabs {
@@ -579,15 +627,15 @@ input {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
 }
 
 .hud-pill {
-  padding: 3px 9px;
+  padding: 2px 7px;
   border: 2px solid var(--outline);
   border-radius: 99px;
   background: #fff9e6;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 900;
   box-shadow: 0 2px 0 rgba(76, 43, 26, 0.45);
   white-space: nowrap;
@@ -599,8 +647,111 @@ input {
 
 .hud-pill-clock {
   background: #fffef7;
-  min-inline-size: 64px;
+  min-inline-size: 62px;
   text-align: center;
+}
+
+.hud-pill-clock.sunset-clock {
+  background: linear-gradient(180deg, #ffce73 0%, #ff7d4d 100%);
+  color: #4a140c;
+}
+
+.hud-pill-target {
+  background: linear-gradient(180deg, #fff6b8 0%, #ffd54f 100%);
+  cursor: pointer;
+  padding: 3px 7px;
+  max-inline-size: 106px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Out-of-the-way 1-Tap Pet Stickers Popover (Top-right, well clear of thumb pads) */
+.pet-sticker-popover {
+  position: absolute;
+  top: 34px;
+  right: 6px;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 5px;
+  padding: 6px;
+  border: 2.5px solid var(--outline);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf2 0%, #f7e3b5 100%);
+  box-shadow: 0 6px 16px rgba(42, 20, 8, 0.35);
+}
+
+.pet-sticker-pill {
+  padding: 5px 8px;
+  border: 2px solid var(--outline);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fff7c2 0%, #ffd85c 100%);
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Brief Sunset Fever Top Ribbon */
+.sunset-ribbon {
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  padding: 4px 14px;
+  border: 2.5px solid var(--outline);
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff8547 0%, #ffd94a 50%, #ff7086 100%);
+  color: var(--outline);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(180, 62, 24, 0.45);
+  pointer-events: none;
+}
+
+/* Non-blocking Heart Rescue Banner neatly pinned to top edge of main board */
+.rescue-top-banner {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  padding: 3px 12px;
+  border: 2px solid var(--outline);
+  border-radius: 99px;
+  background: linear-gradient(180deg, #fff6a8 0%, #ffd24d 100%);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 8px rgba(48, 24, 10, 0.35);
+}
+
+/* Snappy 3 · 2 · 1 · GO! Start Countdown */
+.countdown-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.countdown-text {
+  font-size: 58px;
+  font-weight: 900;
+  color: #ffe45c;
+  -webkit-text-stroke: 3px var(--outline);
+  text-shadow: 0 5px 0 var(--outline), 0 0 18px rgba(255, 217, 74, 0.85);
+  line-height: 1;
+}
+
+.countdown-text.is-go {
+  font-size: 46px;
+  color: #7ef08a;
 }
 
 .desktop-only {
@@ -622,30 +773,39 @@ input {
   gap: 0;
 }
 
-/* TOP ~11%: Rival Mini-Boards */
+/* TOP ~12%: Roomier 4P Rival Mini-Boards */
 .rival-band {
-  flex: 0 0 92px;
+  flex: 0 0 98px;
   display: flex;
   align-items: stretch;
   justify-content: center;
   gap: 4px;
-  margin-block-end: 4px;
+  margin-block-end: 3px;
 }
 
 .rival-card {
   position: relative;
   flex: 1 1 0;
   min-inline-size: 0;
-  max-inline-size: 126px;
+  max-inline-size: 128px;
   display: grid;
-  grid-template-columns: 36px 1fr;
+  grid-template-columns: 44px 1fr;
   align-items: center;
-  gap: 3px;
-  padding: 3px 4px;
+  gap: 2px;
+  padding: 2px 3px;
   border: 2.5px solid var(--outline);
   border-radius: 12px;
   background: linear-gradient(180deg, rgba(255, 250, 232, 0.94) 0%, rgba(245, 224, 178, 0.94) 100%);
   box-shadow: 0 3px 0 rgba(76, 43, 26, 0.45);
+}
+
+.rival-card.tappable-rival {
+  cursor: pointer;
+}
+
+.rival-card.is-targeted {
+  border-color: #ff9900;
+  box-shadow: 0 0 0 2.5px #ffd94a, 0 3px 0 rgba(76, 43, 26, 0.5);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -687,7 +847,7 @@ input {
 
 .rival-canvas {
   inline-size: 100%;
-  block-size: 80px;
+  block-size: 88px;
   border-radius: 5px;
 }
 
@@ -734,6 +894,18 @@ input {
   background: #ffe052;
   font-size: 9.5px;
   font-weight: 900;
+}
+
+.rival-crown-badge {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  padding: 0 3px;
+  border-radius: 99px;
+  border: 1.5px solid var(--outline);
+  background: linear-gradient(180deg, #fff5a8 0%, #ffb824 100%);
+  font-size: 9px;
+  line-height: 1.2;
 }
 
 /* MIDDLE: Bigger Main 10-col Wooden Board + Right Column (NEXT + Pet + 2 Big Skills) */
@@ -909,6 +1081,16 @@ input {
   .trick-btn.trick-flip-pop {
     animation: trickFlipPop 0.36s cubic-bezier(0.22, 1.28, 0.36, 1);
   }
+  .trick-btn.trick-wiggle {
+    animation: trickWiggle 0.34s ease-in-out;
+  }
+}
+
+@keyframes trickWiggle {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
 }
 
 @keyframes trickFlipPop {
@@ -1500,6 +1682,52 @@ input {
   background: linear-gradient(180deg, #fff4a6 0%, #ffd24d 100%);
 }
 
+/* Picture-Led Single-Screen "How to Play" Visual Guide (fits cleanly on 390x844) */
+.how-to-dialog {
+  max-inline-size: min(376px, calc(100% - 14px));
+}
+
+.how-to-inner {
+  padding: 11px 12px;
+  gap: 8px;
+}
+
+.how-to-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+
+.how-to-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+  padding: 7px 6px;
+  border: 2px solid rgba(76, 43, 26, 0.3);
+  border-radius: 13px;
+  background: #fffdf6;
+}
+
+.how-to-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.how-to-name {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--outline);
+}
+
+.how-to-desc {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #6b3b1e;
+}
+
 /* ============================================================================
    HORIZONTAL DESKTOP / TABLET LAYOUT (>= 900px, tuned for 1280x720)
    ============================================================================ */
@@ -1732,14 +1960,14 @@ input {
   .rival-card,
   .rival-band.mode-1v1 .rival-card {
     max-inline-size: none;
-    flex: 0 1 196px;
-    grid-template-columns: 92px 1fr;
-    padding: 10px 12px;
-    gap: 10px;
+    flex: 0 1 198px;
+    grid-template-columns: 102px 1fr;
+    padding: 7px 9px;
+    gap: 8px;
   }
 
   .rival-canvas {
-    block-size: 168px;
+    block-size: 178px;
   }
 
   .rival-name-row { font-size: 14px; }
