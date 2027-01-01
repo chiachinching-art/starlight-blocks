@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Starlight Blocks — Storybook Family Tetris</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- ================================================================
+         LOBBY VIEW (Mobile Portrait First + Clean Desktop Card)
+         ================================================================ -->
+    <main id="lobbyView" class="lobby-view" aria-label="Starlight Blocks Lobby">
+      <div class="lobby-card">
+        <header class="lobby-header">
+          <div class="brand-title-wrap">
+            <span class="brand-star" aria-hidden="true">✨</span>
+            <div>
+              <h1 class="brand-title">Starlight Blocks</h1>
+              <p class="brand-sub">Cheerful 2–4 Player Storybook Tetris</p>
+            </div>
+          </div>
+          <div class="lobby-top-actions">
+            <button type="button" id="lobbySoundBtn" class="icon-pill-btn" aria-label="Toggle sound" title="Sound On / Off">🔊</button>
+            <button type="button" id="lobbySettingsBtn" class="icon-pill-btn" aria-label="Comfort settings" title="Thumb & Comfort Settings">⚙️</button>
+          </div>
+        </header>
+
+        <!-- Player Name & Starter Pet -->
+        <section class="lobby-section">
+          <div class="field-row">
+            <label for="playerNameInput" class="section-label">Your Name</label>
+            <input id="playerNameInput" type="text" maxlength="16" value="Star Player" placeholder="Star Player" class="text-input" autocomplete="off">
+          </div>
+
+          <div class="section-label">Pick Your Cheering Pet</div>
+          <div id="petGrid" class="pet-grid" role="radiogroup" aria-label="Starter Pet"></div>
+        </section>
+
+        <!-- Per-Player Difficulty -->
+        <section class="lobby-section">
+          <div class="section-label">Your Difficulty</div>
+          <div id="difficultyRow" class="seg-row" role="radiogroup" aria-label="Player Difficulty"></div>
+          <p id="difficultyHint" class="micro-hint"></p>
+        </section>
+
+        <!-- 2 Pre-Match Skills (Choose 2 of 6) -->
+        <section class="lobby-section" id="skillPickerSection">
+          <div class="section-label-row">
+            <span class="section-label">Pick 2 Match Skills</span>
+            <span id="skillCountBadge" class="count-pill">2 / 2</span>
+          </div>
+          <div id="skillPickerGrid" class="skill-picker-grid"></div>
+        </section>
+
+        <!-- Mode Tabs: Solo vs Bots OR Room Code (2-4 Players) -->
+        <section class="lobby-section">
+          <div class="mode-tabs" role="tablist">
+            <button type="button" id="tabBots" class="mode-tab active" role="tab" aria-selected="true">🤖 Solo vs Bots</button>
+            <button type="button" id="tabRoom" class="mode-tab" role="tab" aria-selected="false">🔗 Room Code (2–4P)</button>
+          </div>
+
+          <!-- Bots Panel -->
+          <div id="botsPanel" class="mode-panel">
+            <div class="bot-count-row">
+              <span class="mini-label">Friendly Bots</span>
+              <div class="bot-count-btns" id="botCountBtns">
+                <button type="button" class="mini-pill" data-count="1">1 Bot (1v1)</button>
+                <button type="button" class="mini-pill" data-count="2">2 Bots (3P)</button>
+                <button type="button" class="mini-pill active" data-count="3">3 Bots (4P)</button>
+              </div>
+            </div>
+            <div id="botSeatList" class="bot-seat-list"></div>
+          </div>
+
+          <!-- Room Code Panel -->
+          <div id="roomPanel" class="mode-panel hidden">
+            <div id="roomEntryBox" class="room-entry-box">
+              <button type="button" id="createRoomBtn" class="glossy-btn btn-gold">✨ Create Room Code</button>
+              <div class="room-join-row">
+                <input id="roomCodeInput" type="text" maxlength="4" placeholder="Code e.g. K7M9" class="text-input code-input" autocomplete="off">
+                <button type="button" id="joinRoomBtn" class="glossy-btn btn-sky">Join</button>
+              </div>
+              <p id="roomStatusText" class="micro-hint">Zero accounts, zero servers — share a 4-character Room Code on any phone or computer.</p>
+            </div>
+            <div id="roomLobbyBox" class="room-lobby-box hidden">
+              <div class="room-code-banner">
+                <div>
+                  <div class="mini-label">Room Code</div>
+                  <div id="roomCodeDisplay" class="room-code-big">----</div>
+                </div>
+                <div class="room-banner-btns">
+                  <button type="button" id="copyRoomLinkBtn" class="mini-pill">📋 Copy Link</button>
+                  <button type="button" id="leaveRoomBtn" class="mini-pill btn-soft-red">Leave</button>
+                </div>
+              </div>
+              <div id="roomSeatList" class="bot-seat-list"></div>
+              <div id="hostBotControls" class="host-bot-controls">
+                <button type="button" id="roomAddBotBtn" class="mini-pill">+ Add Friendly Bot</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pure Classic Toggle & Auto Mode Preview -->
+          <div class="classic-row">
+            <label class="toggle-label">
+              <input type="checkbox" id="pureClassicToggle">
+              <span>Pure Classic (No Tricks)</span>
+            </label>
+            <span id="autoModePreview" class="mode-badge">💖 Heart Rescue</span>
+          </div>
+        </section>
+
+        <footer class="lobby-footer">
+          <button type="button" id="startMatchBtn" class="glossy-btn btn-play">▶ Start Match!</button>
+          <p class="footer-pledge">Zero ads · Zero accounts · Zero real money · Fresh start every match</p>
+        </footer>
+      </div>
+    </main>
+
+    <!-- ================================================================
+         MATCH ARENA VIEW (Portrait Option A + Desktop 3-Column)
+         ================================================================ -->
+    <section id="matchView" class="match-view hidden" aria-label="Starlight Blocks Match Arena">
+      <!-- Top Slim Utility Bar -->
+      <header class="match-topbar">
+        <div class="topbar-left">
+          <span id="matchModeBadge" class="hud-pill hud-pill-warm">💖 Heart Rescue</span>
+          <span id="matchRoomPill" class="hud-pill hidden">🔗 ----</span>
+        </div>
+        <div id="matchClockPill" class="hud-pill hud-pill-clock">⏱ 3:00</div>
+        <div class="topbar-right">
+          <button type="button" id="matchSoundBtn" class="icon-mini-btn" aria-label="Toggle sound">🔊</button>
+          <button type="button" id="matchSettingsBtn" class="icon-mini-btn" aria-label="Settings and pause">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Responsive Main Arena Grid -->
+      <div class="arena-layout" id="arenaLayout">
+        <!-- TOP (Portrait) / RIGHT (Desktop): Rival Boards -->
+        <section id="rivalBand" class="rival-band" aria-label="Rival Boards"></section>
+
+        <!-- LEFT (Desktop) / LOWER ACTION STRIP (Portrait): Desktop HOLD + Action Strip -->
+        <aside id="desktopLeftPanel" class="desktop-left-panel" aria-label="Player Powers and Hold">
+          <div id="desktopSelfCard" class="self-status-card desktop-only">
+            <div class="self-card-title">
+              <span id="desktopSelfName">Star Player</span>
+              <span id="desktopSelfDiff" class="diff-chip">Family</span>
+            </div>
+            <div class="self-card-stats">
+              <span id="desktopSelfHearts">❤️❤️</span>
+              <span id="desktopSelfStars">⭐ 0</span>
+              <span id="desktopSelfLines">0 lines</span>
+            </div>
+          </div>
+
+          <div class="desktop-hold-card desktop-only">
+            <span class="panel-mini-title">HOLD [C]</span>
+            <canvas id="desktopHoldCanvas" class="hold-canvas" width="76" height="58"></canvas>
+          </div>
+
+          <!-- Action Strip: Trick Shop + Match Coins + 2 Skills (Shared DOM, styled per viewport!) -->
+          <div id="actionStrip" class="action-strip" aria-label="Quick-Buy Trick Shop and Skills">
+            <div id="trickShopRow" class="trick-shop-row"></div>
+            <div id="coinPouch" class="coin-pouch" title="Match Coins (resets to 0 every match)">
+              <span class="coin-icon" aria-hidden="true">🪙</span>
+              <span id="coinCount">0</span>
+            </div>
+            <div id="skillButtonsRow" class="skill-buttons-row"></div>
+          </div>
+
+          <div class="desktop-keys-card desktop-only">
+            <div class="panel-mini-title">Controls</div>
+            <div class="keys-grid">
+              <span>← / →</span><span>Move</span>
+              <span>↑ / X</span><span>Rotate</span>
+              <span>↓ / S</span><span>Soft Drop</span>
+              <span>Space</span><span>Hard Drop</span>
+              <span>C / Shift</span><span>Hold</span>
+              <span>1 · 2 · 3</span><span>Quick Trick</span>
+              <span>Q · E</span><span>Skills</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- MIDDLE (Portrait) / CENTRE (Desktop): Main 10x20 Wooden Board + NEXT + Pet -->
+        <section id="boardStage" class="board-stage" aria-label="Your Tetris Board">
+          <div class="board-wrap" id="mainBoardWrap">
+            <canvas id="mainBoardCanvas" class="main-board-canvas"></canvas>
+            <!-- Side-line Supporter Overlay (Shown when player is KO'd in Mixed Heart Rescue) -->
+            <div id="supporterOverlay" class="supporter-overlay hidden">
+              <div class="supporter-card">
+                <div class="supporter-title">📣 Side-line Supporter!</div>
+                <p class="supporter-sub">Tap a cheer sticker for your family:</p>
+                <div id="supporterStickerRow" class="supporter-sticker-row"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="side-column">
+            <div class="next-card">
+              <div class="next-title">NEXT</div>
+              <canvas id="nextQueueCanvas" class="next-canvas"></canvas>
+            </div>
+            <div class="portrait-self-pills portrait-only">
+              <span id="portraitSelfHearts" class="mini-stat-pill">❤️❤️</span>
+              <span id="portraitSelfStars" class="mini-stat-pill">⭐ 0</span>
+            </div>
+            <div class="pet-stage-wrap" id="petStageWrap">
+              <canvas id="petStageCanvas" class="pet-canvas"></canvas>
+              <div id="petNameTag" class="pet-name-tag">Sparky</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BOTTOM (Portrait Only): Option A Curved Two-Thumb Arc -->
+        <section id="thumbArc" class="thumb-arc spacing-compact" aria-label="Touch Controls">
+          <div class="thumb-move-cluster" id="thumbMoveCluster">
+            <div class="move-lr-row">
+              <button type="button" id="btnLeft" class="thumb-btn btn-dir" data-action="left" aria-label="Move Left">◀</button>
+              <button type="button" id="btnRight" class="thumb-btn btn-dir" data-action="right" aria-label="Move Right">▶</button>
+            </div>
+            <button type="button" id="btnSoftDrop" class="thumb-btn btn-soft" data-action="soft" aria-label="Soft Drop">▼</button>
+          </div>
+
+          <div class="thumb-action-cluster" id="thumbActionCluster">
+            <button type="button" id="btnHold" class="thumb-btn btn-hold" data-action="hold" aria-label="Hold Piece">
+              <span class="hold-btn-label">HOLD</span>
+              <canvas id="portraitHoldCanvas" class="hold-mini-canvas" width="44" height="24"></canvas>
+            </button>
+            <button type="button" id="btnHardDrop" class="thumb-btn btn-hard" data-action="hard" aria-label="Hard Drop">⚡</button>
+            <button type="button" id="btnRotate" class="thumb-btn btn-rotate" data-action="rotCW" aria-label="Rotate">↻</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Full-Arena Transparent Spell Arc Canvas Overlay -->
+      <canvas id="spellOverlayCanvas" class="spell-overlay-canvas" aria-hidden="true"></canvas>
+
+      <!-- Floating Cheer Sticker / Event Toasts -->
+      <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+      <!-- All-Pro Bo3 Round Banner -->
+      <div id="roundBanner" class="round-banner hidden">
+        <div id="roundBannerText" class="round-banner-card">👑 Round Won!</div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         NATIVE <dialog> SETTINGS / PAUSE (Modal in Solo/Lobby, Non-Modal in Live MP)
+         ================================================================ -->
+    <dialog id="settingsDialog" class="storybook-dialog" aria-labelledby="settingsDialogTitle">
+      <div class="dialog-inner">
+        <div class="dialog-head">
+          <h2 id="settingsDialogTitle">⚙️ Comfort &amp; Settings</h2>
+          <button type="button" id="closeSettingsBtn" class="icon-mini-btn" aria-label="Close settings">✕</button>
+        </div>
+        <p id="settingsPauseNote" class="micro-hint"></p>
+
+        <div class="setting-item">
+          <div>
+            <div class="setting-name">Flip Left / Right</div>
+            <div class="setting-desc">Left-handed thumb layout</div>
+          </div>
+          <button type="button" id="toggleFlipBtn" class="mini-pill">Off</button>
+        </div>
+
+        <div class="setting-item">
+          <div>
+            <div class="setting-name">Thumb Spacing</div>
+            <div class="setting-desc">Compact (smaller hands) or Wide</div>
+          </div>
+          <button type="button" id="toggleSpacingBtn" class="mini-pill">Compact</button>
+        </div>
+
+        <div class="setting-item">
+          <div>
+            <div class="setting-name">Sound Effects</div>
+            <div class="setting-desc">Cosy wooden clicks &amp; chimes</div>
+          </div>
+          <button type="button" id="toggleSoundDialogBtn" class="mini-pill">On</button>
+        </div>
+
+        <div class="dialog-actions" id="settingsMatchActions">
+          <button type="button" id="resumeMatchBtn" class="glossy-btn btn-play">Resume</button>
+          <button type="button" id="quitMatchBtn" class="glossy-btn btn-soft-red">Back to Lobby</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ================================================================
+         NATIVE <dialog> VICTORY SUMMARY
+         ================================================================ -->
+    <dialog id="victoryDialog" class="storybook-dialog" aria-labelledby="victoryTitle">
+      <div class="dialog-inner victory-inner">
+        <div class="victory-crown" aria-hidden="true">👑</div>
+        <h2 id="victoryTitle">Super Star Victory!</h2>
+        <p id="victorySub" class="micro-hint"></p>
+        <div id="victoryStandings" class="standings-list"></div>
+        <div class="dialog-actions">
+          <button type="button" id="rematchBtn" class="glossy-btn btn-play">✨ Play Again!</button>
+          <button type="button" id="victoryLobbyBtn" class="glossy-btn btn-sky">Back to Lobby</button>
+        </div>
+      </div>
+    </dialog>
+  </div>
+
+  <script src="js/constants.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/board.js"></script>
+  <script src="js/match.js"></script>
+  <script src="js/bot.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,577 @@
+/* js/ui.js — Lobby, Option A Portrait & Desktop HUD, Settings & Summary UI */
+(function (root, factory) {
+  const C = root.StarlightBlocksConstants;
+  const B = root.StarlightBlocksBoard;
+  const M = root.StarlightBlocksMatch;
+  const R = root.StarlightBlocksRenderer;
+  const api = factory(C, B, M, R);
+  if (root) root.StarlightBlocksUI = api;
+})(typeof window !== 'undefined' ? window : globalThis, function (C, B, M, R) {
+  'use strict';
+
+  const PREFS_KEY = 'starlight_blocks_prefs_v1';
+
+  function loadPrefs() {
+    const defaults = {
+      name: 'Star Player',
+      petId: 'sparky',
+      difficulty: 'family',
+      skills: C.DEFAULT_SKILLS.slice(),
+      flipControls: false,
+      thumbSpacing: 'compact',
+      muted: false,
+      botCount: 3,
+      botConfigs: [
+        { name: 'Pip', petId: 'bloop', difficulty: 'kid' },
+        { name: 'Clover', petId: 'mocha', difficulty: 'family' },
+        { name: 'Bramble', petId: 'rexy', difficulty: 'pro' },
+      ],
+      pureClassic: false,
+    };
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      return Object.assign({}, defaults, parsed, {
+        skills: Array.isArray(parsed.skills) && parsed.skills.length === 2 ? parsed.skills : defaults.skills,
+        botConfigs: Array.isArray(parsed.botConfigs) && parsed.botConfigs.length === 3 ? parsed.botConfigs : defaults.botConfigs,
+      });
+    } catch (_) {
+      return defaults;
+    }
+  }
+
+  function savePrefs(prefs) {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch (_) {}
+  }
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.ceil(sec || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+  }
+
+  function renderHearts(player, mode) {
+    if (mode === 'knockout_bo3') {
+      return `👑 ${player.crowns}/${C.KO_WINS_NEEDED}`;
+    }
+    if (player.ko) return '📣 Supporter';
+    const full = '💛'.repeat(Math.max(0, player.hearts));
+    const empty = '🤍'.repeat(Math.max(0, (player.heartsStart || 0) - player.hearts));
+    return full + empty || '💛';
+  }
+
+  function createUI(handlers) {
+    const rivalCanvases = new Map(); // playerId -> { card, canvas, heartsEl, pointsEl, targetBadge }
+    let trickSlotEls = [];
+    let skillBtnEls = [];
+    let activeToastTimers = [];
+
+    function showToast(text) {
+      const stack = el('toastStack');
+      if (!stack) return;
+      const pill = document.createElement('div');
+      pill.className = 'toast-pill';
+      pill.textContent = text;
+      stack.appendChild(pill);
+      const t = setTimeout(() => {
+        if (pill.parentNode) pill.parentNode.removeChild(pill);
+      }, 2400);
+      activeToastTimers.push(t);
+      while (stack.children.length > 3) stack.removeChild(stack.firstChild);
+    }
+
+    function applyComfortClasses(prefs) {
+      const arc = el('thumbArc');
+      if (arc) {
+        arc.classList.toggle('controls-flipped', !!prefs.flipControls);
+        arc.classList.toggle('spacing-wide', prefs.thumbSpacing === 'wide');
+        arc.classList.toggle('spacing-compact', prefs.thumbSpacing !== 'wide');
+      }
+      const flipBtn = el('toggleFlipBtn');
+      if (flipBtn) {
+        flipBtn.textContent = prefs.flipControls ? 'On (Left-Handed)' : 'Off';
+        flipBtn.classList.toggle('active', !!prefs.flipControls);
+      }
+      const spBtn = el('toggleSpacingBtn');
+      if (spBtn) {
+        spBtn.textContent = prefs.thumbSpacing === 'wide' ? 'Wide' : 'Compact';
+        spBtn.classList.toggle('active', prefs.thumbSpacing === 'wide');
+      }
+      const sIcon = prefs.muted ? '🔇' : '🔊';
+      if (el('lobbySoundBtn')) el('lobbySoundBtn').textContent = sIcon;
+      if (el('matchSoundBtn')) el('matchSoundBtn').textContent = sIcon;
+      const dlgSound = el('toggleSoundDialogBtn');
+      if (dlgSound) {
+        dlgSound.textContent = prefs.muted ? 'Off' : 'On';
+        dlgSound.classList.toggle('active', !prefs.muted);
+      }
+    }
+
+    function renderLobby(prefs, roomState, lobbyMode) {
+      if (el('playerNameInput') && document.activeElement !== el('playerNameInput')) {
+        el('playerNameInput').value = prefs.name;
+      }
+
+      // 4 Starter Pets
+      const petGrid = el('petGrid');
+      petGrid.innerHTML = '';
+      Object.values(C.PETS).forEach((pet) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pet-choice${prefs.petId === pet.id ? ' selected' : ''}`;
+        btn.setAttribute('aria-pressed', String(prefs.petId === pet.id));
+        btn.innerHTML = `<img src="${pet.idleSrc}" alt="${pet.name}"><span class="pet-choice-name">${pet.name}</span>`;
+        btn.addEventListener('click', () => handlers.onSelectPet(pet.id));
+        petGrid.appendChild(btn);
+      });
+
+      // Difficulty pills
+      const diffRow = el('difficultyRow');
+      diffRow.innerHTML = '';
+      Object.values(C.DIFFICULTIES).forEach((d) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `seg-btn${prefs.difficulty === d.id ? ' selected' : ''}`;
+        btn.textContent = `${d.badge} ${d.label}`;
+        btn.addEventListener('click', () => handlers.onSelectDifficulty(d.id));
+        diffRow.appendChild(btn);
+      });
+      const activeDiff = C.DIFFICULTIES[prefs.difficulty] || C.DIFFICULTIES.family;
+      el('difficultyHint').textContent = activeDiff.summary;
+
+      // 2-Skill Picker
+      const skillGrid = el('skillPickerGrid');
+      skillGrid.innerHTML = '';
+      Object.values(C.SKILLS).forEach((sk) => {
+        const selected = prefs.skills.includes(sk.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `skill-pick-btn${selected ? ' selected' : ''}`;
+        btn.title = sk.desc;
+        btn.innerHTML = `<span>${sk.icon} ${sk.shortName}</span><span class="skill-pick-tag">${sk.category === 'defence' ? 'Defence' : 'Mischief'}</span>`;
+        btn.addEventListener('click', () => handlers.onToggleSkill(sk.id));
+        skillGrid.appendChild(btn);
+      });
+      el('skillCountBadge').textContent = `${prefs.skills.length} / 2`;
+      el('skillPickerSection').classList.toggle('hidden', !!prefs.pureClassic);
+
+      // Tabs
+      el('tabBots').classList.toggle('active', lobbyMode === 'bots');
+      el('tabRoom').classList.toggle('active', lobbyMode === 'room');
+      el('botsPanel').classList.toggle('hidden', lobbyMode !== 'bots');
+      el('roomPanel').classList.toggle('hidden', lobbyMode !== 'room');
+
+      // Bot count & seat list
+      const countBtns = el('botCountBtns').querySelectorAll('[data-count]');
+      countBtns.forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.count) === prefs.botCount);
+      });
+
+      const botList = el('botSeatList');
+      botList.innerHTML = '';
+      for (let i = 0; i < prefs.botCount; i++) {
+        const cfg = prefs.botConfigs[i];
+        const pet = C.PETS[cfg.petId] || C.PETS.bloop;
+        const row = document.createElement('div');
+        row.className = 'seat-row';
+        row.innerHTML = `<span>${pet.badge} ${cfg.name} (Bot ${i + 1})</span>`;
+        const sel = document.createElement('select');
+        sel.className = 'seat-diff-select';
+        sel.setAttribute('aria-label', `Bot ${i + 1} difficulty`);
+        ['kid', 'family', 'pro'].forEach((d) => {
+          const opt = document.createElement('option');
+          opt.value = d;
+          opt.textContent = C.DIFFICULTIES[d].label;
+          if (cfg.difficulty === d) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', () => handlers.onBotDiffChange(i, sel.value));
+        row.appendChild(sel);
+        botList.appendChild(row);
+      }
+
+      // Room Code Panel
+      const inRoom = !!roomState;
+      el('roomEntryBox').classList.toggle('hidden', inRoom);
+      el('roomLobbyBox').classList.toggle('hidden', !inRoom);
+      if (inRoom) {
+        el('roomCodeDisplay').textContent = roomState.code;
+        const rList = el('roomSeatList');
+        rList.innerHTML = '';
+        roomState.seats.forEach((seat) => {
+          const pet = C.PETS[seat.petId] || C.PETS.sparky;
+          const row = document.createElement('div');
+          row.className = 'seat-row';
+          const tag = seat.isHost ? 'Host' : (seat.isBot ? 'Bot' : 'Guest');
+          row.innerHTML = `<span>${pet.badge} ${seat.name} (${tag})</span><span>${C.DIFFICULTIES[seat.difficulty].badge} ${C.DIFFICULTIES[seat.difficulty].label}</span>`;
+          if (roomState.isLocalHost && seat.isBot) {
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'mini-pill';
+            rm.textContent = '✕';
+            rm.addEventListener('click', () => handlers.onRoomRemoveBot(seat.id));
+            row.appendChild(rm);
+          }
+          rList.appendChild(row);
+        });
+        el('hostBotControls').classList.toggle('hidden', !roomState.isLocalHost || roomState.seats.length >= 4);
+      }
+
+      // Pure Classic & Auto Mode preview
+      el('pureClassicToggle').checked = !!prefs.pureClassic;
+      const activeDiffs = inRoom
+        ? roomState.seats.map((s) => s.difficulty)
+        : [prefs.difficulty].concat(prefs.botConfigs.slice(0, prefs.botCount).map((b) => b.difficulty));
+      const allPro = activeDiffs.length >= 2 && activeDiffs.every((d) => d === 'pro');
+      el('autoModePreview').textContent = allPro ? '👑 Knockout (Bo3)' : '💛 Heart Rescue';
+
+      // Start button state
+      const startBtn = el('startMatchBtn');
+      if (lobbyMode === 'room') {
+        if (!inRoom) {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Create or Join a Room First';
+        } else if (!roomState.isLocalHost) {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Waiting for Host to Start…';
+        } else if (roomState.seats.length < 2) {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Add a Friend or Bot (2+ Needed)';
+        } else {
+          startBtn.disabled = false;
+          startBtn.textContent = `▶ Start ${roomState.seats.length}-Player Match!`;
+        }
+      } else {
+        startBtn.disabled = false;
+        startBtn.textContent = `▶ Start ${prefs.botCount + 1}-Player Match!`;
+      }
+
+      applyComfortClasses(prefs);
+    }
+
+    function setupMatchDOM(match, localId, roomCode) {
+      el('lobbyView').classList.add('hidden');
+      el('matchView').classList.remove('hidden');
+
+      const modeLabel = match.pureClassic
+        ? (match.mode === 'knockout_bo3' ? '👑 Classic KO' : '💛 Pure Classic')
+        : (match.mode === 'knockout_bo3' ? '👑 Knockout Bo3' : '💛 Heart Rescue');
+      el('matchModeBadge').textContent = modeLabel;
+      const roomPill = el('matchRoomPill');
+      if (roomCode) {
+        roomPill.textContent = `🔗 ${roomCode}`;
+        roomPill.classList.remove('hidden');
+      } else {
+        roomPill.classList.add('hidden');
+      }
+
+      // Pure Classic hides Trick Shop, Coin Pouch, and Skill buttons cleanly!
+      el('actionStrip').classList.toggle('hidden', !!match.pureClassic);
+
+      // Build Rival Band
+      const rivalBand = el('rivalBand');
+      rivalBand.innerHTML = '';
+      rivalCanvases.clear();
+      const rivals = match.players.filter((p) => p.id !== localId);
+      rivalBand.classList.toggle('mode-1v1', rivals.length === 1);
+
+      rivals.forEach((rv) => {
+        const pet = C.PETS[rv.petId] || C.PETS.bloop;
+        const card = document.createElement('div');
+        card.className = 'rival-card danger-green';
+        card.dataset.playerId = rv.id;
+
+        const cvs = document.createElement('canvas');
+        cvs.className = 'rival-canvas';
+        card.appendChild(cvs);
+
+        const meta = document.createElement('div');
+        meta.className = 'rival-meta';
+
+        const nameRow = document.createElement('div');
+        nameRow.className = 'rival-name-row';
+        nameRow.innerHTML = `<span>${pet.badge}</span><span class="rival-name">${rv.name}</span>`;
+        meta.appendChild(nameRow);
+
+        const diffTag = document.createElement('div');
+        diffTag.className = 'rival-points';
+        diffTag.textContent = C.DIFFICULTIES[rv.difficulty].label;
+        meta.appendChild(diffTag);
+
+        const heartsEl = document.createElement('div');
+        heartsEl.className = 'rival-hearts';
+        meta.appendChild(heartsEl);
+
+        const pointsEl = document.createElement('div');
+        pointsEl.className = 'rival-points';
+        meta.appendChild(pointsEl);
+
+        const targetBadge = document.createElement('span');
+        targetBadge.className = 'rival-target-badge hidden';
+        targetBadge.textContent = '🎯';
+        card.appendChild(targetBadge);
+
+        card.appendChild(meta);
+        rivalBand.appendChild(card);
+        rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge });
+      });
+
+      // Build 3-Slot Quick-Buy Trick Shop
+      const shopRow = el('trickShopRow');
+      shopRow.innerHTML = '';
+      trickSlotEls = [];
+      for (let i = 0; i < 3; i++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'trick-btn';
+        btn.dataset.slot = String(i);
+        btn.innerHTML = `<span class="key-badge">${i + 1}</span><span class="trick-icon"></span><span class="trick-name"></span><span class="trick-cost"></span>`;
+        btn.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          handlers.onBuyTrick(i);
+        });
+        shopRow.appendChild(btn);
+        trickSlotEls.push(btn);
+      }
+
+      // Build 2 Rechargeable Skill Buttons
+      const skillRow = el('skillButtonsRow');
+      skillRow.innerHTML = '';
+      skillBtnEls = [];
+      const me = M.getPlayer(match, localId);
+      const keys = ['Q', 'E'];
+      for (let i = 0; i < 2; i++) {
+        const sk = C.SKILLS[me.skills[i]];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'skill-btn';
+        btn.title = sk ? `${sk.name}: ${sk.desc}` : '';
+        btn.innerHTML = `<div class="skill-fill" style="height:0%"></div><span class="key-badge">${keys[i]}</span><div class="skill-btn-content"><span class="skill-btn-icon">${sk ? sk.icon : '⭐'}</span><span class="skill-btn-label">${sk ? sk.shortName : ''}</span></div>`;
+        btn.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          handlers.onUseSkill(i);
+        });
+        skillRow.appendChild(btn);
+        skillBtnEls.push(btn);
+      }
+
+      // Build Side-line Supporter Cheer Stickers
+      const stRow = el('supporterStickerRow');
+      stRow.innerHTML = '';
+      C.SUPPORTER_STICKERS.forEach((st) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sticker-btn';
+        b.textContent = `${st.icon} ${st.text}`;
+        b.addEventListener('click', () => handlers.onSendSticker(st.id));
+        stRow.appendChild(b);
+      });
+
+      const myPet = C.PETS[me.petId] || C.PETS.sparky;
+      el('petNameTag').textContent = myPet.name;
+      el('desktopSelfName').textContent = `${myPet.badge} ${me.name}`;
+      el('desktopSelfDiff').textContent = C.DIFFICULTIES[me.difficulty].label;
+      el('supporterOverlay').classList.add('hidden');
+      el('roundBanner').classList.add('hidden');
+    }
+
+    function updateMatchHUD(match, localId, assets, timeSec) {
+      const me = M.getPlayer(match, localId);
+      if (!me) return;
+
+      // Top clock / round badge
+      if (match.mode === 'knockout_bo3') {
+        el('matchClockPill').textContent = `Round ${match.roundNumber} · 👑 ${me.crowns}/${C.KO_WINS_NEEDED}`;
+      } else {
+        el('matchClockPill').textContent = `⏱ ${formatClock(match.timerRemaining)}`;
+      }
+
+      // Self stats
+      const myHearts = renderHearts(me, match.mode);
+      el('portraitSelfHearts').textContent = myHearts;
+      el('portraitSelfStars').textContent = match.mode === 'knockout_bo3' ? `📊 ${me.board.linesClearedTotal}L` : `⭐ ${me.starPoints}`;
+      el('desktopSelfHearts').textContent = myHearts;
+      el('desktopSelfStars').textContent = `⭐ ${me.starPoints}`;
+      el('desktopSelfLines').textContent = `${me.board.linesClearedTotal} lines`;
+
+      // Supporter overlay
+      el('supporterOverlay').classList.toggle('hidden', !me.isSupporter);
+
+      // Round transition banner
+      if (match.status === 'round_over') {
+        const rw = M.getPlayer(match, match.lastRoundWinnerId);
+        el('roundBannerText').textContent = `👑 ${rw ? rw.name : 'Winner'} wins Round ${match.roundNumber}!`;
+        el('roundBanner').classList.remove('hidden');
+      } else {
+        el('roundBanner').classList.add('hidden');
+      }
+
+      // Action strip updates
+      if (!match.pureClassic) {
+        el('coinCount').textContent = String(me.coins);
+        for (let i = 0; i < 3; i++) {
+          const slot = me.trickSlots[i];
+          const btn = trickSlotEls[i];
+          if (!slot || !btn) continue;
+          const tr = C.TRICKS[slot.trickId];
+          if (!tr) continue;
+          const canBuy = slot.cooldown <= 0 && me.coins >= tr.cost && !me.ko && match.status === 'playing';
+          btn.classList.toggle('affordable', canBuy);
+          btn.classList.toggle('cooling', slot.cooldown > 0);
+          btn.querySelector('.trick-icon').textContent = tr.icon;
+          btn.querySelector('.trick-name').textContent = tr.shortName;
+          btn.querySelector('.trick-cost').textContent = `🪙${tr.cost}`;
+        }
+
+        for (let i = 0; i < 2; i++) {
+          const sk = C.SKILLS[me.skills[i]];
+          const btn = skillBtnEls[i];
+          if (!sk || !btn) continue;
+          const pct = Math.min(100, Math.round((me.skillCharges[i] / sk.chargeLines) * 100));
+          const ready = me.skillCharges[i] >= sk.chargeLines && !me.ko && match.status === 'playing';
+          btn.classList.toggle('ready', ready);
+          const fill = btn.querySelector('.skill-fill');
+          if (fill) fill.style.height = `${pct}%`;
+        }
+      }
+
+      // Render main board, NEXT, HOLD, Pet
+      R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec);
+      R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
+      R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
+      R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
+      R.renderPetStage(el('petStageCanvas'), me, assets, timeSec);
+
+      // Render rivals & Auto-Leader target badge
+      const targetId = M.resolveTargetId(match, localId);
+      const showTargetBadge = match.players.length >= 3;
+      rivalCanvases.forEach((entry, pid) => {
+        const rv = M.getPlayer(match, pid);
+        if (!rv) return;
+        const danger = B.getDangerLevel(rv.board);
+        entry.card.classList.remove('danger-green', 'danger-amber', 'danger-red');
+        entry.card.classList.add(`danger-${danger}`);
+        entry.card.classList.toggle('is-ko', !!rv.ko);
+        entry.heartsEl.textContent = renderHearts(rv, match.mode);
+        entry.pointsEl.textContent = match.mode === 'knockout_bo3'
+          ? `${rv.board.linesClearedTotal} lines`
+          : `⭐ ${rv.starPoints} · ${rv.board.linesClearedTotal}L`;
+        entry.targetBadge.classList.toggle('hidden', !showTargetBadge || pid !== targetId || rv.ko);
+        R.renderRivalBoard(entry.canvas, rv, timeSec);
+      });
+
+      // Render curved flying spell arcs across arena overlay
+      const anchors = computeSpellAnchors(localId);
+      R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, anchors, timeSec);
+    }
+
+    function computeSpellAnchors(localId) {
+      const overlay = el('spellOverlayCanvas');
+      if (!overlay) return {};
+      const base = overlay.getBoundingClientRect();
+      const map = {};
+      const petEl = el('petStageWrap');
+      if (petEl) {
+        const r = petEl.getBoundingClientRect();
+        map[localId] = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height * 0.45 };
+      }
+      rivalCanvases.forEach((entry, pid) => {
+        const r = entry.card.getBoundingClientRect();
+        map[pid] = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 };
+      });
+      return map;
+    }
+
+    function openSettingsDialog(inMatch, isLiveMultiplayer) {
+      const dlg = el('settingsDialog');
+      if (!dlg) return;
+      el('settingsMatchActions').classList.toggle('hidden', !inMatch);
+      el('settingsPauseNote').textContent = !inMatch
+        ? 'Your comfort controls are saved right on this device.'
+        : (isLiveMultiplayer
+          ? 'Live Room Code match continues smoothly while you adjust comfort toggles.'
+          : 'Solo match paused — take your time!');
+      dlg.classList.toggle('floating-live', !!(inMatch && isLiveMultiplayer));
+      if (dlg.open) dlg.close();
+      if (inMatch && isLiveMultiplayer) {
+        dlg.show();
+      } else {
+        dlg.showModal();
+      }
+    }
+
+    function closeSettingsDialog() {
+      const dlg = el('settingsDialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
+    function showVictoryDialog(match, isRoomGuest) {
+      const dlg = el('victoryDialog');
+      if (!dlg) return;
+      const ranked = M.getStandings(match);
+      const winner = ranked[0];
+      el('victoryTitle').textContent = winner ? `${winner.name} Wins!` : 'Match Complete!';
+      el('victorySub').textContent = match.mode === 'knockout_bo3'
+        ? `Classic Knockout (Best of 3) · ${winner ? winner.crowns : 0} Crowns`
+        : (match.finishReason === 'timer'
+          ? 'Time’s up! Ranked by Star Points → fewest Hearts lost → lines cleared.'
+          : 'Heart Rescue Champion! Last star standing!');
+
+      const list = el('victoryStandings');
+      list.innerHTML = '';
+      ranked.forEach((p, idx) => {
+        const pet = C.PETS[p.petId] || C.PETS.sparky;
+        const row = document.createElement('div');
+        row.className = `standing-row${idx === 0 ? ' winner' : ''}`;
+        const stat = match.mode === 'knockout_bo3'
+          ? `👑 ${p.crowns} · ${p.board.linesClearedTotal} lines`
+          : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${p.board.linesClearedTotal}L`;
+        row.innerHTML = `<span>#${idx + 1} ${pet.badge} ${p.name}</span><span>${stat}</span>`;
+        list.appendChild(row);
+      });
+
+      const rematchBtn = el('rematchBtn');
+      rematchBtn.disabled = !!isRoomGuest;
+      rematchBtn.textContent = isRoomGuest ? 'Waiting for Host Rematch…' : '✨ Play Again!';
+
+      if (!dlg.open) dlg.showModal();
+    }
+
+    function closeVictoryDialog() {
+      const dlg = el('victoryDialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
+    function showLobbyView() {
+      closeSettingsDialog();
+      closeVictoryDialog();
+      el('matchView').classList.add('hidden');
+      el('lobbyView').classList.remove('hidden');
+    }
+
+    return {
+      loadPrefs,
+      savePrefs,
+      applyComfortClasses,
+      renderLobby,
+      setupMatchDOM,
+      updateMatchHUD,
+      openSettingsDialog,
+      closeSettingsDialog,
+      showVictoryDialog,
+      closeVictoryDialog,
+      showLobbyView,
+      showToast,
+    };
+  }
+
+  return { createUI };
+});
