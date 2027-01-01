@@ -27,6 +27,10 @@
         { name: 'Bramble', petId: 'rexy', difficulty: 'pro' },
       ],
       pureClassic: false,
+      gameMode: 'versus',
+      arena: 'windmill_meadow',
+      partyEventsEnabled: false,
+      skillCutIns: 'on',
     };
     try {
       const raw = localStorage.getItem(PREFS_KEY);
@@ -92,7 +96,7 @@
       while (stack.children.length > 3) stack.removeChild(stack.firstChild);
     }
 
-    function applyComfortClasses(prefs) {
+    function applyComfortClasses(prefs, activeArena) {
       const arc = el('thumbArc');
       if (arc) {
         arc.classList.toggle('controls-flipped', !!prefs.flipControls);
@@ -108,6 +112,19 @@
       if (spBtn) {
         spBtn.textContent = prefs.thumbSpacing === 'wide' ? 'Wide' : 'Compact';
         spBtn.classList.toggle('active', prefs.thumbSpacing === 'wide');
+      }
+      const cutBtn = el('toggleCutInBtn');
+      if (cutBtn) {
+        const isFast = prefs.skillCutIns === 'fast';
+        cutBtn.textContent = isFast ? 'Fast' : 'On';
+        cutBtn.classList.toggle('active', !isFast);
+      }
+      const shell = el('appShell');
+      if (shell) {
+        const chosen = activeArena || prefs.arena;
+        const arena = C.ARENAS && C.ARENAS[chosen] ? chosen : 'windmill_meadow';
+        shell.classList.remove('arena-windmill_meadow', 'arena-arctic_pairs', 'arena-mushroom_forest');
+        shell.classList.add(`arena-${arena}`);
       }
       const sIcon = prefs.muted ? '🔇' : '🔊';
       if (el('lobbySoundBtn')) el('lobbySoundBtn').textContent = sIcon;
@@ -186,7 +203,33 @@
         skillGrid.appendChild(btn);
       });
       el('skillCountBadge').textContent = `${prefs.skills.length} / 2`;
-      el('skillPickerSection').classList.toggle('hidden', !!prefs.pureClassic);
+      const isCoop = (roomState ? roomState.gameMode : prefs.gameMode) === 'coop_boss';
+      el('skillPickerSection').classList.toggle('hidden', !!prefs.pureClassic && !isCoop);
+
+      // Storybook Arena Selector
+      const arenaRow = el('arenaRow');
+      if (arenaRow && C.ARENAS) {
+        arenaRow.innerHTML = '';
+        const currentArena = (roomState && roomState.arena) || prefs.arena || 'windmill_meadow';
+        Object.values(C.ARENAS).forEach((ar) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `seg-btn arena-btn${currentArena === ar.id ? ' selected' : ''}`;
+          btn.textContent = `${ar.icon} ${ar.name}`;
+          btn.addEventListener('click', () => {
+            if (handlers.onSelectArena) handlers.onSelectArena(ar.id);
+          });
+          arenaRow.appendChild(btn);
+        });
+      }
+
+      // Game Mode Switcher (Versus vs Co-op Boss)
+      const vsBtn = el('modeVersusBtn');
+      const cpBtn = el('modeCoopBtn');
+      if (vsBtn && cpBtn) {
+        vsBtn.classList.toggle('selected', !isCoop);
+        cpBtn.classList.toggle('selected', isCoop);
+      }
 
       // Tabs
       el('tabBots').classList.toggle('active', lobbyMode === 'bots');
@@ -208,8 +251,29 @@
         const row = document.createElement('div');
         row.className = 'seat-row';
         const lbl = document.createElement('span');
-        lbl.textContent = `${pet.badge} ${cfg.name} (Bot ${i + 1})`;
+        lbl.className = 'seat-bot-label';
+        lbl.textContent = `${pet.badge} ${cfg.name}`;
         row.appendChild(lbl);
+
+        const controls = document.createElement('div');
+        controls.className = 'seat-bot-controls';
+
+        // Per-Bot Pet Picker (Sparky, Bloop, Mocha, Rexy)
+        const petSel = document.createElement('select');
+        petSel.className = 'seat-pet-select';
+        petSel.setAttribute('aria-label', `Bot ${i + 1} pet`);
+        Object.values(C.PETS).forEach((pt) => {
+          const opt = document.createElement('option');
+          opt.value = pt.id;
+          opt.textContent = `${pt.badge} ${pt.name}`;
+          if (cfg.petId === pt.id) opt.selected = true;
+          petSel.appendChild(opt);
+        });
+        petSel.addEventListener('change', () => {
+          if (handlers.onBotPetChange) handlers.onBotPetChange(i, petSel.value);
+        });
+        controls.appendChild(petSel);
+
         const sel = document.createElement('select');
         sel.className = 'seat-diff-select';
         sel.setAttribute('aria-label', `Bot ${i + 1} difficulty`);
@@ -221,7 +285,9 @@
           sel.appendChild(opt);
         });
         sel.addEventListener('change', () => handlers.onBotDiffChange(i, sel.value));
-        row.appendChild(sel);
+        controls.appendChild(sel);
+
+        row.appendChild(controls);
         botList.appendChild(row);
       }
 
@@ -257,13 +323,29 @@
         el('hostBotControls').classList.toggle('hidden', !roomState.isLocalHost || roomState.seats.length >= 4);
       }
 
-      // Pure Classic & Auto Mode preview
+      // Pure Classic, Party Events & Auto Mode preview
       el('pureClassicToggle').checked = !!prefs.pureClassic;
+      const partyToggle = el('partyEventsToggle');
+      const partyLabel = el('partyEventsLabel');
+      const versusRow = el('versusOptionsRow');
+      if (partyToggle) {
+        partyToggle.checked = !!prefs.partyEventsEnabled && !prefs.pureClassic;
+        partyToggle.disabled = !!prefs.pureClassic || isCoop;
+      }
+      if (partyLabel) {
+        partyLabel.classList.toggle('hidden', !!prefs.pureClassic || isCoop);
+      }
+      if (versusRow) {
+        const pureLbl = el('pureClassicToggle').closest('.toggle-label');
+        if (pureLbl) pureLbl.classList.toggle('hidden', isCoop);
+      }
       const activeDiffs = inRoom
         ? roomState.seats.map((s) => s.difficulty)
         : [prefs.difficulty].concat(prefs.botConfigs.slice(0, prefs.botCount).map((b) => b.difficulty));
       const allPro = activeDiffs.length >= 2 && activeDiffs.every((d) => d === 'pro');
-      el('autoModePreview').textContent = allPro ? '👑 Knockout (Bo3)' : '💛 Heart Rescue';
+      el('autoModePreview').textContent = isCoop
+        ? '👑 Co-op vs Slime King'
+        : (allPro ? '👑 Knockout (Bo3)' : '💛 Heart Rescue');
 
       // Start button state
       const startBtn = el('startMatchBtn');
@@ -279,11 +361,15 @@
           startBtn.textContent = 'Add a Friend or Bot (2+ Needed)';
         } else {
           startBtn.disabled = false;
-          startBtn.textContent = `▶ Start ${roomState.seats.length}-Player Match!`;
+          startBtn.textContent = isCoop
+            ? `👑 Start ${roomState.seats.length}P Boss Battle!`
+            : `▶ Start ${roomState.seats.length}-Player Match!`;
         }
       } else {
         startBtn.disabled = false;
-        startBtn.textContent = `▶ Start ${prefs.botCount + 1}-Player Match!`;
+        startBtn.textContent = isCoop
+          ? `👑 Start ${prefs.botCount + 1}P Boss Battle!`
+          : `▶ Start ${prefs.botCount + 1}-Player Match!`;
       }
 
       applyComfortClasses(prefs);
@@ -293,9 +379,12 @@
       el('lobbyView').classList.add('hidden');
       el('matchView').classList.remove('hidden');
 
-      const modeLabel = match.pureClassic
-        ? (match.mode === 'knockout_bo3' ? '👑 Pure Classic KO' : '💛 Pure Classic')
-        : (match.mode === 'knockout_bo3' ? '👑 Knockout Bo3' : '💛 Heart Rescue');
+      const isCoop = match.mode === 'coop_boss';
+      const modeLabel = isCoop
+        ? '👑 Co-op Boss'
+        : (match.pureClassic
+          ? (match.mode === 'knockout_bo3' ? '👑 Pure Classic KO' : '💛 Pure Classic')
+          : (match.mode === 'knockout_bo3' ? '👑 Knockout Bo3' : '💛 Heart Rescue'));
       el('matchModeBadge').textContent = modeLabel;
       const roomPill = el('matchRoomPill');
       if (roomCode) {
@@ -305,9 +394,21 @@
         roomPill.classList.add('hidden');
       }
 
-      // Show Solo Pause button in Solo mode only; show Strategy Pill in 3-4P only
+      // Show Solo Pause button in Solo mode only; show Strategy Pill in 3-4P Versus only
       if (el('matchPauseBtn')) el('matchPauseBtn').classList.toggle('hidden', !!roomCode);
-      if (el('targetStrategyBtn')) el('targetStrategyBtn').classList.toggle('hidden', match.players.length < 3);
+      if (el('targetStrategyBtn')) el('targetStrategyBtn').classList.toggle('hidden', isCoop || match.players.length < 3);
+
+      // Apply selected Arena backdrop class on appShell
+      const shell = el('appShell');
+      if (shell) {
+        const arena = C.ARENAS && C.ARENAS[match.arena] ? match.arena : 'windmill_meadow';
+        shell.classList.remove('arena-windmill_meadow', 'arena-arctic_pairs', 'arena-mushroom_forest', 'sunset-fever', 'starlight-zone');
+        shell.classList.add(`arena-${arena}`);
+      }
+      if (el('sunsetRibbon')) el('sunsetRibbon').classList.add('hidden');
+      if (el('partyEventRibbon')) el('partyEventRibbon').classList.add('hidden');
+      if (el('rescueBanner')) el('rescueBanner').classList.add('hidden');
+      if (el('petStickerPopover')) el('petStickerPopover').classList.add('hidden');
 
       // Pure Classic hides Trick Shop, Coin Pouch, Skill buttons, and Desktop Controls power keys cleanly!
       el('actionStrip').classList.toggle('hidden', !!match.pureClassic);
@@ -315,12 +416,6 @@
       document.querySelectorAll('.powers-only-key').forEach((node) => {
         node.classList.toggle('hidden', !!match.pureClassic);
       });
-
-      // Reset Sunset Fever & Popovers
-      if (el('appShell')) el('appShell').classList.remove('sunset-fever');
-      if (el('sunsetRibbon')) el('sunsetRibbon').classList.add('hidden');
-      if (el('rescueBanner')) el('rescueBanner').classList.add('hidden');
-      if (el('petStickerPopover')) el('petStickerPopover').classList.add('hidden');
 
       // Build 4 Safe 1-Tap Pet Stickers inside popover
       const petPop = el('petStickerPopover');
@@ -339,73 +434,98 @@
         });
       }
 
-      // Build Rival Band
+      // Build Rival Band (Versus) OR Co-op Boss Banner + Compact Teammate Mini-Boards
       const rivalBand = el('rivalBand');
+      const bossBanner = el('bossBanner');
       rivalBand.innerHTML = '';
       rivalCanvases.clear();
-      const rivals = match.players.filter((p) => p.id !== localId);
-      rivalBand.classList.toggle('mode-1v1', rivals.length === 1);
+      const others = match.players.filter((p) => p.id !== localId);
+      rivalBand.classList.toggle('hidden', isCoop);
+      if (bossBanner) bossBanner.classList.toggle('hidden', !isCoop);
 
-      rivals.forEach((rv) => {
-        const pet = C.PETS[rv.petId] || C.PETS.bloop;
-        const card = document.createElement('div');
-        card.className = 'rival-card danger-green';
-        card.dataset.playerId = rv.id;
-
-        const cvs = document.createElement('canvas');
-        cvs.className = 'rival-canvas';
-        card.appendChild(cvs);
-
-        const meta = document.createElement('div');
-        meta.className = 'rival-meta';
-
-        const nameRow = document.createElement('div');
-        nameRow.className = 'rival-name-row';
-        const badgeEl = document.createElement('span');
-        badgeEl.textContent = pet.badge;
-        const nameEl = document.createElement('span');
-        nameEl.className = 'rival-name';
-        nameEl.textContent = rv.name;
-        nameRow.appendChild(badgeEl);
-        nameRow.appendChild(nameEl);
-        meta.appendChild(nameRow);
-
-        const diffTag = document.createElement('div');
-        diffTag.className = 'rival-points';
-        diffTag.textContent = C.DIFFICULTIES[rv.difficulty].label;
-        meta.appendChild(diffTag);
-
-        const heartsEl = document.createElement('div');
-        heartsEl.className = 'rival-hearts';
-        meta.appendChild(heartsEl);
-
-        const pointsEl = document.createElement('div');
-        pointsEl.className = 'rival-points';
-        meta.appendChild(pointsEl);
-
-        const targetBadge = document.createElement('span');
-        targetBadge.className = 'rival-target-badge hidden';
-        targetBadge.textContent = '🎯';
-        card.appendChild(targetBadge);
-
-        const crownBadge = document.createElement('span');
-        crownBadge.className = 'rival-crown-badge hidden';
-        crownBadge.textContent = '👑';
-        crownBadge.title = 'Star Crown Bounty (+1 attack row)';
-        card.appendChild(crownBadge);
-
-        if (rivals.length >= 2) {
-          card.classList.add('tappable-rival');
-          card.title = `Tap to target ${rv.name}`;
-          card.addEventListener('click', () => {
-            if (handlers.onTapRival) handlers.onTapRival(rv.id);
+      if (isCoop) {
+        const strip = el('bossTeammateStrip');
+        if (strip) {
+          strip.innerHTML = '';
+          others.forEach((tm) => {
+            const pet = C.PETS[tm.petId] || C.PETS.bloop;
+            const chip = document.createElement('div');
+            chip.className = 'boss-teammate-chip';
+            chip.dataset.playerId = tm.id;
+            const cvs = document.createElement('canvas');
+            cvs.className = 'boss-teammate-canvas';
+            chip.appendChild(cvs);
+            const lbl = document.createElement('div');
+            lbl.className = 'boss-teammate-meta';
+            lbl.textContent = `${pet.badge} ${tm.name}`;
+            chip.appendChild(lbl);
+            strip.appendChild(chip);
+            rivalCanvases.set(tm.id, { card: chip, canvas: cvs, isTeammate: true });
           });
         }
+      } else {
+        rivalBand.classList.toggle('mode-1v1', others.length === 1);
+        others.forEach((rv) => {
+          const pet = C.PETS[rv.petId] || C.PETS.bloop;
+          const card = document.createElement('div');
+          card.className = 'rival-card danger-green';
+          card.dataset.playerId = rv.id;
 
-        card.appendChild(meta);
-        rivalBand.appendChild(card);
-        rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge, crownBadge });
-      });
+          const cvs = document.createElement('canvas');
+          cvs.className = 'rival-canvas';
+          card.appendChild(cvs);
+
+          const meta = document.createElement('div');
+          meta.className = 'rival-meta';
+
+          const nameRow = document.createElement('div');
+          nameRow.className = 'rival-name-row';
+          const badgeEl = document.createElement('span');
+          badgeEl.textContent = pet.badge;
+          const nameEl = document.createElement('span');
+          nameEl.className = 'rival-name';
+          nameEl.textContent = rv.name;
+          nameRow.appendChild(badgeEl);
+          nameRow.appendChild(nameEl);
+          meta.appendChild(nameRow);
+
+          const diffTag = document.createElement('div');
+          diffTag.className = 'rival-points';
+          diffTag.textContent = C.DIFFICULTIES[rv.difficulty].label;
+          meta.appendChild(diffTag);
+
+          const heartsEl = document.createElement('div');
+          heartsEl.className = 'rival-hearts';
+          meta.appendChild(heartsEl);
+
+          const pointsEl = document.createElement('div');
+          pointsEl.className = 'rival-points';
+          meta.appendChild(pointsEl);
+
+          const targetBadge = document.createElement('span');
+          targetBadge.className = 'rival-target-badge hidden';
+          targetBadge.textContent = '🎯';
+          card.appendChild(targetBadge);
+
+          const crownBadge = document.createElement('span');
+          crownBadge.className = 'rival-crown-badge hidden';
+          crownBadge.textContent = '👑';
+          crownBadge.title = 'Star Crown Bounty (+1 attack row)';
+          card.appendChild(crownBadge);
+
+          if (others.length >= 2) {
+            card.classList.add('tappable-rival');
+            card.title = `Tap to target ${rv.name}`;
+            card.addEventListener('click', () => {
+              if (handlers.onTapRival) handlers.onTapRival(rv.id);
+            });
+          }
+
+          card.appendChild(meta);
+          rivalBand.appendChild(card);
+          rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge, crownBadge });
+        });
+      }
 
       // Build 2-Slot Rotating Quick-Buy Trick Shop
       const shopRow = el('trickShopRow');
@@ -472,16 +592,23 @@
       const me = M.getPlayer(match, localId);
       if (!me) return;
 
-      // Top clock / round badge
-      if (match.mode === 'knockout_bo3') {
+      const isCoop = match.mode === 'coop_boss';
+
+      // Top clock / round badge / Boss HP summary
+      if (isCoop && match.boss) {
+        el('matchClockPill').textContent = `⏱ ${formatClock(match.elapsedSec)}`;
+      } else if (match.mode === 'knockout_bo3') {
         el('matchClockPill').textContent = `Round ${match.roundNumber} · 👑 ${me.crowns}/${C.KO_WINS_NEEDED}`;
       } else {
         el('matchClockPill').textContent = `⏱ ${formatClock(match.timerRemaining)}`;
       }
       el('matchClockPill').classList.toggle('sunset-clock', !!match.sunsetFever);
 
-      // Final 45-Second Sunset Fever sky & brief top ribbon
-      if (el('appShell')) el('appShell').classList.toggle('sunset-fever', !!match.sunsetFever);
+      // Final 45-Second Sunset Fever sky & Starlight Zone glow
+      if (el('appShell')) {
+        el('appShell').classList.toggle('sunset-fever', !!match.sunsetFever);
+        el('appShell').classList.toggle('starlight-zone', isCoop && (match.starlightZoneTimer || 0) > 0);
+      }
       const ribbon = el('sunsetRibbon');
       if (ribbon) {
         const showRibbon = (match.sunsetBannerTimer || 0) > 0;
@@ -491,10 +618,24 @@
         }
       }
 
-      // Non-blocking Heart Rescue ("Fresh start!") banner neatly pinned to top edge of board
+      // Optional 30s Party Event Ribbon (non-blocking, cleanly below rival names)
+      const partyRib = el('partyEventRibbon');
+      if (partyRib) {
+        const ev = match.activePartyEvent;
+        partyRib.classList.toggle('hidden', !ev);
+        if (ev) {
+          partyRib.textContent = `${ev.icon} ${ev.title} ${ev.desc} (${Math.ceil(ev.timer)}s)`;
+        }
+      }
+
+      // Non-blocking Heart Rescue / Team Rescue banner neatly pinned to top edge of board
       const rescueEl = el('rescueBanner');
       if (rescueEl) {
-        rescueEl.classList.toggle('hidden', !((me.rescueFlashTimer || 0) > 0));
+        const showRescue = (me.rescueFlashTimer || 0) > 0;
+        rescueEl.classList.toggle('hidden', !showRescue);
+        if (showRescue) {
+          rescueEl.textContent = isCoop ? '💛 Team Rescue!' : '💛 Fresh start!';
+        }
       }
 
       // Snappy "3 · 2 · 1 · GO!" Start Countdown
@@ -526,11 +667,13 @@
       }
 
       // Self stats
-      const myHearts = renderHearts(me, match.mode);
+      const myHearts = isCoop ? `💛×${match.teamHearts || 0}` : renderHearts(me, match.mode);
       el('portraitSelfHearts').textContent = myHearts;
-      el('portraitSelfStars').textContent = match.mode === 'knockout_bo3' ? `📊 ${me.board.linesClearedTotal}L` : `⭐ ${me.starPoints}`;
+      el('portraitSelfStars').textContent = isCoop
+        ? `⚔️ ${me.bossDamage || 0}`
+        : (match.mode === 'knockout_bo3' ? `📊 ${me.board.linesClearedTotal}L` : `⭐ ${me.starPoints}`);
       el('desktopSelfHearts').textContent = myHearts;
-      el('desktopSelfStars').textContent = `⭐ ${me.starPoints}`;
+      el('desktopSelfStars').textContent = isCoop ? `⚔️ ${me.bossDamage || 0} dmg` : `⭐ ${me.starPoints}`;
       el('desktopSelfLines').textContent = `${me.board.linesClearedTotal} lines`;
 
       // Supporter overlay
@@ -557,14 +700,16 @@
           if (!slot || !btn) continue;
           const tr = C.TRICKS[slot.trickId];
           if (!tr) continue;
-          const canBuy = slot.cooldown <= 0 && me.coins >= tr.cost && !me.ko && match.status === 'playing';
+          const cost = M.getTrickCost(match, tr.id);
+          const canBuy = slot.cooldown <= 0 && me.coins >= cost && !me.ko && match.status === 'playing';
           btn.dataset.trickId = tr.id;
-          btn.title = `${tr.name} (${tr.cost} coins): ${tr.desc}`;
+          btn.title = `${tr.name} (${cost} coins): ${tr.desc}`;
           btn.classList.toggle('affordable', canBuy);
           btn.classList.toggle('cooling', slot.cooldown > 0);
+          btn.classList.toggle('discounted', cost < tr.cost);
           btn.querySelector('.trick-icon').textContent = tr.icon;
           btn.querySelector('.trick-name').textContent = tr.shortName;
-          btn.querySelector('.trick-cost-num').textContent = String(tr.cost);
+          btn.querySelector('.trick-cost-num').textContent = String(cost);
           const bar = btn.querySelector('.trick-rotate-bar');
           if (bar) {
             const pct = Math.max(0, Math.min(100, ((slot.rotateTimer != null ? slot.rotateTimer : C.TRICK_ROTATE_SEC) / C.TRICK_ROTATE_SEC) * 100));
@@ -602,41 +747,101 @@
       const edgeEl = el('edgeWarningFlash');
       if (edgeEl) edgeEl.classList.toggle('active', (me.edgeFlashTimer || 0) > 0);
 
-      // Render animated Windmill Meadow backdrop (with Sunset Fever glow), main board, NEXT, HOLD, Pet
-      R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever);
+      // Render animated Storybook Arena backdrop (Windmill Meadow / Arctic Pairs / Mushroom Forest), main board, NEXT, HOLD, Pet
+      R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever, match.arena);
       R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec);
       R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
       R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
       R.renderPetStage(el('petStageCanvas'), me, assets, timeSec);
 
-      // Render rivals & target badge + Star Crown bounty + cheeky hit shake
-      const targetId = M.resolveTargetId(match, localId);
-      const showTargetBadge = match.players.length >= 3;
-      rivalCanvases.forEach((entry, pid) => {
-        const rv = M.getPlayer(match, pid);
-        if (!rv) return;
-        const danger = B.getDangerLevel(rv.board);
-        const isTargeted = showTargetBadge && pid === targetId && !rv.ko;
-        entry.card.classList.remove('danger-green', 'danger-amber', 'danger-red');
-        entry.card.classList.add(`danger-${danger}`);
-        entry.card.classList.toggle('is-ko', !!rv.ko);
-        entry.card.classList.toggle('is-targeted', isTargeted);
-        entry.card.classList.toggle('hit-shake', (rv.hitShakeTimer || 0) > 0);
-        entry.heartsEl.textContent = renderHearts(rv, match.mode);
-        entry.pointsEl.textContent = match.mode === 'knockout_bo3'
-          ? `${rv.board.linesClearedTotal} lines`
-          : `⭐ ${rv.starPoints} · ${rv.board.linesClearedTotal}L`;
-        entry.targetBadge.classList.toggle('hidden', !isTargeted);
-        if (entry.crownBadge) {
-          entry.crownBadge.classList.toggle('hidden', match.pureClassic || !rv.hasStarCrown || !!rv.ko);
+      // Update Co-op Boss Banner OR Versus Rivals
+      if (isCoop && match.boss) {
+        const boss = match.boss;
+        const spriteImg = el('bossSpriteImg');
+        const spriteWrap = el('bossSpriteWrap');
+        const isHit = (boss.hitTimer || 0) > 0;
+        if (spriteImg) {
+          const wantSrc = isHit ? C.BOSS_CONFIG.slime_king.hitSrc : C.BOSS_CONFIG.slime_king.idleSrc;
+          if (!spriteImg.getAttribute('src') || !spriteImg.getAttribute('src').endsWith(wantSrc)) {
+            spriteImg.setAttribute('src', wantSrc);
+          }
         }
-        R.renderRivalBoard(entry.canvas, rv, timeSec);
-      });
+        if (spriteWrap) spriteWrap.classList.toggle('boss-hit-wobble', isHit);
+        const hpPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
+        if (el('bossHpFill')) el('bossHpFill').style.width = `${hpPct.toFixed(1)}%`;
+        if (el('bossHpText')) el('bossHpText').textContent = `HP ${boss.hp} / ${boss.maxHp}`;
+
+        const atkPill = el('bossAttackPill');
+        if (atkPill) {
+          if (boss.telegraphTimer > 0) {
+            const moveName = (boss.nextMove && boss.nextMove.name) || 'Slime Drop!';
+            const need = Math.max(1, boss.attackCounterNeed - boss.attackCounterProgress);
+            atkPill.textContent = `⚠️ ${moveName} Clear ${need}L!`;
+            atkPill.classList.add('telegraphing');
+          } else {
+            atkPill.textContent = `⏳ Next: ${Math.ceil(boss.attackTimer)}s`;
+            atkPill.classList.remove('telegraphing');
+          }
+        }
+
+        const thEl = el('bossTeamHearts');
+        if (thEl) {
+          const full = '💛'.repeat(Math.max(0, match.teamHearts || 0));
+          const empty = '🤍'.repeat(Math.max(0, (match.teamHeartsMax || 0) - (match.teamHearts || 0)));
+          thEl.textContent = full + empty;
+        }
+
+        const slFill = el('starlightMeterFill');
+        const slText = el('starlightMeterText');
+        const inZone = (match.starlightZoneTimer || 0) > 0;
+        const slPct = inZone
+          ? Math.max(0, Math.min(100, (match.starlightZoneTimer / C.BOSS_CONFIG.slime_king.starlightBurstSec) * 100))
+          : Math.max(0, Math.min(100, ((match.starlightMeter || 0) / C.BOSS_CONFIG.slime_king.starlightMax) * 100));
+        if (slFill) {
+          slFill.style.width = `${slPct.toFixed(1)}%`;
+          slFill.classList.toggle('zone-active', inZone);
+        }
+        if (slText) {
+          slText.textContent = inZone ? `🌟 x2 DMG (${Math.ceil(match.starlightZoneTimer)}s)` : `🌟 ${Math.round(slPct)}%`;
+        }
+
+        rivalCanvases.forEach((entry, pid) => {
+          const tm = M.getPlayer(match, pid);
+          if (!tm) return;
+          entry.card.classList.toggle('is-ko', !!tm.ko);
+          R.renderRivalBoard(entry.canvas, tm, timeSec);
+        });
+      } else {
+        // Render rivals & target badge + Star Crown bounty + cheeky hit shake
+        const targetId = M.resolveTargetId(match, localId);
+        const showTargetBadge = match.players.length >= 3;
+        rivalCanvases.forEach((entry, pid) => {
+          const rv = M.getPlayer(match, pid);
+          if (!rv) return;
+          const danger = B.getDangerLevel(rv.board);
+          const isTargeted = showTargetBadge && pid === targetId && !rv.ko;
+          entry.card.classList.remove('danger-green', 'danger-amber', 'danger-red');
+          entry.card.classList.add(`danger-${danger}`);
+          entry.card.classList.toggle('is-ko', !!rv.ko);
+          entry.card.classList.toggle('is-targeted', isTargeted);
+          entry.card.classList.toggle('hit-shake', (rv.hitShakeTimer || 0) > 0);
+          entry.heartsEl.textContent = renderHearts(rv, match.mode);
+          entry.pointsEl.textContent = match.mode === 'knockout_bo3'
+            ? `${rv.board.linesClearedTotal} lines`
+            : `⭐ ${rv.starPoints} · ${rv.board.linesClearedTotal}L`;
+          entry.targetBadge.classList.toggle('hidden', !isTargeted);
+          if (entry.crownBadge) {
+            entry.crownBadge.classList.toggle('hidden', match.pureClassic || !rv.hasStarCrown || !!rv.ko);
+          }
+          R.renderRivalBoard(entry.canvas, rv, timeSec);
+        });
+      }
 
       // Render curved flying spell arcs, impact bursts & flying gold coins across arena overlay
       const anchors = computeSpellAnchors(localId);
       R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, match.impactBursts, match.flyingCoins, anchors, timeSec);
+      R.renderSkillCutIn(el('cutInCanvas'), match, localId, assets, timeSec);
     }
 
     function computeSpellAnchors(localId) {
@@ -663,6 +868,11 @@
         const r = entry.card.getBoundingClientRect();
         map[pid] = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 };
       });
+      const bossWrap = el('bossSpriteWrap');
+      if (bossWrap && !el('bossBanner').classList.contains('hidden')) {
+        const r = bossWrap.getBoundingClientRect();
+        map.boss = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 };
+      }
       return map;
     }
 
@@ -723,12 +933,19 @@
       if (!dlg) return;
       const ranked = M.getStandings(match);
       const winner = ranked[0];
-      el('victoryTitle').textContent = winner ? `${winner.name} Wins!` : 'Match Complete!';
-      el('victorySub').textContent = match.mode === 'knockout_bo3'
-        ? `Classic Knockout (Best of 3) · ${winner ? winner.crowns : 0} Crowns`
-        : (match.finishReason === 'timer'
-          ? 'Time’s up! Ranked by Star Points → fewest Hearts lost → lines cleared.'
-          : 'Heart Rescue Champion! Last star standing!');
+      if (match.mode === 'coop_boss') {
+        el('victoryTitle').textContent = match.bossVictory ? '🎉 Slime King Defeated!' : '💛 Nice Try, Team!';
+        el('victorySub').textContent = match.bossVictory
+          ? `Brilliant teamwork! Slime King was defeated in ${formatClock(match.elapsedSec)}!`
+          : 'Slime King wobbled away this time — ready for another go?';
+      } else {
+        el('victoryTitle').textContent = winner ? `${winner.name} Wins!` : 'Match Complete!';
+        el('victorySub').textContent = match.mode === 'knockout_bo3'
+          ? `Classic Knockout (Best of 3) · ${winner ? winner.crowns : 0} Crowns`
+          : (match.finishReason === 'timer'
+            ? 'Time’s up! Ranked by Star Points → fewest Hearts lost → lines cleared.'
+            : 'Heart Rescue Champion! Last star standing!');
+      }
 
       const list = el('victoryStandings');
       list.innerHTML = '';
@@ -736,9 +953,11 @@
         const pet = C.PETS[p.petId] || C.PETS.sparky;
         const row = document.createElement('div');
         row.className = `standing-row${idx === 0 ? ' winner' : ''}`;
-        const stat = match.mode === 'knockout_bo3'
-          ? `👑 ${p.crowns} · ${p.board.linesClearedTotal} lines`
-          : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${p.board.linesClearedTotal}L`;
+        const stat = match.mode === 'coop_boss'
+          ? `⚔️ ${p.bossDamage || 0} dmg · 💛 ${p.rescuesUsed || 0} · ${p.board.linesClearedTotal}L`
+          : (match.mode === 'knockout_bo3'
+            ? `👑 ${p.crowns} · ${p.board.linesClearedTotal} lines`
+            : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${p.board.linesClearedTotal}L`);
         const leftSpan = document.createElement('span');
         leftSpan.textContent = `#${idx + 1} ${pet.badge} ${p.name}`;
         const rightSpan = document.createElement('span');

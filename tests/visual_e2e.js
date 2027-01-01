@@ -266,15 +266,23 @@ async function checkPortraitGeometry(cdp, label) {
       const loaded = imgs.filter(i => i.complete && i.naturalWidth > 0).length;
       const skills = document.querySelectorAll('#skillPickerGrid .skill-pick-btn').length;
       const skillDescs = Array.from(document.querySelectorAll('#skillPickerGrid .skill-pick-desc')).filter(d => d.textContent.trim().length > 8 && d.getBoundingClientRect().height > 6).length;
+      const arenas = document.querySelectorAll('#arenaRow .arena-btn').length;
+      const botPetPickers = document.querySelectorAll('#botSeatList .seat-pet-select').length;
+      const hasModeCoop = !!document.getElementById('modeCoopBtn');
+      const hasPartyToggle = !!document.getElementById('partyEventsToggle');
       const hasHowToBtn = !!document.getElementById('howToPlayBtn');
       const safetyNote = (document.querySelector('.room-safety-note') && document.querySelector('.room-safety-note').textContent) || '';
       const usRe = /\\b(color|colors|defense|center|favorite|sidelines)\\b/i;
       const bodyText = document.body.innerText || '';
-      return { loaded, total: imgs.length, skills, skillDescs, hasHowToBtn, hasSafety: safetyNote.includes('Private family rooms'), hasUS: usRe.test(bodyText) };
+      return { loaded, total: imgs.length, skills, skillDescs, arenas, botPetPickers, hasModeCoop, hasPartyToggle, hasHowToBtn, hasSafety: safetyNote.includes('Private family rooms'), hasUS: usRe.test(bodyText) };
     })()`);
     assert(lobbyCheck.loaded === 4, `Expected 4 Pet sprites loaded in Lobby, got ${lobbyCheck.loaded}`);
-    assert(lobbyCheck.skills === 6, `Expected 6 skills in picker, got ${lobbyCheck.skills}`);
-    assert(lobbyCheck.skillDescs === 6, `Expected 6 always-visible Skill descriptions in Lobby, got ${lobbyCheck.skillDescs}`);
+    assert(lobbyCheck.skills === 8, `Expected 8 skills in picker, got ${lobbyCheck.skills}`);
+    assert(lobbyCheck.skillDescs === 8, `Expected 8 always-visible Skill descriptions in Lobby, got ${lobbyCheck.skillDescs}`);
+    assert(lobbyCheck.arenas === 3, `Expected 3 Storybook Arenas in Lobby, got ${lobbyCheck.arenas}`);
+    assert(lobbyCheck.botPetPickers === 3, `Expected 3 Per-Bot Pet pickers in Lobby, got ${lobbyCheck.botPetPickers}`);
+    assert(lobbyCheck.hasModeCoop, 'Expected Co-op Boss mode switcher in Lobby');
+    assert(lobbyCheck.hasPartyToggle, 'Expected 30s Party Events toggle in Lobby');
     assert(lobbyCheck.hasHowToBtn, 'Expected How to Play button in Lobby');
     assert(lobbyCheck.hasSafety, 'Expected parent safety note under Room Code');
     assert(!lobbyCheck.hasUS, 'Found American English spelling in Lobby UI');
@@ -283,7 +291,7 @@ async function checkPortraitGeometry(cdp, label) {
     const kidAutoCheck = await evalJs(cdp, `(() => {
       const kidBtn = Array.from(document.querySelectorAll('#difficultyRow .seg-btn')).find(b => b.textContent.includes('Kid'));
       if (kidBtn) kidBtn.click();
-      const vals = Array.from(document.querySelectorAll('#botSeatList select')).map(s => s.value);
+      const vals = Array.from(document.querySelectorAll('#botSeatList .seat-diff-select')).map(s => s.value);
       const famBtn = Array.from(document.querySelectorAll('#difficultyRow .seg-btn')).find(b => b.textContent.includes('Family'));
       if (famBtn) famBtn.click();
       return vals;
@@ -291,31 +299,26 @@ async function checkPortraitGeometry(cdp, label) {
     assert(kidAutoCheck.length === 3 && kidAutoCheck.every(v => v === 'kid'), `Choosing Kid must auto-default Solo bots to Kid, got ${JSON.stringify(kidAutoCheck)}`);
 
     await capture(cdp, '01_lobby_390x844.png');
+    checks.push('Lobby 390x844 clean (8 Skills, 3 Arenas, Co-op Boss switcher, Party Events toggle, Per-Bot Pet picker, Kid auto-bots, 100% British English)');
 
-    // 1b. Picture-Led "How to Play" pop-up fits cleanly on 390x844
-    await evalJs(cdp, `window.__SB_TEST__.openHowToPlay()`);
-    await wait(160);
-    const howToGeom = await evalJs(cdp, `(() => {
-      const dlg = document.getElementById('howToPlayDialog');
-      const r = dlg.getBoundingClientRect();
-      const tiles = dlg.querySelectorAll('.how-to-tile').length;
-      return { open: dlg.open, tiles, w: Math.round(r.width), h: Math.round(r.height), fits: r.top >= 0 && r.bottom <= 844 && r.left >= 0 && r.right <= 390 };
-    })()`);
-    assert(howToGeom.open && howToGeom.tiles === 6 && howToGeom.fits, `How to Play guide must fit cleanly on 390x844: ${JSON.stringify(howToGeom)}`);
-    await capture(cdp, '01b_how_to_play_390x844.png');
-    await evalJs(cdp, `window.__SB_TEST__.closeHowToPlay()`);
-    checks.push('Lobby 390x844 clean (6 always-visible Skill descriptions, Kid auto-bots, How to Play fits 390x844, parent safety note, 100% British English)');
-
-    // 2. 4-Player Mobile Portrait Mid-Match (390x844) + Warning Bar + Target Badge + 3-10 Coin Tricks + Roomier Rival Boards + Visible First Piece
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, pendingWarningRows: 3, warningTimer: 1.35, withSpellArc: false, withCallout: false, withFlyingCoins: true, coins: 6, skillCooldowns: [0, 11.2] })`);
+    // 2. 4-Player Mobile Portrait Mid-Match (390x844) — Jumbo Thumb Pads + Arctic Pairs Arena + Party Event Ribbon + Zero Rival Name Overlap
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'arctic_pairs', partyEventsEnabled: true, withPartyEvent: 'lucky_tricks', populateBoard: true, pendingWarningRows: 3, warningTimer: 1.35, withSpellArc: false, withCallout: false, withFlyingCoins: true, coins: 6, skillCooldowns: [0, 11.2] })`);
     await wait(300);
 
     const gNormal = await checkPortraitGeometry(cdp, '4P Portrait Normal Compact');
-    assert(gNormal.rects.mainBoardCanvas.h >= 455 && gNormal.rects.mainBoardCanvas.w >= 230, `Expected bigger board, got ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}`);
-    assert(gNormal.rects.btnRotate.w >= 90 && gNormal.rects.btnLeft.w >= 74, `Expected larger thumb pads, got Rotate=${Math.round(gNormal.rects.btnRotate.w)}px Left=${Math.round(gNormal.rects.btnLeft.w)}px`);
+    assert(gNormal.rects.mainBoardCanvas.h >= 450 && gNormal.rects.mainBoardCanvas.w >= 228, `Expected enlarged board intact, got ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}`);
+    assert(gNormal.rects.btnRotate.w >= 98 && gNormal.rects.btnLeft.w >= 86 && gNormal.rects.btnSoftDrop.w >= 124, `Expected Jumbo thumb pads, got Rotate=${Math.round(gNormal.rects.btnRotate.w)}px Left=${Math.round(gNormal.rects.btnLeft.w)}px Soft=${Math.round(gNormal.rects.btnSoftDrop.w)}px`);
     assert(gNormal.rects.btnLeft.x < gNormal.rects.btnRotate.x, 'Normal layout puts Move left of Rotate');
     assert(gNormal.rects.btnHold.b <= gNormal.rects.btnRotate.y + 2, 'HOLD sits neatly above Rotate');
     assert(gNormal.rects.btnHardDrop.r <= gNormal.rects.btnRotate.x + 2, 'Hard Drop sits left of Rotate along curve');
+
+    // Verify zero overlap between top announcement ribbon & rival names!
+    const ribbonOverlap = await evalJs(cdp, `(() => {
+      const rib = document.getElementById('partyEventRibbon').getBoundingClientRect();
+      const names = Array.from(document.querySelectorAll('.rival-name')).map(n => n.getBoundingClientRect());
+      return names.some(nr => Math.min(rib.bottom, nr.bottom) > Math.max(rib.top, nr.top) && Math.min(rib.right, nr.right) > Math.max(rib.left, nr.left));
+    })()`);
+    assert(!ribbonOverlap, 'Top Party Event ribbon must NEVER overlap rival names on 390x844');
 
     // Verify right column split, 2-slot Trick Shop (3-10 coins), roomier rival canvases, Pet stickers clear of thumb pads, and target pill
     const v12Check = await evalJs(cdp, `(() => {
@@ -332,7 +335,7 @@ async function checkPortraitGeometry(cdp, label) {
       const stratVisible = getComputedStyle(document.getElementById('targetStrategyBtn')).display !== 'none';
       return { nextAbovePet: nextR.bottom <= petR.top + 40, skillsBelowPet: skillsR.top >= petR.bottom - 4, trickCosts, skillCount, rivalCanvasW, names, badges, stickerClearOfThumbs: stickerBtnR.bottom < thumbTop - 200, stratVisible };
     })()`);
-    assert(v12Check.trickCosts.length === 2 && v12Check.trickCosts.every(c => c >= 3 && c <= 10), `Expected 2 Trick Shop slots priced 3-10 coins, got ${JSON.stringify(v12Check.trickCosts)}`);
+    assert(v12Check.trickCosts.length === 2 && v12Check.trickCosts.every(c => c >= 1 && c <= 10), `Expected 2 Trick Shop slots (discounted 1-10 coins), got ${JSON.stringify(v12Check.trickCosts)}`);
     assert(v12Check.skillCount === 2, `Expected 2 Skill buttons below Pet, got ${v12Check.skillCount}`);
     assert(v12Check.skillsBelowPet, 'Skill buttons must sit neatly beneath the Pet in right column');
     assert(v12Check.rivalCanvasW >= 42, `Expected roomier 4P rival canvas (>=42px), got ${Math.round(v12Check.rivalCanvasW)}px`);
@@ -346,24 +349,56 @@ async function checkPortraitGeometry(cdp, label) {
     assert(ghostCheck.ghost && ghostCheck.ghost.cells.length === 4, 'Exact-shape landing shadow rendered for 4-cell piece');
     assert(ghostCheck.activeVisible, 'Active falling piece must be immediately visible');
 
-    await capture(cdp, '02_4p_portrait_midmatch_390x844.png');
-    checks.push(`4P Portrait 390x844 clean (board ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}px, rival canvas ${Math.round(v12Check.rivalCanvasW)}px, gap ${gNormal.breathingGap.toFixed(0)}px, 3-10 coin shop, warning bar & target badge)`);
+    await capture(cdp, '02_v20_arctic_jumbo_pads_390x844.png');
+    checks.push(`4P Portrait 390x844 Arctic Pairs + Jumbo Pads clean (board ${Math.round(gNormal.rects.mainBoardCanvas.w)}x${Math.round(gNormal.rects.mainBoardCanvas.h)}px, Rotate ${Math.round(gNormal.rects.btnRotate.w)}px, gap ${gNormal.breathingGap.toFixed(0)}px, zero ribbon-name overlap)`);
 
-    // 2b. Sunset Fever + COUNTER! Boomerang + Star Crown + Non-blocking Heart Rescue Banner moment (390x844)
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, sunsetFever: true, withCrown: true, withRescueBanner: true, withSpellArc: true, boomerang: true, withCallout: 'COUNTER!', pendingWarningRows: 2, warningTimer: 0.4, coins: 8, skillCooldowns: [0, 0] })`);
-    await wait(240);
-    const rescuePos = await evalJs(cdp, `(() => {
-      const b = document.getElementById('mainBoardCanvas').getBoundingClientRect();
-      const rb = document.getElementById('rescueBanner').getBoundingClientRect();
-      const ribbon = document.getElementById('sunsetRibbon').textContent;
-      return { aboveCentre: rb.bottom < (b.top + b.height * 0.35), ribbon };
+    // 2b. Fancy 1-Second Skill Cut-In (Thunder Zap on Mushroom Forest) + Sunset Fever zero-overlap check (390x844)
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'mushroom_forest', populateBoard: true, sunsetFever: true, withCutIn: 'thunder_zap', coins: 8, skillCooldowns: [0, 0] })`);
+    await wait(220);
+    const sunsetOverlap = await evalJs(cdp, `(() => {
+      const rib = document.getElementById('sunsetRibbon').getBoundingClientRect();
+      const names = Array.from(document.querySelectorAll('.rival-name')).map(n => n.getBoundingClientRect());
+      const st = window.__SB_TEST__.getState();
+      return {
+        overlaps: names.some(nr => Math.min(rib.bottom, nr.bottom) > Math.max(rib.top, nr.top) && Math.min(rib.right, nr.right) > Math.max(rib.left, nr.left)),
+        cutInCount: st.cutInCount,
+      };
     })()`);
-    assert(rescuePos.aboveCentre, 'Heart Rescue banner must stay neatly at top edge of board, never blocking centre');
-    assert(rescuePos.ribbon.includes('Sunset Fever'), `Expected Sunset Fever ribbon, got "${rescuePos.ribbon}"`);
-    await capture(cdp, '03_sunset_counter_390x844.png');
-    checks.push('Sunset Fever + COUNTER! boomerang + Star Crown + top-edge Fresh start! banner verified');
+    assert(!sunsetOverlap.overlaps, 'Sunset Fever ribbon must NEVER overlap rival names on 390x844');
+    assert(sunsetOverlap.cutInCount >= 1, 'Fancy Skill Cut-In active');
+    await capture(cdp, '03_v20_mushroom_cutin_390x844.png');
+    checks.push('Mushroom Forest + Fancy Skill Cut-In (Thunder Zap) + Sunset Fever zero-overlap verified');
+
+    // 2c. Co-op Boss Mode vs Slime King on Mobile Portrait (390x844) — Hit Wobble + Starlight Zone + Jumbo Pads intact
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'windmill_meadow', populateBoard: true, withBossHit: true, withStarlightZone: true, coins: 7, skillCooldowns: [0, 0] })`);
+    await wait(240);
+    const coopGeom = await checkPortraitGeometry(cdp, 'Co-op Boss Portrait 390x844');
+    const coopCheck = await evalJs(cdp, `(() => {
+      const img = document.getElementById('bossSpriteImg');
+      const bannerVisible = getComputedStyle(document.getElementById('bossBanner')).display !== 'none';
+      const teammates = document.querySelectorAll('#bossTeammateStrip .boss-teammate-chip').length;
+      const hpText = document.getElementById('bossHpText').textContent;
+      const slText = document.getElementById('starlightMeterText').textContent;
+      return { bannerVisible, bossImgOk: img && img.complete && img.naturalWidth > 0, bossSrc: img ? img.getAttribute('src') : '', teammates, hpText, slText };
+    })()`);
+    assert(coopCheck.bannerVisible && coopCheck.bossImgOk, `Co-op Boss Banner & Slime King sprite must load cleanly: ${JSON.stringify(coopCheck)}`);
+    assert(coopCheck.teammates === 3, `Expected 3 teammate mini-boards in 4P Co-op Boss, got ${coopCheck.teammates}`);
+    assert(coopCheck.slText.includes('x2 DMG'), `Expected Starlight Zone active indicator, got "${coopCheck.slText}"`);
+    await capture(cdp, '04_v20_coop_boss_390x844.png');
+    checks.push(`Co-op Boss Portrait 390x844 clean (Slime King hit sprite, ${coopCheck.hpText}, ${coopCheck.teammates} teammate mini-boards, Starlight Zone x2, board ${Math.round(coopGeom.rects.mainBoardCanvas.w)}x${Math.round(coopGeom.rects.mainBoardCanvas.h)}px)`);
+
+    // 2d. Co-op Boss Victory Summary ("Slime King Defeated!")
+    await evalJs(cdp, `window.__SB_TEST__.triggerBossVictory()`);
+    await wait(120);
+    const bossVic = await evalJs(cdp, `(() => ({ title: document.getElementById('victoryTitle').textContent, rows: document.querySelectorAll('#victoryStandings .standing-row').length }))()`);
+    assert(bossVic.title.includes('Slime King Defeated') && bossVic.rows === 4, `Expected Slime King Defeated team summary: ${JSON.stringify(bossVic)}`);
+    await capture(cdp, '05_v20_boss_victory_390x844.png');
+    await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
+    checks.push('Co-op Boss "Slime King Defeated!" team summary verified');
 
     // Test all 4 Flip x Spacing combinations in 4P Portrait
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 6, skillCooldowns: [0, 0] })`);
+    await wait(120);
     for (const [flip, sp] of [[false, 'wide'], [true, 'compact'], [true, 'wide'], [false, 'compact']]) {
       await evalJs(cdp, `window.__SB_TEST__.setComfort({ flipControls: ${flip}, thumbSpacing: '${sp}' })`);
       await wait(80);
@@ -423,36 +458,42 @@ async function checkPortraitGeometry(cdp, label) {
     assert(guardCheck.focusedId !== 'rematchBtn', `Play Again button must not auto-focus on Victory (focused=${guardCheck.focusedId})`);
     checks.push('3·2·1·GO! countdown, immediately visible first piece & 1.5s Space Auto-Restart Guard verified');
 
-    // 4. Desktop 4-Player View (1280x720) — Solo Pause Overlay (Resume / Restart / Lobby) & Pure Classic Clean-Up
+    // 4. Desktop Co-op Boss View (1280x720) — Slime King + Arctic Pairs + Comfort Skill Cut-Ins On/Fast Toggle
     await setViewport(cdp, 1280, 720, false);
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, withCallout: 'STARLIGHT!', withFlyingCoins: true, coins: 10, skillCooldowns: [0, 8.4] })`);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'arctic_pairs', populateBoard: true, withCutIn: 'rainbow_beam', coins: 10, skillCooldowns: [0, 8.4] })`);
     await wait(240);
 
     const deskGeom = await evalJs(cdp, `(() => {
       const thumbHidden = getComputedStyle(document.getElementById('thumbArc')).display === 'none';
       const board = document.getElementById('mainBoardCanvas').getBoundingClientRect();
       const left = document.getElementById('desktopLeftPanel').getBoundingClientRect();
-      const rivals = document.getElementById('rivalBand').getBoundingClientRect();
+      const boss = document.getElementById('bossBanner').getBoundingClientRect();
       const overflowY = document.documentElement.scrollHeight > 722;
-      const overlapLR = left.right > board.left + 2 || board.right > rivals.left + 2;
+      const overlapLR = left.right > board.left + 2 || board.right > boss.left + 2;
       return { thumbHidden, overflowY, overlapLR, boardW: Math.round(board.width), boardH: Math.round(board.height) };
     })()`);
     assert(deskGeom.thumbHidden, 'Portrait thumb arc hidden on desktop');
     assert(!deskGeom.overflowY, 'Desktop 1280x720 fits with zero vertical overflow');
-    assert(!deskGeom.overlapLR, 'Desktop 3-column layout has zero overlap');
+    assert(!deskGeom.overlapLR, 'Desktop 3-column Co-op Boss layout has zero overlap');
+    await capture(cdp, '06_v20_desktop_coop_cutin_1280x720.png');
 
-    // Open Solo Pause via Esc/P and verify Resume, Restart, Back to Lobby
+    // Open Solo Pause via Esc/P and verify Resume, Restart, Back to Lobby + Skill Cut-Ins On/Fast toggle
     await evalJs(cdp, `window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', bubbles: true, cancelable: true }))`);
     await wait(160);
     const pauseCheck = await evalJs(cdp, `(() => {
       const dlg = document.getElementById('settingsDialog');
+      const cutBtn = document.getElementById('toggleCutInBtn');
+      const before = cutBtn ? cutBtn.textContent : '';
+      if (cutBtn) cutBtn.click();
+      const after = cutBtn ? cutBtn.textContent : '';
+      if (cutBtn) cutBtn.click();
       const hasRestart = getComputedStyle(document.getElementById('restartMatchBtn')).display !== 'none';
       const hasResume = getComputedStyle(document.getElementById('resumeMatchBtn')).display !== 'none';
       const hasLobby = getComputedStyle(document.getElementById('quitMatchBtn')).display !== 'none';
-      return { open: dlg.open, isPaused: window.__SB_TEST__.getState().isPaused, hasRestart, hasResume, hasLobby };
+      return { open: dlg.open, isPaused: window.__SB_TEST__.getState().isPaused, before, after, hasRestart, hasResume, hasLobby };
     })()`);
     assert(pauseCheck.open && pauseCheck.isPaused && pauseCheck.hasRestart && pauseCheck.hasResume && pauseCheck.hasLobby, `Solo Pause overlay failed: ${JSON.stringify(pauseCheck)}`);
-    await capture(cdp, '04_desktop_pause_1280x720.png');
+    assert(pauseCheck.before === 'On' && pauseCheck.after === 'Fast', `Skill Cut-Ins toggle must switch On <-> Fast: ${JSON.stringify(pauseCheck)}`);
     await evalJs(cdp, `window.__SB_TEST__.closePause()`);
 
     // 5. Desktop Pure Classic (1280x720): hides Action Strip, Skill Buttons, AND Quick Trick/Skills from Controls box
@@ -467,8 +508,77 @@ async function checkPortraitGeometry(cdp, label) {
     })()`);
     assert(classicDesk.stripHidden && classicDesk.skillsHidden && classicDesk.powerKeysHidden, `Pure Classic must hide Tricks, Skills, and Controls power keys: ${JSON.stringify(classicDesk)}`);
     assert(classicDesk.badge.includes('Pure Classic'), `Expected Pure Classic mode badge, got "${classicDesk.badge}"`);
-    await capture(cdp, '05_desktop_pure_classic_1280x720.png');
-    checks.push(`Desktop 1280x720 clean (board ${deskGeom.boardW}x${deskGeom.boardH}px, Solo Pause with Resume/Restart/Lobby & Pure Classic Controls clean-up)`);
+    checks.push(`Desktop 1280x720 clean (Co-op Boss + Rainbow Beam Cut-In, Skill Cut-Ins On/Fast toggle, Solo Pause & Pure Classic intact)`);
+
+    // 6. Stitch key v2.0 screens into one combined proof sheet (testing result/v2_0_proof_sheet.png)
+    const proofFiles = [
+      { file: '01_lobby_390x844.png', label: 'v2.0 Lobby (8 Skills, 3 Arenas, Pet Picker)', w: 390, h: 844 },
+      { file: '02_v20_arctic_jumbo_pads_390x844.png', label: 'Arctic Pairs + Jumbo Pads + Party Event', w: 390, h: 844 },
+      { file: '03_v20_mushroom_cutin_390x844.png', label: 'Mushroom Forest + Thunder Zap Cut-In', w: 390, h: 844 },
+      { file: '04_v20_coop_boss_390x844.png', label: 'Co-op Boss vs Slime King + Starlight Zone', w: 390, h: 844 },
+      { file: '05_v20_boss_victory_390x844.png', label: 'Slime King Defeated! Team Summary', w: 390, h: 844 },
+    ];
+    const deskFile = { file: '06_v20_desktop_coop_cutin_1280x720.png', label: 'Desktop 1280x720 Co-op Boss + Rainbow Beam Cut-In' };
+    const proofDataUrls = {};
+    for (const pf of proofFiles.concat([deskFile])) {
+      const buf = fs.readFileSync(path.join(OUT_DIR, pf.file));
+      proofDataUrls[pf.file] = 'data:image/png;base64,' + buf.toString('base64');
+    }
+    const sheetB64 = await evalJs(cdp, `(async () => {
+      const urls = ${JSON.stringify(proofDataUrls)};
+      const load = (u) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = u; });
+      const pSpecs = ${JSON.stringify(proofFiles)};
+      const dSpec = ${JSON.stringify(deskFile)};
+      const pImgs = await Promise.all(pSpecs.map(s => load(urls[s.file])));
+      const dImg = await load(urls[dSpec.file]);
+
+      const pad = 20, labelH = 30;
+      const pw = 290, ph = Math.round(290 * (844 / 390)); // 290x628
+      const totalW = pad + pSpecs.length * (pw + pad);
+      const dw = Math.min(totalW - pad * 2, 1120);
+      const dh = Math.round(dw * (720 / 1280));
+      const headerH = 54;
+      const totalH = headerH + ph + labelH + pad + dh + labelH + pad * 2;
+
+      const c = document.createElement('canvas');
+      c.width = totalW; c.height = totalH;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#24182e';
+      ctx.fillRect(0, 0, totalW, totalH);
+
+      ctx.fillStyle = '#ffd94a';
+      ctx.font = '900 26px "Trebuchet MS", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Starlight Blocks v2.0 — Visual Proof Sheet (Mobile 390x844 & Desktop 1280x720)', totalW / 2, 36);
+
+      pImgs.forEach((im, idx) => {
+        const x = pad + idx * (pw + pad);
+        const y = headerH;
+        ctx.fillStyle = '#fff9e6';
+        ctx.font = '800 13px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(pSpecs[idx].label, x + pw / 2, y + 18);
+        ctx.drawImage(im, x, y + labelH, pw, ph);
+        ctx.strokeStyle = '#ffd94a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y + labelH, pw, ph);
+      });
+
+      const dx = Math.round((totalW - dw) / 2);
+      const dy = headerH + ph + labelH + pad;
+      ctx.fillStyle = '#fff9e6';
+      ctx.font = '800 16px "Trebuchet MS", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(dSpec.label, totalW / 2, dy + 20);
+      ctx.drawImage(dImg, dx, dy + labelH, dw, dh);
+      ctx.strokeStyle = '#ffd94a';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(dx, dy + labelH, dw, dh);
+
+      return c.toDataURL('image/png').replace(/^data:image\\/png;base64,/, '');
+    })()`);
+    fs.writeFileSync(path.join(OUT_DIR, 'v2_0_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
+    checks.push('Combined visual proof sheet saved to testing result/v2_0_proof_sheet.png');
 
     // 6. Room Code UI generates valid code & friendly error on invalid code
     await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);

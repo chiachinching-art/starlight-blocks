@@ -33,6 +33,10 @@
   const CALLOUT_SEC = 1.15;
   const EDGE_FLASH_SEC = 0.55;
   const RIVAL_HIT_SHAKE_SEC = 0.42;
+  const SKILL_CUTIN_SEC = 1.05;
+  const SKILL_CUTIN_FAST_SEC = 0.42;
+  const PARTY_EVENT_INTERVAL_SEC = 30.0;
+  const PARTY_EVENT_DURATION_SEC = 12.0;
 
   // Classic 7-bag tetrominoes + Kid/Skill 1x1 Golden Helper Cube
   // Each shape stores 4 rotation states as [x, y] offsets in a small local bounding box.
@@ -294,6 +298,8 @@
       chargeLines: 6,
       target: 'self',
       colour: '#ffca3a',
+      fxAsset: 'fx_rainbow_wand',
+      bannerText: 'STAR SWEEP!',
       desc: 'Clears your bottom 2 rows in a starry wave.',
     },
     bubble_shield: {
@@ -305,6 +311,8 @@
       chargeLines: 4,
       target: 'self',
       colour: '#5cd6ff',
+      fxAsset: null,
+      bannerText: 'BUBBLE SHIELD!',
       desc: 'Blocks the next incoming attack or trick.',
     },
     golden_drop: {
@@ -316,7 +324,22 @@
       chargeLines: 4,
       target: 'self',
       colour: '#ffe04f',
+      fxAsset: null,
+      bannerText: 'GOLDEN 1×1!',
       desc: 'Drops a handy 1×1 golden helper cube next.',
+    },
+    rainbow_beam: {
+      id: 'rainbow_beam',
+      name: 'Rainbow Beam',
+      shortName: 'Rainbow',
+      icon: '🌈',
+      category: 'defence',
+      chargeLines: 5,
+      target: 'self',
+      colour: '#ff78c8',
+      fxAsset: 'fx_rainbow_wand',
+      bannerText: 'RAINBOW BEAM!',
+      desc: 'Fires a rainbow laser down your tallest column, zapping up to 4 blocks.',
     },
     frost_lock: {
       id: 'frost_lock',
@@ -327,6 +350,8 @@
       chargeLines: 5,
       target: 'rival',
       colour: '#74d7ff',
+      fxAsset: 'fx_frost_lock',
+      bannerText: 'FROST LOCK!',
       desc: 'Freezes a rival’s Next preview in ice.',
     },
     meteor_bump: {
@@ -338,6 +363,8 @@
       chargeLines: 6,
       target: 'rival',
       colour: '#ff8a47',
+      fxAsset: 'fx_meteor_bump',
+      bannerText: 'METEOR BUMP!',
       desc: 'Sends 2 sparkly messy rows to a rival.',
     },
     slime_splat: {
@@ -349,7 +376,94 @@
       chargeLines: 5,
       target: 'rival',
       colour: '#70de59',
+      fxAsset: null,
+      bannerText: 'SLIME SPLAT!',
       desc: 'Splats wobbly slime on a rival corner.',
+    },
+    thunder_zap: {
+      id: 'thunder_zap',
+      name: 'Thunder Zap',
+      shortName: 'Thunder',
+      icon: '⚡',
+      category: 'mischief',
+      chargeLines: 6,
+      target: 'rival',
+      colour: '#ffd94a',
+      fxAsset: 'fx_thunder_zap',
+      bannerText: 'THUNDER ZAP!',
+      desc: 'Flashes golden lightning and pops 2 sparkly messy rows (Kid: 1 gentle row).',
+    },
+  };
+
+  const ARENAS = {
+    windmill_meadow: {
+      id: 'windmill_meadow',
+      name: 'Windmill Meadow',
+      icon: '🌻',
+      src: 'assets/map_windmill_meadow.webp',
+      particle: 'sparkles',
+    },
+    arctic_pairs: {
+      id: 'arctic_pairs',
+      name: 'Arctic Pairs',
+      icon: '❄️',
+      src: 'assets/arena_arctic_pairs_portrait.webp',
+      particle: 'snow',
+    },
+    mushroom_forest: {
+      id: 'mushroom_forest',
+      name: 'Mushroom Forest',
+      icon: '🍄',
+      src: 'assets/arena_mushroom_forest_portrait.webp',
+      particle: 'fireflies',
+    },
+  };
+
+  const FX_ASSETS = {
+    fx_meteor_bump: 'assets/fx_meteor_bump.webp',
+    fx_frost_lock: 'assets/fx_frost_lock.webp',
+    fx_thunder_zap: 'assets/fx_thunder_zap.webp',
+    fx_rainbow_wand: 'assets/fx_rainbow_wand.webp',
+    boss_slime_king_idle: 'assets/boss_slime_king_idle.webp',
+    boss_slime_king_hit: 'assets/boss_slime_king_hit.webp',
+  };
+
+  const PARTY_EVENTS = {
+    coin_rain: {
+      id: 'coin_rain',
+      icon: '🪙',
+      title: 'Coin Rain!',
+      desc: 'Double Match Coins for 12s!',
+    },
+    helper_shower: {
+      id: 'helper_shower',
+      icon: '🟨',
+      title: 'Helper Cube Shower!',
+      desc: 'Golden 1×1 cube for everyone!',
+    },
+    lucky_tricks: {
+      id: 'lucky_tricks',
+      icon: '🎁',
+      title: 'Lucky Mystery Tricks!',
+      desc: 'Tricks cost 2 coins less!',
+    },
+  };
+
+  const BOSS_CONFIG = {
+    slime_king: {
+      name: 'Slime King',
+      idleSrc: 'assets/boss_slime_king_idle.webp',
+      hitSrc: 'assets/boss_slime_king_hit.webp',
+      baseHp: 60,
+      hpPerPlayer: 25,
+      attackIntervalSec: 12.0,
+      telegraphSec: 3.5,
+      starlightMax: 100,
+      starlightBurstSec: 6.0,
+      moves: [
+        { id: 'slime_drop', name: 'Slime Drop!', icon: '🟢' },
+        { id: 'messy_wave', name: 'Messy Wave!', icon: '🌊' },
+      ],
     },
   };
 
@@ -485,6 +599,10 @@
     CALLOUT_SEC,
     EDGE_FLASH_SEC,
     RIVAL_HIT_SHAKE_SEC,
+    SKILL_CUTIN_SEC,
+    SKILL_CUTIN_FAST_SEC,
+    PARTY_EVENT_INTERVAL_SEC,
+    PARTY_EVENT_DURATION_SEC,
     PIECES,
     GARBAGE_STYLE,
     CODE_TO_STYLE,
@@ -495,6 +613,10 @@
     DIFFICULTIES,
     SKILLS,
     DEFAULT_SKILLS,
+    ARENAS,
+    FX_ASSETS,
+    PARTY_EVENTS,
+    BOSS_CONFIG,
     TRICKS,
     TRICK_SLOT_POOLS,
     SUPPORTER_STICKERS,

@@ -70,13 +70,32 @@ input {
   background-size: cover;
   background-position: center;
   overflow: hidden;
-  transition: filter 0.8s ease;
+  transition: filter 0.6s ease;
 }
 
-.app-shell.sunset-fever {
+.app-shell.arena-arctic_pairs {
   background-image:
-    linear-gradient(180deg, rgba(255, 110, 62, 0.45) 0%, rgba(255, 178, 74, 0.28) 55%, rgba(72, 34, 48, 0.35) 100%),
-    url("../assets/map_windmill_meadow.webp");
+    radial-gradient(circle at 50% 35%, rgba(20, 46, 78, 0.22), rgba(14, 30, 56, 0.46)),
+    url("../assets/arena_arctic_pairs_portrait.webp");
+}
+
+.app-shell.arena-mushroom_forest {
+  background-image:
+    radial-gradient(circle at 50% 35%, rgba(26, 46, 30, 0.22), rgba(18, 30, 22, 0.48)),
+    url("../assets/arena_mushroom_forest_portrait.webp");
+}
+
+.app-shell.sunset-fever::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(180deg, rgba(255, 110, 62, 0.38) 0%, rgba(255, 178, 74, 0.24) 55%, rgba(72, 34, 48, 0.30) 100%);
+}
+
+.app-shell.starlight-zone .board-wrap {
+  filter: drop-shadow(0 0 14px rgba(255, 224, 88, 0.9));
 }
 
 .meadow-backdrop-canvas {
@@ -692,23 +711,82 @@ input {
   white-space: nowrap;
 }
 
-/* Brief Sunset Fever Top Ribbon */
-.sunset-ribbon {
+/* Slim Non-Overlapping Top Announcement Ribbons (Cleanly below Rival Names on Portrait) */
+.sunset-ribbon,
+.party-event-ribbon {
   position: absolute;
-  top: 34px;
+  top: 138px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 16;
-  padding: 4px 14px;
-  border: 2.5px solid var(--outline);
+  padding: 2px 10px;
+  border: 2px solid var(--outline);
   border-radius: 99px;
-  background: linear-gradient(90deg, #ff8547 0%, #ffd94a 50%, #ff7086 100%);
   color: var(--outline);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 900;
   white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(180, 62, 24, 0.45);
+  max-inline-size: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
+}
+
+.sunset-ribbon {
+  background: linear-gradient(90deg, #ff8547 0%, #ffd94a 50%, #ff7086 100%);
+  box-shadow: 0 3px 10px rgba(180, 62, 24, 0.42);
+}
+
+.party-event-ribbon {
+  background: linear-gradient(90deg, #7ef08a 0%, #ffe45c 50%, #74d7ff 100%);
+  box-shadow: 0 3px 10px rgba(42, 92, 56, 0.42);
+}
+
+.sunset-ribbon:not(.hidden) + .party-event-ribbon:not(.hidden) {
+  top: 162px;
+}
+
+/* Lobby v2.0 Controls: Arena Selector, Game Mode, Party Events & Per-Bot Pet Picker */
+.arena-row {
+  gap: 5px;
+}
+
+.arena-btn {
+  font-size: 11px !important;
+  padding: 6px 4px !important;
+}
+
+.game-mode-row {
+  margin-block-end: 7px;
+}
+
+.lobby-toggles-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.seat-bot-label {
+  font-weight: 900;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.seat-bot-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.seat-pet-select {
+  padding: 3px 6px;
+  border: 2px solid var(--outline);
+  border-radius: 9px;
+  background: #fffdf4;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--outline);
 }
 
 /* Non-blocking Heart Rescue Banner neatly pinned to top edge of main board */
@@ -771,6 +849,208 @@ input {
   align-items: stretch;
   padding: 1px 4px calc(6px + env(safe-area-inset-bottom, 0px));
   gap: 0;
+}
+
+/* TOP ~12%: Co-op Boss Banner (Slime King + HP + Team Hearts + Starlight Zone + Teammates) */
+.boss-banner {
+  order: 1;
+  flex: 0 0 98px;
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  padding: 4px 6px;
+  margin-block-end: 3px;
+  border: 2.5px solid var(--outline);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 250, 232, 0.96) 0%, rgba(235, 248, 238, 0.95) 100%);
+  box-shadow: 0 3px 0 rgba(76, 43, 26, 0.48);
+}
+
+.boss-top-main {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.boss-sprite-wrap {
+  flex: 0 0 54px;
+  inline-size: 54px;
+  block-size: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: radial-gradient(circle, rgba(162, 244, 212, 0.55) 0%, rgba(76, 178, 162, 0.16) 100%);
+}
+
+.boss-sprite-img {
+  inline-size: 50px;
+  block-size: 50px;
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .boss-sprite-wrap.boss-hit-wobble {
+    animation: bossHitWobble 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+}
+
+@keyframes bossHitWobble {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+  20% { transform: translate3d(-5px, -3px, 0) scale(1.12, 0.9) rotate(-8deg); }
+  50% { transform: translate3d(5px, 2px, 0) scale(0.92, 1.08) rotate(7deg); }
+  75% { transform: translate3d(-3px, 0, 0) scale(1.04, 0.96) rotate(-4deg); }
+}
+
+.boss-info-col {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.boss-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.boss-name {
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.boss-attack-pill {
+  padding: 1px 6px;
+  border: 1.5px solid var(--outline);
+  border-radius: 99px;
+  background: #fff3b8;
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.boss-attack-pill.telegraphing {
+  background: linear-gradient(180deg, #ff99a8 0%, #ff5268 100%);
+  color: #ffffff;
+}
+
+.boss-hp-track {
+  position: relative;
+  block-size: 16px;
+  border: 2px solid var(--outline);
+  border-radius: 99px;
+  background: #3d2433;
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  block-size: 100%;
+  background: linear-gradient(90deg, #57cf69 0%, #ffd94a 55%, #ff7086 100%);
+  transition: width 0.2s ease-out;
+}
+
+.boss-hp-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 2px var(--outline);
+}
+
+.boss-team-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.boss-team-hearts {
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.starlight-meter-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 62px;
+  block-size: 14px;
+  border: 1.5px solid var(--outline);
+  border-radius: 99px;
+  background: #2b2042;
+  overflow: hidden;
+}
+
+.starlight-meter-fill {
+  block-size: 100%;
+  background: linear-gradient(90deg, #5cc9ff 0%, #ffd94a 100%);
+  transition: width 0.2s ease-out;
+}
+
+.starlight-meter-fill.zone-active {
+  background: linear-gradient(90deg, #ff78c8 0%, #ffe45c 50%, #6ce077 100%);
+}
+
+.starlight-meter-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 2px var(--outline);
+}
+
+.boss-teammate-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.boss-teammate-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 2px;
+  border: 1.8px solid var(--outline);
+  border-radius: 9px;
+  background: rgba(255, 250, 232, 0.92);
+  inline-size: 34px;
+}
+
+.boss-teammate-chip.is-ko {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+}
+
+.boss-teammate-canvas {
+  inline-size: 28px;
+  block-size: 58px;
+  border-radius: 3px;
+}
+
+.boss-teammate-meta {
+  font-size: 7.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  max-inline-size: 31px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* TOP ~12%: Roomier 4P Rival Mini-Boards */
@@ -1119,6 +1399,11 @@ input {
   text-overflow: ellipsis;
 }
 
+.trick-btn.discounted .trick-cost {
+  background: linear-gradient(180deg, #a6ffba 0%, #57cf69 100%);
+  color: #16441d;
+}
+
 .trick-cost {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1296,75 +1581,80 @@ input {
 }
 
 /* ============================================================================
-   BOTTOM CURVED TWO-THUMB ARC (OPTION A — v1.1 BIGGER FAST-REACTION TOUCH PADS)
+   BOTTOM CURVED TWO-THUMB ARC (v2.0 EDGE-TO-EDGE JUMBO THUMB PADS + TAP CUSHIONS)
    EXPLICIT BREATHING GAP (>= 14px) ABOVE THUMB PADS TO PREVENT MIS-TAPS!
    ============================================================================ */
 .thumb-arc {
   flex: 0 0 auto;
   margin-block-start: 14px;
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  grid-template-areas: "move . action";
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas: "move action";
   align-items: end;
-  padding-inline: 6px;
+  gap: 6px;
+  padding-inline: 2px;
   padding-block-end: 2px;
 }
 
 .thumb-arc.spacing-wide {
   padding-inline: 0px;
+  gap: 2px;
 }
 
 .thumb-arc.controls-flipped {
-  grid-template-areas: "action . move";
+  grid-template-areas: "action move";
 }
 
 .thumb-move-cluster {
   grid-area: move;
+  justify-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .thumb-arc.spacing-wide .thumb-move-cluster {
-  gap: 9px;
+  gap: 8px;
 }
 
 .move-lr-row {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .thumb-arc.spacing-wide .move-lr-row {
-  gap: 11px;
+  gap: 8px;
 }
 
 .thumb-action-cluster {
   grid-area: action;
+  justify-self: center;
   display: grid;
-  grid-template-columns: 70px 96px;
-  grid-template-rows: 46px 96px;
+  grid-template-columns: 76px 102px;
+  grid-template-rows: 46px 102px;
   grid-template-areas:
     ".    hold"
     "hard rotate";
-  gap: 7px;
+  gap: 6px;
   align-items: center;
   justify-items: center;
 }
 
 .thumb-arc.spacing-wide .thumb-action-cluster {
-  gap: 9px;
+  gap: 8px;
 }
 
 /* Mirror inner Hard Drop curve cleanly for Left-Handed Flip mode */
 .thumb-arc.controls-flipped .thumb-action-cluster {
-  grid-template-columns: 96px 70px;
+  grid-template-columns: 102px 76px;
   grid-template-areas:
     "hold   ."
     "rotate hard";
 }
 
 .thumb-btn {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1377,6 +1667,14 @@ input {
   transition: transform 0.04s ease, box-shadow 0.04s ease;
 }
 
+/* Generous invisible tap cushions around every Jumbo thumb pad for forgiving off-centre taps */
+.thumb-btn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+}
+
 .thumb-btn:active,
 .thumb-btn.pressed {
   transform: translateY(3px) scale(0.95);
@@ -1384,26 +1682,26 @@ input {
 }
 
 .btn-dir {
-  inline-size: 78px;
-  block-size: 62px;
-  border-radius: 19px;
+  inline-size: 88px;
+  block-size: 66px;
+  border-radius: 20px;
   background: linear-gradient(180deg, #fffdf4 0%, #f1d9a7 100%);
-  font-size: 27px;
+  font-size: 30px;
 }
 
 .btn-soft {
-  inline-size: 96px;
-  block-size: 52px;
-  border-radius: 17px;
+  inline-size: 128px;
+  block-size: 54px;
+  border-radius: 18px;
   background: linear-gradient(180deg, #c2ecff 0%, #6fc4f5 100%);
-  font-size: 23px;
+  font-size: 25px;
 }
 
 .btn-hold {
   grid-area: hold;
-  inline-size: 74px;
-  block-size: 44px;
-  border-radius: 14px;
+  inline-size: 82px;
+  block-size: 46px;
+  border-radius: 15px;
   padding: 2px 4px;
   background: linear-gradient(180deg, #fff9e6 0%, #eed29a 100%);
 }
@@ -1423,20 +1721,20 @@ input {
 .btn-hard {
   grid-area: hard;
   align-self: start;
-  inline-size: 68px;
-  block-size: 66px;
+  inline-size: 74px;
+  block-size: 72px;
   border-radius: 50%;
   background: linear-gradient(180deg, #ffec80 0%, #ffad2b 100%);
-  font-size: 28px;
+  font-size: 30px;
 }
 
 .btn-rotate {
   grid-area: rotate;
-  inline-size: 94px;
-  block-size: 94px;
+  inline-size: 100px;
+  block-size: 100px;
   border-radius: 50%;
   background: linear-gradient(180deg, #8df599 0%, #3bbf54 100%);
-  font-size: 40px;
+  font-size: 42px;
   color: #16441d;
 }
 
@@ -1503,6 +1801,15 @@ input {
   z-index: 12;
 }
 
+.cutin-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+  z-index: 18;
+}
+
 .edge-warning-flash {
   position: absolute;
   inset: 0;
@@ -1521,23 +1828,23 @@ input {
 
 .toast-stack {
   position: absolute;
-  top: 40px;
+  top: 140px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   pointer-events: none;
   z-index: 14;
 }
 
 .toast-pill {
-  padding: 5px 12px;
+  padding: 3px 10px;
   border: 2px solid var(--outline);
   border-radius: 99px;
   background: #fff9e6;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 900;
   box-shadow: var(--shadow-soft);
   white-space: nowrap;
@@ -1973,4 +2280,80 @@ input {
   .rival-name-row { font-size: 14px; }
   .rival-hearts { font-size: 14px; }
   .rival-points { font-size: 12px; }
+
+  .sunset-ribbon,
+  .party-event-ribbon,
+  .toast-stack {
+    top: 48px;
+    font-size: 12px;
+  }
+
+  .sunset-ribbon:not(.hidden) + .party-event-ribbon:not(.hidden) {
+    top: 76px;
+  }
+
+  .boss-banner {
+    grid-area: rivals;
+    order: 0;
+    flex: auto;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 12px;
+    margin: 0;
+  }
+
+  .boss-top-main {
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .boss-sprite-wrap {
+    flex: 0 0 116px;
+    inline-size: 116px;
+    block-size: 116px;
+  }
+
+  .boss-sprite-img {
+    inline-size: 110px;
+    block-size: 110px;
+  }
+
+  .boss-info-col {
+    inline-size: 100%;
+    gap: 7px;
+  }
+
+  .boss-name { font-size: 16px; }
+  .boss-attack-pill { font-size: 11.5px; padding: 2px 8px; }
+  .boss-hp-track { block-size: 22px; }
+  .boss-hp-text { font-size: 12px; }
+  .boss-team-hearts { font-size: 14px; }
+  .starlight-meter-wrap { block-size: 18px; }
+  .starlight-meter-text { font-size: 10.5px; }
+
+  .boss-teammate-strip {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    align-content: start;
+  }
+
+  .boss-teammate-chip {
+    inline-size: 100%;
+    padding: 5px 4px;
+    gap: 3px;
+  }
+
+  .boss-teammate-canvas {
+    inline-size: 64px;
+    block-size: 128px;
+  }
+
+  .boss-teammate-meta {
+    font-size: 11px;
+    max-inline-size: 80px;
+  }
 }

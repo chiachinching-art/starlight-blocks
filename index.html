@@ -50,7 +50,7 @@
           <p id="difficultyHint" class="micro-hint"></p>
         </section>
 
-        <!-- 2 Pre-Match Skills (Choose 2 of 6) -->
+        <!-- 2 Pre-Match Skills (Choose 2 of 8) -->
         <section class="lobby-section" id="skillPickerSection">
           <div class="section-label-row">
             <span class="section-label">Pick 2 Match Skills</span>
@@ -59,8 +59,20 @@
           <div id="skillPickerGrid" class="skill-picker-grid"></div>
         </section>
 
-        <!-- Mode Tabs: Solo vs Bots OR Room Code (2-4 Players) -->
+        <!-- Storybook Arena Selector -->
+        <section class="lobby-section" id="arenaPickerSection">
+          <div class="section-label">Storybook Arena</div>
+          <div id="arenaRow" class="seg-row arena-row" role="radiogroup" aria-label="Storybook Arena"></div>
+        </section>
+
+        <!-- Game Mode Switcher (Versus PvP OR Co-op Boss vs Slime King) & Room/Bots -->
         <section class="lobby-section">
+          <div class="section-label">Game Mode</div>
+          <div id="gameModeRow" class="seg-row game-mode-row" role="radiogroup" aria-label="Game Mode">
+            <button type="button" id="modeVersusBtn" class="seg-btn selected" data-gmode="versus">⚔️ Versus (2–4P)</button>
+            <button type="button" id="modeCoopBtn" class="seg-btn" data-gmode="coop_boss">👑 Co-op Boss (Slime King)</button>
+          </div>
+
           <div class="mode-tabs" role="tablist">
             <button type="button" id="tabBots" class="mode-tab active" role="tab" aria-selected="true">🤖 Solo vs Bots</button>
             <button type="button" id="tabRoom" class="mode-tab" role="tab" aria-selected="false">🔗 Room Code (2–4P)</button>
@@ -108,13 +120,19 @@
             </div>
           </div>
 
-          <!-- Pure Classic Toggle & Auto Mode Preview -->
-          <div class="classic-row">
-            <label class="toggle-label">
-              <input type="checkbox" id="pureClassicToggle">
-              <span>Pure Classic (No Tricks)</span>
-            </label>
-            <span id="autoModePreview" class="mode-badge">💖 Heart Rescue</span>
+          <!-- Pure Classic, Party Events & Auto Mode Preview -->
+          <div class="classic-row" id="versusOptionsRow">
+            <div class="lobby-toggles-col">
+              <label class="toggle-label">
+                <input type="checkbox" id="pureClassicToggle">
+                <span>Pure Classic (No Tricks)</span>
+              </label>
+              <label class="toggle-label" id="partyEventsLabel">
+                <input type="checkbox" id="partyEventsToggle">
+                <span>🎉 Party Events (30s)</span>
+              </label>
+            </div>
+            <span id="autoModePreview" class="mode-badge">💛 Heart Rescue</span>
           </div>
         </section>
 
@@ -148,13 +166,39 @@
       <!-- Out-of-the-way 1-Tap Pet Stickers Popover (Top-right, well clear of thumb pads) -->
       <div id="petStickerPopover" class="pet-sticker-popover hidden" role="dialog" aria-label="Pet Stickers"></div>
 
-      <!-- Brief Sunset Fever Top Ribbon -->
+      <!-- Slim Non-Overlapping Top Announcement Ribbons (Positioned cleanly below rival names) -->
       <div id="sunsetRibbon" class="sunset-ribbon hidden" aria-live="polite">🌅 Sunset Fever! Double Coins!</div>
+      <div id="partyEventRibbon" class="party-event-ribbon hidden" aria-live="polite"></div>
 
       <!-- Responsive Main Arena Grid -->
       <div class="arena-layout" id="arenaLayout">
-        <!-- TOP (Portrait) / RIGHT (Desktop): Rival Boards -->
+        <!-- TOP (Portrait) / RIGHT (Desktop): Rival Boards (Versus) OR Co-op Boss Banner -->
         <section id="rivalBand" class="rival-band" aria-label="Rival Boards"></section>
+        <section id="bossBanner" class="boss-banner hidden" aria-label="Slime King Co-op Boss">
+          <div class="boss-top-main">
+            <div class="boss-sprite-wrap" id="bossSpriteWrap">
+              <img id="bossSpriteImg" class="boss-sprite-img" src="assets/boss_slime_king_idle.webp" alt="Slime King">
+            </div>
+            <div class="boss-info-col">
+              <div class="boss-header-row">
+                <span class="boss-name">👑 Slime King</span>
+                <span id="bossAttackPill" class="boss-attack-pill">⏳ 12s</span>
+              </div>
+              <div class="boss-hp-track">
+                <div id="bossHpFill" class="boss-hp-fill" style="width:100%"></div>
+                <span id="bossHpText" class="boss-hp-text">HP 110 / 110</span>
+              </div>
+              <div class="boss-team-row">
+                <span id="bossTeamHearts" class="boss-team-hearts" title="Shared Team Golden Hearts">💛💛💛💛</span>
+                <div class="starlight-meter-wrap" title="Shared Starlight Zone Meter">
+                  <div id="starlightMeterFill" class="starlight-meter-fill" style="width:0%"></div>
+                  <span id="starlightMeterText" class="starlight-meter-text">🌟 0%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="bossTeammateStrip" class="boss-teammate-strip" aria-label="Teammates"></div>
+        </section>
 
         <!-- LEFT (Desktop) / LOWER ACTION STRIP (Portrait): Desktop HOLD + Action Strip -->
         <aside id="desktopLeftPanel" class="desktop-left-panel" aria-label="Player Powers and Hold">
@@ -265,6 +309,9 @@
       <!-- Full-Arena Transparent Spell Arc, Impact Burst & Flying Coins Overlay -->
       <canvas id="spellOverlayCanvas" class="spell-overlay-canvas" aria-hidden="true"></canvas>
 
+      <!-- Fancy ~1-Second Storybook Skill Cut-In Overlay -->
+      <canvas id="cutInCanvas" class="cutin-overlay-canvas" aria-hidden="true"></canvas>
+
       <!-- Crisp Incoming-Attack Edge-Warning Flash -->
       <div id="edgeWarningFlash" class="edge-warning-flash" aria-hidden="true"></div>
 
@@ -302,6 +349,14 @@
             <div class="setting-desc">Compact (smaller hands) or Wide</div>
           </div>
           <button type="button" id="toggleSpacingBtn" class="mini-pill">Compact</button>
+        </div>
+
+        <div class="setting-item">
+          <div>
+            <div class="setting-name">Skill Cut-Ins</div>
+            <div class="setting-desc">Fancy 1s spell animation or quick flash</div>
+          </div>
+          <button type="button" id="toggleCutInBtn" class="mini-pill active">On</button>
         </div>
 
         <div class="setting-item">

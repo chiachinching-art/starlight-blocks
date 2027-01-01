@@ -138,6 +138,30 @@
     player.hasStarCrown = false;
     player.botAttackCooldown = 0;
     player.petStickerCooldown = 0;
+    player.bossDamage = 0;
+    player.rescuesUsed = 0;
+  }
+
+  function createBossState(playerCount) {
+    const cfg = C.BOSS_CONFIG.slime_king;
+    const maxHp = cfg.baseHp + Math.max(2, playerCount || 2) * cfg.hpPerPlayer;
+    return {
+      id: 'boss',
+      name: cfg.name,
+      maxHp,
+      hp: maxHp,
+      hitTimer: 0,
+      attackTimer: cfg.attackIntervalSec,
+      attackMaxTimer: cfg.attackIntervalSec,
+      telegraphTimer: 0,
+      telegraphMaxTimer: cfg.telegraphSec,
+      nextMoveIdx: 0,
+      nextMove: cfg.moves[0],
+      attackCounterNeed: Math.max(1, Math.min(3, Math.ceil((playerCount || 2) * 0.75))),
+      attackCounterProgress: 0,
+      defeated: false,
+      weakenedNextWave: false,
+    };
   }
 
   function createMatch(opts) {
@@ -148,9 +172,13 @@
           { id: 'p1', name: 'Star Player', petId: 'sparky', difficulty: 'family' },
           { id: 'bot1', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
         ];
-    const pureClassic = !!o.pureClassic;
+    const isCoopBoss = o.gameMode === 'coop_boss' || o.mode === 'coop_boss';
+    const pureClassic = isCoopBoss ? false : !!o.pureClassic;
     const allPro = seats.every((s) => (s.difficulty || 'family') === 'pro');
-    const mode = allPro ? 'knockout_bo3' : 'heart_rescue';
+    const mode = isCoopBoss ? 'coop_boss' : (allPro ? 'knockout_bo3' : 'heart_rescue');
+    const arena = C.ARENAS && C.ARENAS[o.arena] ? o.arena : 'windmill_meadow';
+    const partyEventsEnabled = !isCoopBoss && !pureClassic && !!o.partyEventsEnabled;
+    const skillCutIns = o.skillCutIns === 'fast' ? 'fast' : 'on';
     const seed = o.seed != null ? Number(o.seed) : Math.floor(Math.random() * 1e9);
     const rng = makeRng(seed);
 
@@ -172,9 +200,25 @@
       return p;
     });
 
+    const teamHeartsMax = isCoopBoss ? Math.min(6, seats.length + 2) : 0;
+
     return {
       mode,
+      gameMode: isCoopBoss ? 'coop_boss' : 'versus',
+      arena,
       pureClassic,
+      partyEventsEnabled,
+      partyEventNextTimer: C.PARTY_EVENT_INTERVAL_SEC,
+      activePartyEvent: null,
+      lastPartyEventId: null,
+      skillCutIns,
+      cutIns: [],
+      boss: isCoopBoss ? createBossState(seats.length) : null,
+      bossVictory: false,
+      teamHearts: teamHeartsMax,
+      teamHeartsMax,
+      starlightMeter: 0,
+      starlightZoneTimer: 0,
       seed,
       rng,
       status: 'playing', // 'playing' | 'round_over' | 'finished'
@@ -200,6 +244,137 @@
     };
   }
 
+  function isPlayerFrozenByCutIn(match, playerId) {
+    if (!match || !match.cutIns || !match.cutIns.length) return false;
+    for (let i = 0; i < match.cutIns.length; i++) {
+      if (match.cutIns[i].frozenIds.indexOf(playerId) !== -1) return true;
+    }
+    return false;
+  }
+
+  function spawnSkillCutIn(match, caster, skillId, targetId) {
+    if (!match || match.pureClassic) return null;
+    const sk = C.SKILLS[skillId];
+    if (!sk || !caster) return null;
+    const dur = match.skillCutIns === 'fast' ? C.SKILL_CUTIN_FAST_SEC : C.SKILL_CUTIN_SEC;
+    const isOffensive = sk.target === 'rival';
+    const frozenIds = [caster.id];
+    if (isOffensive && targetId && targetId !== 'boss' && targetId !== caster.id) {
+      frozenIds.push(targetId);
+    }
+    const cutIn = {
+      id: ++match.arcSeq,
+      skillId,
+      bannerText: sk.bannerText || `${sk.name.toUpperCase()}!`,
+      icon: sk.icon,
+      colour: sk.colour,
+      fxAsset: sk.fxAsset || null,
+      casterId: caster.id,
+      casterName: caster.name,
+      petId: caster.petId,
+      targetId: targetId || caster.id,
+      isOffensive,
+      timer: 0,
+      duration: dur,
+      frozenIds,
+    };
+    match.cutIns.push(cutIn);
+    if (match.cutIns.length > 3) match.cutIns.shift();
+    return cutIn;
+  }
+
+  function getTrickCost(match, trickId) {
+    const tr = C.TRICKS[trickId];
+    if (!tr) return 99;
+    const discount = (match && match.activePartyEvent && match.activePartyEvent.id === 'lucky_tricks') ? 2 : 0;
+    return Math.max(1, tr.cost - discount);
+  }
+
+  function triggerPartyEvent(match, forcedEventId) {
+    if (!match || match.mode === 'coop_boss' || match.pureClassic) return null;
+    const keys = Object.keys(C.PARTY_EVENTS);
+    let pickedId = forcedEventId && C.PARTY_EVENTS[forcedEventId] ? forcedEventId : null;
+    if (!pickedId) {
+      const pool = keys.filter((k) => k !== match.lastPartyEventId);
+      pickedId = pick(pool.length ? pool : keys, match.rng);
+    }
+    const def = C.PARTY_EVENTS[pickedId];
+    if (!def) return null;
+    match.lastPartyEventId = def.id;
+    match.activePartyEvent = {
+      id: def.id,
+      icon: def.icon,
+      title: def.title,
+      desc: def.desc,
+      timer: C.PARTY_EVENT_DURATION_SEC,
+      maxTimer: C.PARTY_EVENT_DURATION_SEC,
+    };
+    if (def.id === 'helper_shower') {
+      for (let i = 0; i < match.players.length; i++) {
+        const p = match.players[i];
+        if (!p.ko) {
+          B.applyGoldenDrop(p.board);
+          triggerCheer(p, '🟨 Helper Cube!', { hop: true, duration: 2.0 });
+        }
+      }
+    }
+    pushEvent(match, { type: 'party_event', eventId: def.id, title: def.title });
+    return match.activePartyEvent;
+  }
+
+  function dealBossDamage(match, attacker, rawDmg, opts) {
+    if (!match || match.mode !== 'coop_boss' || !match.boss || match.boss.defeated || match.status !== 'playing') {
+      return { dealt: 0, defeated: false };
+    }
+    const o = opts || {};
+    const mult = (match.starlightZoneTimer || 0) > 0 ? 2 : 1;
+    const dealt = Math.max(1, Math.round(rawDmg * mult));
+    match.boss.hp = Math.max(0, match.boss.hp - dealt);
+    match.boss.hitTimer = 0.78;
+    if (attacker) {
+      attacker.bossDamage = (attacker.bossDamage || 0) + dealt;
+      const pet = C.PETS[attacker.petId] || C.PETS.sparky;
+      spawnSpellArc(match, attacker.id, 'boss', {
+        icon: o.icon || '✨',
+        colour: o.colour || (mult > 1 ? '#ffd94a' : pet.accent),
+        label: `-${dealt}`,
+        duration: 0.56,
+      });
+    }
+    pushEvent(match, { type: 'boss_hit', playerId: attacker ? attacker.id : null, damage: dealt, hpLeft: match.boss.hp });
+    if (match.boss.hp <= 0) {
+      match.boss.defeated = true;
+      match.bossVictory = true;
+      match.status = 'finished';
+      match.finishReason = 'boss_defeated';
+      const ranked = getStandings(match);
+      match.winnerId = ranked[0] ? ranked[0].id : null;
+      pushEvent(match, { type: 'match_end', reason: 'boss_defeated', bossVictory: true });
+      return { dealt, defeated: true };
+    }
+    return { dealt, defeated: false };
+  }
+
+  function advanceStarlightMeter(match, amount) {
+    if (!match || match.mode !== 'coop_boss' || match.status !== 'playing') return false;
+    if ((match.starlightZoneTimer || 0) > 0) return false;
+    const maxM = C.BOSS_CONFIG.slime_king.starlightMax;
+    match.starlightMeter = Math.min(maxM, (match.starlightMeter || 0) + amount);
+    if (match.starlightMeter >= maxM) {
+      match.starlightMeter = maxM;
+      match.starlightZoneTimer = C.BOSS_CONFIG.slime_king.starlightBurstSec;
+      for (let i = 0; i < match.players.length; i++) {
+        match.players[i].board.starlightSpeedMult = 1.38;
+        if (!match.players[i].ko) {
+          triggerCheer(match.players[i], '🌟 Starlight Zone!', { hop: true, duration: 2.5 });
+        }
+      }
+      pushEvent(match, { type: 'starlight_zone' });
+      return true;
+    }
+    return false;
+  }
+
   function getPlayer(match, playerId) {
     for (let i = 0; i < match.players.length; i++) {
       if (match.players[i].id === playerId) return match.players[i];
@@ -212,6 +387,10 @@
   }
 
   function compareStandings(match, a, b) {
+    if (match.mode === 'coop_boss') {
+      if ((b.bossDamage || 0) !== (a.bossDamage || 0)) return (b.bossDamage || 0) - (a.bossDamage || 0);
+      return (b.board.linesClearedTotal || 0) - (a.board.linesClearedTotal || 0);
+    }
     if (match.mode === 'knockout_bo3') {
       if (b.crowns !== a.crowns) return b.crowns - a.crowns;
       if (Number(!b.ko) !== Number(!a.ko)) return Number(!b.ko) - Number(!a.ko);
@@ -421,6 +600,30 @@
     const p = getPlayer(match, playerId);
     if (!p || p.ko) return { rescued: false, ko: false };
 
+    if (match.mode === 'coop_boss') {
+      if ((match.teamHearts || 0) > 0) {
+        match.teamHearts--;
+        p.rescuesUsed = (p.rescuesUsed || 0) + 1;
+        p.rescueFlashTimer = 1.25;
+        B.applyRescueClear(p.board);
+        triggerCheer(p, 'Team Rescue!', { hop: true, duration: 2.4 });
+        pushEvent(match, { type: 'rescue', playerId: p.id, heartsLeft: match.teamHearts, isTeamRescue: true });
+        return { rescued: true, ko: false };
+      }
+      p.ko = true;
+      p.whiteFlag = true;
+      p.isSupporter = true;
+      triggerCheer(p, 'Cheering!', { duration: 3.0 });
+      pushEvent(match, { type: 'ko', playerId: p.id });
+      if (getStandingPlayers(match).length === 0) {
+        match.status = 'finished';
+        match.bossVictory = false;
+        match.finishReason = 'boss_defeated_team';
+        pushEvent(match, { type: 'match_end', reason: 'boss_defeated_team', bossVictory: false });
+      }
+      return { rescued: false, ko: true };
+    }
+
     if (match.mode === 'heart_rescue' && p.hearts > 0) {
       p.hearts--;
       p.heartsLost++;
@@ -465,10 +668,12 @@
     if (!res || !res.locked) return res;
     pushEvent(match, { type: 'lock', playerId: player.id, linesCleared: res.linesCleared || 0 });
 
-    // Sunset Fever doubles line-clear coins (Pure Classic hides coins & double coins)
+    // Sunset Fever & Coin Rain Party Event double line-clear coins (Pure Classic hides coins & double coins)
     let totalCoins = 0;
     if (!match.pureClassic) {
-      const lineCoins = (res.lineCoins || 0) * (match.sunsetFever ? 2 : 1);
+      const sunsetMult = match.sunsetFever ? 2 : 1;
+      const partyCoinMult = (match.activePartyEvent && match.activePartyEvent.id === 'coin_rain') ? 2 : 1;
+      const lineCoins = (res.lineCoins || 0) * sunsetMult * partyCoinMult;
       const pieceCoins = res.pieceCoins || 0;
       totalCoins = lineCoins + pieceCoins;
       if (totalCoins > 0) {
@@ -490,7 +695,7 @@
           : res.linesCleared === 3 ? C.CHEER_BUBBLES.clear3
           : res.linesCleared === 2 ? C.CHEER_BUBBLES.clear2
           : pet.cheers;
-        triggerCheer(player, pick(bucket, match.rng), { hop: true, attack: res.attackSent > 0 });
+        triggerCheer(player, pick(bucket, match.rng), { hop: true, attack: res.attackSent > 0 || match.mode === 'coop_boss' });
       }
       pushEvent(match, {
         type: 'clear',
@@ -500,29 +705,48 @@
         countered: !!res.countered,
       });
 
-      const targetId = (res.countered && res.counterTargetId && getPlayer(match, res.counterTargetId) && !getPlayer(match, res.counterTargetId).ko)
-        ? res.counterTargetId
-        : resolveTargetId(match, player.id);
+      if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
+        const dmgTable = [0, 4, 9, 15, 24];
+        const baseDmg = dmgTable[Math.min(4, res.linesCleared)] + (player.board.combo >= 2 ? player.board.combo * 2 : 0);
+        dealBossDamage(match, player, baseDmg, { icon: '⭐', colour: pet.accent });
+        advanceStarlightMeter(match, res.linesCleared * 12);
+        // Clearing lines during Slime King's telegraph counters the Boss move!
+        if (match.boss.telegraphTimer > 0 && !match.boss.defeated) {
+          match.boss.attackCounterProgress += res.linesCleared;
+          if (match.boss.attackCounterProgress >= match.boss.attackCounterNeed) {
+            match.boss.telegraphTimer = 0;
+            match.boss.attackTimer = C.BOSS_CONFIG.slime_king.attackIntervalSec;
+            match.boss.attackCounterProgress = 0;
+            dealBossDamage(match, player, 6, { icon: '🪃', colour: '#5cc9ff' });
+            triggerCheer(player, 'Boss Countered!', { hop: true, attack: true, duration: 2.2 });
+            pushEvent(match, { type: 'boss_countered', playerId: player.id });
+          }
+        }
+      } else {
+        const targetId = (res.countered && res.counterTargetId && getPlayer(match, res.counterTargetId) && !getPlayer(match, res.counterTargetId).ko)
+          ? res.counterTargetId
+          : resolveTargetId(match, player.id);
 
-      if (res.attackSent > 0) {
-        deliverGarbageAttack(
-          match,
-          player,
-          targetId,
-          res.attackSent,
-          res.countered ? '🪃 COUNTER!' : `+${res.attackSent}`,
-          res.countered ? '🪃' : '✨',
-          res.countered ? '#5cc9ff' : pet.accent,
-          { isBoomerang: !!res.countered }
-        );
-      } else if (res.countered && targetId) {
-        // Deflection boomerang visual arc even when all incoming rows were cancelled cleanly
-        spawnSpellArc(match, player.id, targetId, {
-          icon: '🪃',
-          colour: '#5cc9ff',
-          label: 'COUNTER!',
-          isBoomerang: true,
-        });
+        if (res.attackSent > 0) {
+          deliverGarbageAttack(
+            match,
+            player,
+            targetId,
+            res.attackSent,
+            res.countered ? '🪃 COUNTER!' : `+${res.attackSent}`,
+            res.countered ? '🪃' : '✨',
+            res.countered ? '#5cc9ff' : pet.accent,
+            { isBoomerang: !!res.countered }
+          );
+        } else if (res.countered && targetId) {
+          // Deflection boomerang visual arc even when all incoming rows were cancelled cleanly
+          spawnSpellArc(match, player.id, targetId, {
+            icon: '🪃',
+            colour: '#5cc9ff',
+            label: 'COUNTER!',
+            isBoomerang: true,
+          });
+        }
       }
     }
     if (res.toppedOut) {
@@ -534,6 +758,7 @@
   function applyPlayerAction(match, playerId, action) {
     if (match.status !== 'playing') return { ok: false };
     if ((match.countdownTimer || 0) > 0.4) return { ok: false };
+    if (isPlayerFrozenByCutIn(match, playerId)) return { ok: false, reason: 'cutin_frozen' };
     const p = getPlayer(match, playerId);
     if (!p || p.ko) return { ok: false };
     const mirrored = p.board.mirrorFlipTimer > 0;
@@ -582,6 +807,22 @@
     if (p.skillCooldowns[slotIdx] > 0) return { ok: false, reason: 'cooldown' };
 
     if (sk.target === 'rival') {
+      // Co-op Boss: offensive skills strike Slime King directly!
+      if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
+        p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+        triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+        spawnSkillCutIn(match, p, skillId, 'boss');
+        const dmg = (skillId === 'meteor_bump' || skillId === 'thunder_zap') ? 12 : 8;
+        if (skillId === 'frost_lock') {
+          match.boss.attackTimer += 4.0;
+        } else if (skillId === 'slime_splat') {
+          match.boss.weakenedNextWave = true;
+        }
+        const bossRes = dealBossDamage(match, p, dmg, { icon: sk.icon, colour: sk.colour });
+        pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: 'boss', damage: bossRes.dealt });
+        return { ok: true, skillId, targetId: 'boss', effect: bossRes };
+      }
+
       const targetId = resolveTargetId(match, p.id);
       const target = getPlayer(match, targetId);
       if (!target) return { ok: false, reason: 'no_target' };
@@ -589,9 +830,16 @@
       p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
       const isKid = target.difficulty === 'kid';
       triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+      spawnSkillCutIn(match, p, skillId, target.id);
 
       if (skillId === 'meteor_bump') {
         const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour);
+        pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
+        return { ok: true, skillId, targetId: target.id, effect: r };
+      }
+      if (skillId === 'thunder_zap') {
+        const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour);
+        if (!r.blocked) target.board.thunderFlashTimer = 0.85;
         pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
         return { ok: true, skillId, targetId: target.id, effect: r };
       }
@@ -625,6 +873,7 @@
     }
 
     p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+    spawnSkillCutIn(match, p, skillId, p.id);
 
     if (skillId === 'star_sweep') {
       const res = B.applyStarSweep(p.board);
@@ -644,6 +893,12 @@
       pushEvent(match, { type: 'skill', playerId: p.id, skillId });
       return { ok: true, skillId, effect: { helperQueued: true } };
     }
+    if (skillId === 'rainbow_beam') {
+      const res = B.applyRainbowBeam(p.board);
+      triggerCheer(p, 'Rainbow Beam!', { hop: true });
+      pushEvent(match, { type: 'skill', playerId: p.id, skillId, zapped: res.zapped, col: res.col });
+      return { ok: true, skillId, effect: res };
+    }
     return { ok: false, reason: 'unknown_skill' };
   }
 
@@ -657,19 +912,20 @@
     if (slot.cooldown > 0) return { ok: false, reason: 'refreshing' };
     const trick = C.TRICKS[slot.trickId];
     if (!trick) return { ok: false, reason: 'unknown_trick' };
-    if (p.coins < trick.cost) {
-      return { ok: false, reason: 'insufficient_coins', needed: trick.cost - p.coins, cost: trick.cost };
+    const effectiveCost = getTrickCost(match, trick.id);
+    if (p.coins < effectiveCost) {
+      return { ok: false, reason: 'insufficient_coins', needed: effectiveCost - p.coins, cost: effectiveCost };
     }
 
     const trickId = trick.id;
     let target = null;
-    if (trickId !== 'magnet_fix') {
+    if (trickId !== 'magnet_fix' && match.mode !== 'coop_boss') {
       const targetId = resolveTargetId(match, p.id);
       target = getPlayer(match, targetId);
       if (!target) return { ok: false, reason: 'no_target' };
     }
 
-    p.coins -= trick.cost;
+    p.coins -= effectiveCost;
     slot.cooldown = C.TRICK_REFRESH_SEC;
     slot.rotateTimer = C.TRICK_ROTATE_SEC;
     slot.pendingNextId = pickNextTrickForSlot(p.trickSlots, slotIdx, match.rng);
@@ -679,6 +935,15 @@
       triggerCheer(p, 'Magnet tidy!', { hop: true });
       pushEvent(match, { type: 'trick', playerId: p.id, trickId, targetId: p.id, effect: res });
       return { ok: true, trickId, targetId: p.id, effect: res };
+    }
+
+    // In Co-op Boss mode, offensive Tricks zap Slime King for bonus Boss damage!
+    if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
+      const dmg = Math.max(4, Math.round(trick.cost * 1.4));
+      triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+      const bossRes = dealBossDamage(match, p, dmg, { icon: trick.icon, colour: trick.colour });
+      pushEvent(match, { type: 'trick', playerId: p.id, trickId, targetId: 'boss', damage: bossRes.dealt });
+      return { ok: true, trickId, targetId: 'boss', effect: bossRes };
     }
 
     const isKid = target.difficulty === 'kid';
@@ -737,8 +1002,14 @@
     if (payload.kind === 'skill') {
       const sk = C.SKILLS[payload.skillId];
       if (!sk || !from) return { ok: false };
+      spawnSkillCutIn(match, from, payload.skillId, target.id);
       if (payload.skillId === 'meteor_bump') {
         return Object.assign({ ok: true }, deliverGarbageAttack(match, from, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour));
+      }
+      if (payload.skillId === 'thunder_zap') {
+        const r = deliverGarbageAttack(match, from, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour);
+        if (!r.blocked) target.board.thunderFlashTimer = 0.85;
+        return Object.assign({ ok: true }, r);
       }
       spawnSpellArc(match, from.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName });
       if (target.board.rescueImmunityTimer > 0) return { ok: true, blocked: 'rescue' };
@@ -863,6 +1134,17 @@
     match.winnerId = null;
     match.lastRoundWinnerId = null;
     match.finishReason = '';
+    match.partyEventNextTimer = C.PARTY_EVENT_INTERVAL_SEC;
+    match.activePartyEvent = null;
+    match.lastPartyEventId = null;
+    match.cutIns = [];
+    if (match.mode === 'coop_boss') {
+      match.boss = createBossState(match.players.length);
+      match.bossVictory = false;
+      match.teamHearts = match.teamHeartsMax;
+      match.starlightMeter = 0;
+      match.starlightZoneTimer = 0;
+    }
     match.spellArcs = [];
     match.impactBursts = [];
     match.flyingCoins = [];
@@ -913,6 +1195,16 @@
     for (let i = match.supporterToasts.length - 1; i >= 0; i--) {
       match.supporterToasts[i].timer -= safeDt;
       if (match.supporterToasts[i].timer <= 0) match.supporterToasts.splice(i, 1);
+    }
+
+    // Tick active Fancy Skill Cut-Ins (~1s freeze for caster & target)
+    if (match.cutIns && match.cutIns.length) {
+      for (let i = match.cutIns.length - 1; i >= 0; i--) {
+        match.cutIns[i].timer += safeDt;
+        if (match.cutIns[i].timer >= match.cutIns[i].duration) {
+          match.cutIns.splice(i, 1);
+        }
+      }
     }
 
     if (match.status === 'round_over') {
@@ -981,12 +1273,86 @@
       }
 
       if (p.ko || p.isRemote) continue;
+      if (isPlayerFrozenByCutIn(match, p.id)) continue;
       const soft = !!(softDropMap && softDropMap[p.id]);
       const res = B.stepBoard(p.board, safeDt, soft);
       if (res && res.locked) {
         processLockResult(match, p, res);
       }
       if (match.status !== 'playing') break;
+    }
+
+    // Co-op Boss: tick Slime King hit wobble, Starlight Zone burst, and telegraphed Boss moves
+    if (match.status === 'playing' && match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
+      const boss = match.boss;
+      if (boss.hitTimer > 0) boss.hitTimer = Math.max(0, boss.hitTimer - safeDt);
+      if ((match.starlightZoneTimer || 0) > 0) {
+        match.starlightZoneTimer = Math.max(0, match.starlightZoneTimer - safeDt);
+        if (match.starlightZoneTimer === 0) {
+          match.starlightMeter = 0;
+          for (let i = 0; i < match.players.length; i++) {
+            match.players[i].board.starlightSpeedMult = 1.0;
+          }
+        }
+      }
+      if (boss.telegraphTimer > 0) {
+        boss.telegraphTimer = Math.max(0, boss.telegraphTimer - safeDt);
+        if (boss.telegraphTimer === 0) {
+          // Execute Boss attack on standing players!
+          const standing = getStandingPlayers(match);
+          const move = boss.nextMove || C.BOSS_CONFIG.slime_king.moves[0];
+          const rows = boss.weakenedNextWave ? 1 : 2;
+          boss.weakenedNextWave = false;
+          for (let i = 0; i < standing.length; i++) {
+            const tp = standing[i];
+            if (tp.isRemote) continue;
+            spawnSpellArc(match, 'boss', tp.id, { icon: move.icon, colour: '#66e0a8', label: move.name, duration: 0.58 });
+            const res = B.queueGarbage(tp.board, move.id === 'slime_drop' ? 1 : rows, { fromId: 'boss' });
+            if (res.blockedByShield) {
+              tp.shieldPopTimer = 0.85;
+              triggerCheer(tp, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+            } else {
+              markTargetHit(tp);
+              if (move.id === 'slime_drop' && tp.board.rescueImmunityTimer <= 0) {
+                const isKid = tp.difficulty === 'kid';
+                tp.board.slimeSplatTimer = isKid ? 2.2 : 3.2;
+                tp.board.slimeSplatKid = isKid;
+                tp.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
+              }
+            }
+          }
+          pushEvent(match, { type: 'boss_attack', moveId: move.id, moveName: move.name });
+          boss.nextMoveIdx = (boss.nextMoveIdx + 1) % C.BOSS_CONFIG.slime_king.moves.length;
+          boss.nextMove = C.BOSS_CONFIG.slime_king.moves[boss.nextMoveIdx];
+          boss.attackTimer = C.BOSS_CONFIG.slime_king.attackIntervalSec;
+          boss.attackCounterProgress = 0;
+        }
+      } else {
+        boss.attackTimer = Math.max(0, boss.attackTimer - safeDt);
+        if (boss.attackTimer === 0) {
+          const standing = getStandingPlayers(match);
+          boss.telegraphTimer = C.BOSS_CONFIG.slime_king.telegraphSec;
+          boss.attackCounterNeed = Math.max(1, Math.min(3, Math.ceil(standing.length * 0.75)));
+          boss.attackCounterProgress = 0;
+          pushEvent(match, { type: 'boss_telegraph', moveName: boss.nextMove ? boss.nextMove.name : 'Slime Drop!' });
+        }
+      }
+    }
+
+    // Optional 30-Second Party Events (Versus Mode, non-Pure-Classic)
+    if (match.status === 'playing' && match.partyEventsEnabled && match.mode !== 'coop_boss' && !match.pureClassic) {
+      if (match.activePartyEvent) {
+        match.activePartyEvent.timer = Math.max(0, match.activePartyEvent.timer - safeDt);
+        if (match.activePartyEvent.timer === 0) {
+          match.activePartyEvent = null;
+          match.partyEventNextTimer = C.PARTY_EVENT_INTERVAL_SEC;
+        }
+      } else {
+        match.partyEventNextTimer = Math.max(0, (match.partyEventNextTimer || C.PARTY_EVENT_INTERVAL_SEC) - safeDt);
+        if (match.partyEventNextTimer === 0) {
+          triggerPartyEvent(match);
+        }
+      }
     }
 
     if (match.status === 'playing' && match.mode === 'heart_rescue') {
@@ -1029,5 +1395,11 @@
     resetForRematch,
     spawnSpellArc,
     triggerCheer,
+    getTrickCost,
+    isPlayerFrozenByCutIn,
+    spawnSkillCutIn,
+    triggerPartyEvent,
+    dealBossDamage,
+    advanceStarlightMeter,
   };
 });

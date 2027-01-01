@@ -26,11 +26,20 @@
   }
 
   async function loadAssets() {
-    const entries = [['meadow', 'assets/map_windmill_meadow.webp']];
+    const entries = [
+      ['meadow', 'assets/map_windmill_meadow.webp'],
+      ['arctic_pairs', 'assets/arena_arctic_pairs_portrait.webp'],
+      ['mushroom_forest', 'assets/arena_mushroom_forest_portrait.webp'],
+    ];
     Object.values(C.PETS).forEach((pet) => {
       entries.push([`${pet.id}_idle`, pet.idleSrc]);
       entries.push([`${pet.id}_atk`, pet.atkSrc]);
     });
+    if (C.FX_ASSETS) {
+      Object.entries(C.FX_ASSETS).forEach(([k, src]) => {
+        entries.push([k, src]);
+      });
+    }
     const map = {};
     await Promise.all(entries.map(async ([k, src]) => {
       map[k] = await loadImage(src);
@@ -269,12 +278,13 @@
     ctx.restore();
   }
 
-  function renderMeadowBackdrop(canvas, timeSec, reducedMotion, sunsetFever) {
+  function renderMeadowBackdrop(canvas, timeSec, reducedMotion, sunsetFever, arenaId) {
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
     const t = reducedMotion ? 0 : timeSec;
+    const arena = arenaId || 'windmill_meadow';
 
     // Warm sunset sky wash during Final 45-Second Sunset Fever
     if (sunsetFever) {
@@ -286,8 +296,53 @@
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Gently turning storybook windmill blades tucked into the upper-left meadow sky
     const isDesktop = w >= 900;
+
+    if (arena === 'arctic_pairs') {
+      // Gentle drifting snowflakes across Arctic Pairs
+      const flakes = isDesktop ? 34 : 22;
+      for (let i = 0; i < flakes; i++) {
+        const seed = i * 2.13 + 0.7;
+        const speedY = 16 + (i % 5) * 6;
+        const sx = ((seed * 113.7 + Math.sin(t * 0.8 + seed) * 26 + t * 5) % (w + 20) + (w + 20)) % (w + 20) - 10;
+        const sy = ((seed * 97.1 + t * speedY) % (h + 20)) - 10;
+        const r = 2.0 + (i % 3) * 1.4;
+        ctx.save();
+        ctx.globalAlpha = 0.48 + 0.38 * (0.5 + 0.5 * Math.sin(t * 2.2 + seed));
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#b8ecff';
+        ctx.shadowBlur = 5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (arena === 'mushroom_forest') {
+      // Soft glowing fireflies drifting across Mushroom Forest
+      const flies = isDesktop ? 26 : 16;
+      for (let i = 0; i < flies; i++) {
+        const seed = i * 1.91 + 0.4;
+        const sx = ((seed * 149.3 + Math.sin(t * 0.65 + seed * 2) * 34 + t * 4) % (w + 24) + (w + 24)) % (w + 24) - 12;
+        const sy = ((seed * 107.7 + Math.cos(t * 0.55 + seed) * 28) % (h * 0.88)) + h * 0.06;
+        const glow = 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(t * 2.8 + seed * 3.7));
+        const r = 2.2 + (i % 3) * 1.2;
+        ctx.save();
+        ctx.globalAlpha = glow * 0.85;
+        ctx.fillStyle = i % 3 === 0 ? '#b8ff9e' : '#ffe878';
+        ctx.shadowColor = i % 3 === 0 ? '#78ff6e' : '#ffd94a';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Gently turning storybook windmill blades tucked into the upper-left meadow sky
     const wx = isDesktop ? w * 0.26 : w * 0.12;
     const wy = isDesktop ? h * 0.17 : h * 0.20;
     const bladeLen = isDesktop ? 56 : 36;
@@ -489,6 +544,55 @@
         ctx.fillStyle = s % 2 === 0 ? '#ffe45c' : '#ffffff';
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // Rainbow Beam vertical laser down zapped column + shower of stars
+    if (board.rainbowBeamFx && board.rainbowBeamFx.timer > 0) {
+      const fx = board.rainbowBeamFx;
+      const life = fx.timer / fx.maxTimer; // 1 -> 0
+      const bx = gx + fx.col * cell;
+      const bw = cell;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, life * 1.35);
+      const rGrad = ctx.createLinearGradient(bx, gy, bx + bw, gy);
+      rGrad.addColorStop(0, '#ff6b9d');
+      rGrad.addColorStop(0.25, '#ffd94a');
+      rGrad.addColorStop(0.5, '#6ce077');
+      rGrad.addColorStop(0.75, '#4fd2ff');
+      rGrad.addColorStop(1, '#c27dff');
+      ctx.fillStyle = rGrad;
+      ctx.shadowColor = '#fff6b8';
+      ctx.shadowBlur = 14;
+      ctx.fillRect(bx + 1, gy, bw - 2, gridH);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fillRect(bx + bw * 0.35, gy, bw * 0.3, gridH);
+      for (let s = 0; s < 6; s++) {
+        const sy = gy + ((s + 0.5) / 6) * gridH + Math.sin(timeSec * 14 + s) * 8;
+        drawStar(ctx, bx + bw * 0.5 + Math.cos(s * 2 + timeSec * 10) * (bw * 0.5), sy, 6 * life + 2, 2.2, 4);
+        ctx.fillStyle = '#fffbe0';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Thunder Zap cartoon golden lightning flash across target board
+    if (board.thunderFlashTimer > 0) {
+      const alpha = Math.min(0.85, board.thunderFlashTimer * 1.1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(255, 232, 92, 0.25)';
+      ctx.fillRect(gx, gy, gridW, gridH);
+      ctx.strokeStyle = '#ffe45c';
+      ctx.lineWidth = 4;
+      ctx.shadowColor = '#ffae00';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.moveTo(gx + gridW * 0.55, gy);
+      ctx.lineTo(gx + gridW * 0.36, gy + gridH * 0.35);
+      ctx.lineTo(gx + gridW * 0.58, gy + gridH * 0.42);
+      ctx.lineTo(gx + gridW * 0.32, gy + gridH * 0.85);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1098,6 +1202,195 @@
     }
   }
 
+  function renderSkillCutIn(canvas, match, localId, assets, timeSec) {
+    const info = prepCanvas(canvas);
+    if (!info) return;
+    const { ctx, w, h } = info;
+    ctx.clearRect(0, 0, w, h);
+    if (!match || !match.cutIns || !match.cutIns.length) return;
+
+    // Pick the most recent cut-in relevant to the local player (or any team skill in Co-op Boss)
+    let cutIn = null;
+    for (let i = match.cutIns.length - 1; i >= 0; i--) {
+      const c = match.cutIns[i];
+      if (c.casterId === localId || c.targetId === localId || match.mode === 'coop_boss') {
+        cutIn = c;
+        break;
+      }
+    }
+    if (!cutIn) return;
+
+    const t = Math.max(0, Math.min(1, cutIn.timer / cutIn.duration));
+    const fadeIn = Math.min(1, t / 0.14);
+    const fadeOut = t > 0.82 ? Math.max(0, 1 - (t - 0.82) / 0.18) : 1;
+    const alpha = fadeIn * fadeOut;
+    const isDesktop = w >= 900;
+    const cx = w / 2;
+    const cy = isDesktop ? h * 0.46 : h * 0.44;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Soft translucent storybook vignette (keeps board visible underneath!)
+    ctx.fillStyle = 'rgba(28, 15, 42, 0.42)';
+    ctx.fillRect(0, 0, w, h);
+
+    // Dynamic diagonal comic speed ribbon behind the cut-in
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.07);
+    const stripH = isDesktop ? 154 : 132;
+    const stripGrad = ctx.createLinearGradient(-w * 0.6, 0, w * 0.6, 0);
+    stripGrad.addColorStop(0, 'rgba(255, 249, 230, 0.15)');
+    stripGrad.addColorStop(0.25, cutIn.colour || '#ffd94a');
+    stripGrad.addColorStop(0.75, '#fff4b8');
+    stripGrad.addColorStop(1, 'rgba(255, 249, 230, 0.15)');
+    ctx.fillStyle = stripGrad;
+    ctx.fillRect(-w * 0.65, -stripH / 2, w * 1.3, stripH);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = OUTLINE;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.65, -stripH / 2);
+    ctx.lineTo(w * 0.65, -stripH / 2);
+    ctx.moveTo(-w * 0.65, stripH / 2);
+    ctx.lineTo(w * 0.65, stripH / 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Caster's Pet zooming up large & swooping
+    const petImg = assets && (assets[`${cutIn.petId}_atk`] || assets[`${cutIn.petId}_idle`]);
+    const propImg = cutIn.fxAsset && assets ? assets[cutIn.fxAsset] : null;
+    const spriteSize = isDesktop ? 168 : 132;
+
+    if (cutIn.isOffensive) {
+      // Phase 1 (0..0.52): Pet zooms in from left & swoops right; Phase 2 (0.35..1): Spell prop bursts large!
+      const petPhase = Math.min(1, t / 0.55);
+      const petX = cx - (isDesktop ? 140 : 88) + petPhase * (isDesktop ? 64 : 34);
+      const petY = cy + 8 + Math.sin(t * 14) * 5;
+      const petScale = 0.72 + Math.sin(petPhase * Math.PI * 0.65) * 0.36;
+      if (petImg) {
+        ctx.save();
+        ctx.translate(petX, petY);
+        ctx.scale(petScale, petScale);
+        ctx.shadowColor = 'rgba(255, 240, 160, 0.85)';
+        ctx.shadowBlur = 16;
+        ctx.drawImage(petImg, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
+        ctx.restore();
+      }
+
+      const propT = Math.max(0, Math.min(1, (t - 0.16) / 0.45));
+      const propScale = propT > 0 ? (0.45 + Math.sin(propT * Math.PI * 0.65) * 0.72) : 0;
+      const propX = cx + (isDesktop ? 105 : 68);
+      const propY = cy - 4 + Math.cos(t * 18) * 4;
+      if (propImg && propScale > 0.05) {
+        ctx.save();
+        ctx.translate(propX, propY);
+        ctx.scale(propScale, propScale);
+        ctx.shadowColor = cutIn.colour || '#ffd94a';
+        ctx.shadowBlur = 22;
+        ctx.drawImage(propImg, -spriteSize * 0.55, -spriteSize * 0.55, spriteSize * 1.1, spriteSize * 1.1);
+        ctx.restore();
+      } else if (cutIn.skillId === 'slime_splat' && propScale > 0.05) {
+        // Bouncy cartoon green slime splash
+        ctx.save();
+        ctx.translate(propX, propY);
+        ctx.scale(propScale, propScale);
+        ctx.fillStyle = '#6ce058';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 44, 36, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        for (let d = 0; d < 5; d++) {
+          const a = (d * Math.PI * 2) / 5 + t * 2;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * 52, Math.sin(a) * 44, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else {
+      // Defensive Skills: Pet swoops across with Rainbow Wand, Bubble Shield, or Golden 1x1!
+      const petX = cx - (isDesktop ? 76 : 54) + Math.sin(t * Math.PI) * 26;
+      const petY = cy + 6;
+      if (petImg) {
+        ctx.save();
+        ctx.translate(petX, petY);
+        ctx.scale(1.04, 1.04);
+        ctx.shadowColor = '#fff6b8';
+        ctx.shadowBlur = 16;
+        ctx.drawImage(petImg, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
+        ctx.restore();
+      }
+      const propX = cx + (isDesktop ? 88 : 58);
+      const propY = cy - 4;
+      if (propImg) {
+        ctx.save();
+        ctx.translate(propX, propY);
+        ctx.rotate(Math.sin(t * 10) * 0.16);
+        ctx.shadowColor = '#fff4a8';
+        ctx.shadowBlur = 20;
+        ctx.drawImage(propImg, -spriteSize * 0.52, -spriteSize * 0.52, spriteSize * 1.04, spriteSize * 1.04);
+        ctx.restore();
+      } else if (cutIn.skillId === 'bubble_shield') {
+        ctx.save();
+        ctx.translate(propX, propY);
+        ctx.beginPath();
+        ctx.arc(0, 0, 48 + Math.sin(t * 10) * 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(116, 228, 255, 0.45)';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.shadowColor = '#5cd6ff';
+        ctx.shadowBlur = 18;
+        ctx.stroke();
+        ctx.restore();
+      } else if (cutIn.skillId === 'golden_drop') {
+        ctx.save();
+        ctx.translate(propX - 32, propY - 32);
+        drawBlock(ctx, 0, 0, 64, C.PIECES.H1, {});
+        ctx.restore();
+      }
+    }
+
+    // Sparkling stars around the cut-in
+    for (let s = 0; s < 8; s++) {
+      const a = (s * Math.PI) / 4 + t * 1.8;
+      const dist = (isDesktop ? 130 : 94) + Math.sin(t * 12 + s) * 14;
+      drawStar(ctx, cx + Math.cos(a) * dist * 1.35, cy + Math.sin(a) * dist * 0.65, 9, 3.6, 4);
+      ctx.fillStyle = s % 2 === 0 ? '#ffe45c' : '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+    }
+
+    // Big bold Skill Banner across upper-middle of cut-in
+    const bannerY = cy - (isDesktop ? 92 : 80);
+    const popScale = t < 0.16 ? 0.65 + (t / 0.16) * 0.45 : (t < 0.28 ? 1.1 - ((t - 0.16) / 0.12) * 0.1 : 1.0);
+    ctx.save();
+    ctx.translate(cx, bannerY);
+    ctx.scale(popScale, popScale);
+    const fontSize = isDesktop ? 38 : 28;
+    ctx.font = `900 ${fontSize}px "Trebuchet MS", "Nunito", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = OUTLINE;
+    ctx.strokeText(cutIn.bannerText, 0, 0);
+    const bGrad = ctx.createLinearGradient(0, -fontSize / 2, 0, fontSize / 2);
+    bGrad.addColorStop(0, '#fffbe0');
+    bGrad.addColorStop(1, cutIn.colour || '#ffd94a');
+    ctx.fillStyle = bGrad;
+    ctx.fillText(cutIn.bannerText, 0, 0);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   return {
     loadAssets,
     renderMeadowBackdrop,
@@ -1107,5 +1400,6 @@
     renderPetStage,
     renderRivalBoard,
     renderSpellArcs,
+    renderSkillCutIn,
   };
 });

@@ -102,6 +102,15 @@
         tone(n, 0.19, 'triangle', 0.09, i * 0.08);
       });
     },
+    playBossHit() {
+      tone(340, 0.11, 'triangle', 0.09, 0, 190);
+      tone(580, 0.12, 'sine', 0.075, 0.04, 880);
+    },
+    playPartyEvent() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((n, i) => {
+        tone(n, 0.12, 'sine', 0.075, i * 0.05);
+      });
+    },
     playButton() {
       tone(520, 0.055, 'sine', 0.055, 0, 640);
     },

@@ -88,6 +88,22 @@
       ui.savePrefs(prefs);
       refreshLobby();
     },
+    onBotPetChange(idx, petId) {
+      if (prefs.botConfigs[idx] && C.PETS[petId]) {
+        prefs.botConfigs[idx].petId = petId;
+        ui.savePrefs(prefs);
+        A.playButton();
+        refreshLobby();
+      }
+    },
+    onSelectArena(arenaId) {
+      if (!C.ARENAS || !C.ARENAS[arenaId]) return;
+      prefs.arena = arenaId;
+      ui.savePrefs(prefs);
+      A.playButton();
+      if (roomCtrl && roomCtrl.isHost) roomCtrl.setArena(arenaId);
+      refreshLobby();
+    },
     onRoomRemoveBot(id) {
       if (roomCtrl && roomCtrl.isHost) roomCtrl.removeBot(id);
     },
@@ -184,7 +200,16 @@
     clearAllRepeats();
     localPlayerId = myId;
     const isGuestRoom = !!(roomCtrl && !roomCtrl.isHost);
-    match = M.createMatch({ seats, pureClassic, seed, countdown: !o.skipCountdown });
+    match = M.createMatch({
+      seats,
+      pureClassic,
+      seed,
+      countdown: !o.skipCountdown,
+      gameMode: o.gameMode || prefs.gameMode || 'versus',
+      arena: o.arena || prefs.arena || 'windmill_meadow',
+      partyEventsEnabled: o.partyEventsEnabled != null ? o.partyEventsEnabled : !!prefs.partyEventsEnabled,
+      skillCutIns: o.skillCutIns || prefs.skillCutIns || 'on',
+    });
     botControllers = [];
     // In Room Code multiplayer, Host authoritatively simulates bots and broadcasts their snapshots
     if (!isGuestRoom) {
@@ -201,7 +226,7 @@
     ui.closeSettingsDialog();
     ui.closeHowToPlayDialog();
     ui.setupMatchDOM(match, localPlayerId, roomCode);
-    ui.applyComfortClasses(prefs);
+    ui.applyComfortClasses(prefs, match.arena);
     ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
   }
 
@@ -234,7 +259,12 @@
         isBot: true,
       });
     }
-    startMatchFromSeats(seats, prefs.pureClassic, Math.floor(Math.random() * 1e9), 'p1', null);
+    startMatchFromSeats(seats, prefs.pureClassic, Math.floor(Math.random() * 1e9), 'p1', null, {
+      gameMode: prefs.gameMode,
+      arena: prefs.arena,
+      partyEventsEnabled: prefs.partyEventsEnabled,
+      skillCutIns: prefs.skillCutIns,
+    });
   }
 
   function handleRoomEvent(ev) {
@@ -246,7 +276,12 @@
       const seats = st.seats.map((s) => Object.assign({}, s, {
         isRemote: isGuestRoom ? s.id !== myId : (!s.isBot && s.id !== myId),
       }));
-      startMatchFromSeats(seats, st.pureClassic, st.seed, myId, st.code);
+      startMatchFromSeats(seats, st.pureClassic, st.seed, myId, st.code, {
+        gameMode: st.gameMode || 'versus',
+        arena: st.arena || 'windmill_meadow',
+        partyEventsEnabled: !!st.partyEventsEnabled,
+        skillCutIns: prefs.skillCutIns || 'on',
+      });
       return;
     }
     if (ev.type === 'bot_takeover' && match) {
@@ -388,6 +423,16 @@
         }
       } else if (ev.type === 'sunset_fever') {
         A.playSkill();
+      } else if (ev.type === 'boss_hit') {
+        if (A.playBossHit) A.playBossHit();
+      } else if (ev.type === 'boss_countered') {
+        A.playSkill();
+        ui.showToast('🪃 Boss Attack Countered!');
+      } else if (ev.type === 'starlight_zone') {
+        if (A.playPartyEvent) A.playPartyEvent();
+        ui.showToast('🌟 Starlight Zone! Double Boss Damage!');
+      } else if (ev.type === 'party_event') {
+        if (A.playPartyEvent) A.playPartyEvent();
       } else if (ev.type === 'crown_bounty') {
         const holder = M.getPlayer(match, ev.playerId);
         if (holder) ui.showToast(`👑 ${holder.name} claimed the Star Crown (+1 row)!`);
@@ -497,8 +542,30 @@
 
     document.getElementById('pureClassicToggle').addEventListener('change', (e) => {
       prefs.pureClassic = !!e.target.checked;
+      if (prefs.pureClassic) prefs.partyEventsEnabled = false;
       ui.savePrefs(prefs);
-      if (roomCtrl && roomCtrl.isHost) roomCtrl.setPureClassic(prefs.pureClassic);
+      if (roomCtrl && roomCtrl.isHost) {
+        roomCtrl.setPureClassic(prefs.pureClassic);
+        roomCtrl.setPartyEventsEnabled(prefs.partyEventsEnabled);
+      }
+      refreshLobby();
+    });
+
+    document.getElementById('partyEventsToggle').addEventListener('change', (e) => {
+      prefs.partyEventsEnabled = !!e.target.checked;
+      ui.savePrefs(prefs);
+      if (roomCtrl && roomCtrl.isHost) roomCtrl.setPartyEventsEnabled(prefs.partyEventsEnabled);
+      A.playButton();
+      refreshLobby();
+    });
+
+    document.getElementById('gameModeRow').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-gmode]');
+      if (!btn) return;
+      prefs.gameMode = btn.dataset.gmode === 'coop_boss' ? 'coop_boss' : 'versus';
+      ui.savePrefs(prefs);
+      if (roomCtrl && roomCtrl.isHost) roomCtrl.setGameMode(prefs.gameMode);
+      A.playButton();
       refreshLobby();
     });
 
@@ -508,6 +575,9 @@
       roomCtrl = Net.createRoomHost({
         profile: getLocalProfile(),
         pureClassic: prefs.pureClassic,
+        gameMode: prefs.gameMode,
+        arena: prefs.arena,
+        partyEventsEnabled: prefs.partyEventsEnabled,
         onState: (st) => { roomState = st; refreshLobby(); },
         onEvent: handleRoomEvent,
         onError: (msg) => { document.getElementById('roomStatusText').textContent = msg; },
@@ -586,7 +656,7 @@
       prefs.muted = !prefs.muted;
       A.setMuted(prefs.muted);
       ui.savePrefs(prefs);
-      ui.applyComfortClasses(prefs);
+      ui.applyComfortClasses(prefs, match ? match.arena : null);
     };
     document.getElementById('lobbySoundBtn').addEventListener('click', toggleMute);
     document.getElementById('matchSoundBtn').addEventListener('click', toggleMute);
@@ -662,13 +732,20 @@
     document.getElementById('toggleFlipBtn').addEventListener('click', () => {
       prefs.flipControls = !prefs.flipControls;
       ui.savePrefs(prefs);
-      ui.applyComfortClasses(prefs);
+      ui.applyComfortClasses(prefs, match ? match.arena : null);
       A.playButton();
     });
     document.getElementById('toggleSpacingBtn').addEventListener('click', () => {
       prefs.thumbSpacing = prefs.thumbSpacing === 'wide' ? 'compact' : 'wide';
       ui.savePrefs(prefs);
-      ui.applyComfortClasses(prefs);
+      ui.applyComfortClasses(prefs, match ? match.arena : null);
+      A.playButton();
+    });
+    document.getElementById('toggleCutInBtn').addEventListener('click', () => {
+      prefs.skillCutIns = prefs.skillCutIns === 'fast' ? 'on' : 'fast';
+      if (match) match.skillCutIns = prefs.skillCutIns;
+      ui.savePrefs(prefs);
+      ui.applyComfortClasses(prefs, match ? match.arena : null);
       A.playButton();
     });
 
@@ -788,7 +865,15 @@
         lobbyMode,
         inMatch: !!match,
         matchMode: match ? match.mode : null,
+        arena: match ? match.arena : prefs.arena,
         pureClassic: match ? match.pureClassic : prefs.pureClassic,
+        partyEventsEnabled: match ? !!match.partyEventsEnabled : !!prefs.partyEventsEnabled,
+        activePartyEvent: match ? match.activePartyEvent : null,
+        skillCutIns: match ? match.skillCutIns : prefs.skillCutIns,
+        cutInCount: match && match.cutIns ? match.cutIns.length : 0,
+        boss: match && match.boss ? { hp: match.boss.hp, maxHp: match.boss.maxHp, hitTimer: match.boss.hitTimer, defeated: match.boss.defeated } : null,
+        teamHearts: match ? match.teamHearts : 0,
+        starlightZoneTimer: match ? match.starlightZoneTimer : 0,
         coins: me ? me.coins : 0,
         skillCooldowns: me ? me.skillCooldowns.slice() : [0, 0],
         trickSlots: me ? me.trickSlots.map((s) => ({ trickId: s.trickId, cooldown: s.cooldown, rotateTimer: s.rotateTimer })) : [],
@@ -818,7 +903,7 @@
           name: o.name || 'Star Player',
           petId: o.petId || 'sparky',
           difficulty: allPro ? 'pro' : (o.difficulty || 'family'),
-          skills: ['star_sweep', 'meteor_bump'],
+          skills: Array.isArray(o.skills) && o.skills.length === 2 ? o.skills : ['rainbow_beam', 'thunder_zap'],
           isBot: false,
         },
       ];
@@ -830,6 +915,10 @@
       for (let i = 0; i < count - 1; i++) seats.push(botSpecs[i]);
       startMatchFromSeats(seats, pureClassic, o.seed || 1234, 'p1', null, {
         skipCountdown: o.withCountdown ? false : true,
+        gameMode: o.gameMode || 'versus',
+        arena: o.arena || 'windmill_meadow',
+        partyEventsEnabled: !!o.partyEventsEnabled,
+        skillCutIns: o.skillCutIns || 'on',
       });
 
       if (o.populateBoard) {
@@ -907,8 +996,31 @@
         if (o.withRescueBanner) {
           me.rescueFlashTimer = 1.0;
         }
+        if (o.withPartyEvent) {
+          M.triggerPartyEvent(match, typeof o.withPartyEvent === 'string' ? o.withPartyEvent : 'coin_rain');
+        }
+        if (o.withCutIn) {
+          const skId = typeof o.withCutIn === 'string' ? o.withCutIn : 'meteor_bump';
+          const cutIn = M.spawnSkillCutIn(match, me, skId, o.gameMode === 'coop_boss' ? 'boss' : 'bot3');
+          if (cutIn) cutIn.timer = cutIn.duration * 0.45;
+        }
+        if (o.withBossHit && match.boss) {
+          M.dealBossDamage(match, me, 28, { icon: '⭐', colour: '#ff9642' });
+          match.boss.hitTimer = 0.7;
+        }
+        if (o.withStarlightZone && match.mode === 'coop_boss') {
+          M.advanceStarlightMeter(match, 100);
+        }
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
+    },
+    triggerBossVictory() {
+      if (!match || !match.boss) return;
+      const me = M.getPlayer(match, localPlayerId);
+      M.dealBossDamage(match, me, match.boss.hp + 10);
+      victoryShown = true;
+      victoryOpenedAt = performance.now();
+      ui.showVictoryDialog(match, false);
     },
     openHowToPlay() { ui.openHowToPlayDialog(); },
     closeHowToPlay() { ui.closeHowToPlayDialog(); },
@@ -931,7 +1043,7 @@
     setComfort(opts) {
       if (opts.flipControls != null) prefs.flipControls = !!opts.flipControls;
       if (opts.thumbSpacing) prefs.thumbSpacing = opts.thumbSpacing;
-      ui.applyComfortClasses(prefs);
+      ui.applyComfortClasses(prefs, match ? match.arena : null);
     },
     useSkillSlot(idx) {
       if (!match) return { ok: false };

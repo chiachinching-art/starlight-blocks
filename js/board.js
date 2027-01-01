@@ -166,6 +166,7 @@
       linesClearedTotal: 0,
       piecesPlaced: 0,
       sunsetSpeedMult: 1.0,
+      starlightSpeedMult: 1.0,
       combo: 0,
       score: 0,
       pendingGarbage: [],
@@ -178,6 +179,8 @@
       slimeCorner: 'right',
       mirrorFlipTimer: 0,
       rainbowWaveTimer: 0,
+      thunderFlashTimer: 0,
+      rainbowBeamFx: null,
       mysteryRibbonRemaining: 0,
       mysteryRibbonKid: false,
       nextInitialRot: 0,
@@ -581,7 +584,7 @@
     const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
     const minutes = board.elapsedSec / 60;
     const base = Math.max(diff.minFallSec, diff.fallSec - minutes * diff.rampPerMin);
-    return base * (board.sunsetSpeedMult || 1.0);
+    return base * (board.sunsetSpeedMult || 1.0) * (board.starlightSpeedMult || 1.0);
   }
 
   function stepBoard(board, dt, softDropHeld) {
@@ -596,6 +599,11 @@
     if (board.slimeSplatTimer > 0) board.slimeSplatTimer = Math.max(0, board.slimeSplatTimer - safeDt);
     if (board.mirrorFlipTimer > 0) board.mirrorFlipTimer = Math.max(0, board.mirrorFlipTimer - safeDt);
     if (board.rainbowWaveTimer > 0) board.rainbowWaveTimer = Math.max(0, board.rainbowWaveTimer - safeDt);
+    if (board.thunderFlashTimer > 0) board.thunderFlashTimer = Math.max(0, board.thunderFlashTimer - safeDt);
+    if (board.rainbowBeamFx) {
+      board.rainbowBeamFx.timer -= safeDt;
+      if (board.rainbowBeamFx.timer <= 0) board.rainbowBeamFx = null;
+    }
 
     for (let i = board.dropStreaks.length - 1; i >= 0; i--) {
       board.dropStreaks[i].timer -= safeDt;
@@ -663,6 +671,42 @@
     ensureNextQueue(board);
     board.nextQueue.unshift('H1');
     return true;
+  }
+
+  function applyRainbowBeam(board) {
+    // Find tallest occupied column (lowest y index with a block)
+    let bestCol = -1;
+    let bestTopY = C.TOTAL_ROWS;
+    for (let x = 0; x < C.COLS; x++) {
+      for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) {
+        if (board.grid[y][x] !== 0) {
+          if (y < bestTopY) {
+            bestTopY = y;
+            bestCol = x;
+          }
+          break;
+        }
+      }
+    }
+    if (bestCol === -1) {
+      const col = Math.floor(C.COLS / 2);
+      board.rainbowBeamFx = { col, timer: 0.75, maxTimer: 0.75 };
+      return { zapped: 0, col };
+    }
+    let zapped = 0;
+    const zappedRows = [];
+    for (let y = bestTopY; y < C.TOTAL_ROWS && zapped < 4; y++) {
+      if (board.grid[y][bestCol] !== 0) {
+        board.grid[y][bestCol] = 0;
+        zapped++;
+        zappedRows.push(y - C.BUFFER_ROWS);
+      }
+    }
+    board.rainbowBeamFx = { col: bestCol, timer: 0.78, maxTimer: 0.78 };
+    if (zappedRows.length) {
+      board.sparkleBursts.push({ row: zappedRows[0], timer: 0.55, maxTimer: 0.55 });
+    }
+    return { zapped, col: bestCol };
   }
 
   function applyMagnetFix(board) {
@@ -794,6 +838,7 @@
     getPendingGarbageTotal,
     applyStarSweep,
     applyGoldenDrop,
+    applyRainbowBeam,
     applyMagnetFix,
     applyRowScrambler,
     applyGiggleTwist,

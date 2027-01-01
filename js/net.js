@@ -206,6 +206,9 @@
     const state = {
       code,
       phase: 'lobby', // 'lobby' | 'match' | 'summary'
+      gameMode: o.gameMode === 'coop_boss' ? 'coop_boss' : 'versus',
+      arena: C.ARENAS && C.ARENAS[o.arena] ? o.arena : 'windmill_meadow',
+      partyEventsEnabled: !!o.partyEventsEnabled,
       pureClassic: !!o.pureClassic,
       seed: Math.floor(Math.random() * 1e9),
       seats: [sanitizeProfile(o.profile, hostSeatId)],
@@ -347,6 +350,18 @@
       },
       setPureClassic(flag) {
         state.pureClassic = !!flag;
+        emitState();
+      },
+      setGameMode(mode) {
+        state.gameMode = mode === 'coop_boss' ? 'coop_boss' : 'versus';
+        emitState();
+      },
+      setArena(arenaId) {
+        state.arena = C.ARENAS && C.ARENAS[arenaId] ? arenaId : 'windmill_meadow';
+        emitState();
+      },
+      setPartyEventsEnabled(flag) {
+        state.partyEventsEnabled = !!flag;
         emitState();
       },
       addBot(difficulty, petId) {

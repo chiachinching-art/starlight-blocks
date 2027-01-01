@@ -36,6 +36,14 @@ function assertDeepEqual(actual, expected, msg) {
 // ============================================================================
 const EXPECTED_ASSETS = [
   'map_windmill_meadow.webp',
+  'arena_arctic_pairs_portrait.webp',
+  'arena_mushroom_forest_portrait.webp',
+  'boss_slime_king_idle.webp',
+  'boss_slime_king_hit.webp',
+  'fx_meteor_bump.webp',
+  'fx_frost_lock.webp',
+  'fx_thunder_zap.webp',
+  'fx_rainbow_wand.webp',
   'pet_dragon.webp',
   'pet_dragon_atk.webp',
   'pet_slime_pup.webp',
@@ -77,9 +85,11 @@ test('test_constants_spec_values', () => {
   assertEqual(C.PET_STICKERS.length, 4, '4 pet stickers');
 
   const skills = Object.values(C.SKILLS);
-  assertEqual(skills.length, 6, '6 skills');
-  assertEqual(skills.filter((s) => s.category === 'defence').length, 3, '3 defence skills');
-  assertEqual(skills.filter((s) => s.category === 'mischief').length, 3, '3 mischief skills');
+  assertEqual(skills.length, 8, '8 skills');
+  assertEqual(skills.filter((s) => s.category === 'defence').length, 4, '4 defence skills');
+  assertEqual(skills.filter((s) => s.category === 'mischief').length, 4, '4 mischief skills');
+  assertEqual(Object.keys(C.ARENAS).length, 3, '3 storybook arenas');
+  assertEqual(Object.keys(C.PARTY_EVENTS).length, 3, '3 party events');
 
   assertEqual(C.TRICKS.giggle_twist.cost, 3, 'Giggle Twist cost');
   assertEqual(C.TRICKS.mystery_ribbon.cost, 4, 'Mystery Ribbon cost');
@@ -980,6 +990,166 @@ test('test_v12_beginner_coins_trick_prices_and_first_piece_visible', () => {
     M.applyPlayerAction(m, 'p1', 'hard');
   }
   assertEqual(m.players[0].coins, 1, '3 placed pieces award +1 Match Coin');
+});
+
+test('test_v20_rainbow_beam_thunder_zap_and_cutins', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['rainbow_beam', 'thunder_zap'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'kid', isBot: true },
+      { id: 'p3', name: 'Clover', petId: 'mocha', difficulty: 'family', isBot: true },
+    ],
+    seed: 2020,
+    skillCutIns: 'on',
+  });
+
+  // Stack 6 blocks in column 4 (tallest column) for p1
+  const b1 = m.players[0].board;
+  for (let y = C.TOTAL_ROWS - 6; y < C.TOTAL_ROWS; y++) b1.grid[y][4] = 3;
+  b1.grid[C.TOTAL_ROWS - 1][2] = 2;
+
+  const rb = M.useSkill(m, 'p1', 0);
+  assertEqual(rb.ok, true, 'Rainbow Beam fires');
+  assertEqual(rb.effect.col, 4, 'Rainbow Beam targets tallest column');
+  assertEqual(rb.effect.zapped, 4, 'Rainbow Beam zaps up to 4 blocks');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), true, 'Caster frozen during ~1s skill cut-in');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), false, 'Other players NOT frozen by self skill cut-in');
+  assertEqual(M.applyPlayerAction(m, 'p1', 'left').ok, false, 'Frozen caster cannot move pieces during cut-in');
+
+  // Step past ~1.05s cut-in duration -> unfreezes cleanly
+  for (let i = 0; i < 25; i++) M.stepMatch(m, 0.05);
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), false, 'Caster unfreezes cleanly after cut-in');
+
+  // Thunder Zap on Kid rival p2 -> 1 gentle sparkly row + freezes ONLY caster p1 & target p2 (not p3!)
+  M.setManualTarget(m, 'p1', 'p2');
+  const tz = M.useSkill(m, 'p1', 1);
+  assertEqual(tz.ok, true, 'Thunder Zap fires');
+  assertEqual(tz.targetId, 'p2', 'Thunder Zap hits targeted Kid rival');
+  assertEqual(B.getPendingGarbageTotal(m.players[1].board), 1, 'Kid rival receives 1 gentle sparkly row from Thunder Zap');
+  assert(m.players[1].board.thunderFlashTimer > 0, 'Target board flashes golden lightning');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), true, 'Caster frozen by offensive cut-in');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), true, 'Target frozen by offensive cut-in');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p3'), false, '3rd player in 3-4P match is NOT frozen');
+
+  // Fast cut-in toggle finishes in ~0.42s
+  m.skillCutIns = 'fast';
+  m.cutIns = [];
+  m.players[0].skillCooldowns = [0, 0];
+  M.useSkill(m, 'p1', 0);
+  assert(m.cutIns[0].duration < 0.5, 'Fast cut-in duration is snappy (< 0.5s)');
+});
+
+test('test_v20_coop_boss_mode_full_flow', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    gameMode: 'coop_boss',
+    arena: 'arctic_pairs',
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'kid', skills: ['rainbow_beam', 'meteor_bump'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2021,
+  });
+  assertEqual(m.mode, 'coop_boss', 'Co-op Boss mode active');
+  assert(m.boss && m.boss.hp === m.boss.maxHp && m.boss.maxHp > 80, 'Slime King starts at full HP');
+  assert(m.teamHearts >= 4, 'Shared Team Golden Hearts initialized');
+
+  // Line clear deals Boss damage, triggers hit wobble, and fills Starlight Zone meter
+  const b1 = m.players[0].board;
+  for (let x = 0; x < C.COLS; x++) b1.grid[C.TOTAL_ROWS - 1][x] = x === 4 ? 0 : 1;
+  b1.active = { type: 'H1', rot: 0, x: 3, y: C.BUFFER_ROWS };
+  const hpBefore = m.boss.hp;
+  M.applyPlayerAction(m, 'p1', 'hard');
+  assert(m.boss.hp < hpBefore, 'Clearing a line damages Slime King');
+  assert(m.boss.hitTimer > 0, 'Slime King enters dizzy hit wobble reaction');
+  assert(m.starlightMeter > 0, 'Starlight Zone meter advances on line clears');
+  assert(m.players[0].bossDamage > 0, 'Tracks per-player Boss damage');
+
+  // Filling Starlight Zone activates 6s burst with gentler speed & double damage
+  M.advanceStarlightMeter(m, 100);
+  assert(m.starlightZoneTimer >= 5.5, 'Starlight Zone triggers ~6s burst');
+  assert(m.players[0].board.starlightSpeedMult > 1.2, 'Starlight Zone grants gentler piece speed');
+  const dmgBefore = m.boss.hp;
+  M.dealBossDamage(m, m.players[0], 10);
+  assertEqual(dmgBefore - m.boss.hp, 20, 'Starlight Zone deals double damage to Slime King');
+
+  // Team Rescue uses 1 shared Team Heart and sweeps bottom half of board
+  const heartsBefore = m.teamHearts;
+  for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) b1.grid[y][0] = 2;
+  const r = M.handlePlayerTopOut(m, 'p1');
+  assertEqual(r.rescued, true, 'Top-out triggers Team Rescue');
+  assertEqual(m.teamHearts, heartsBefore - 1, 'Team Rescue consumes 1 shared Team Heart');
+  assertEqual(m.players[0].rescuesUsed, 1, 'Tracks per-player rescues');
+
+  // Defeating Slime King finishes match with bossVictory = true
+  M.dealBossDamage(m, m.players[0], m.boss.hp + 50);
+  assertEqual(m.status, 'finished', 'Defeating Slime King ends Co-op match');
+  assertEqual(m.bossVictory, true, 'Marks Co-op Boss victory');
+});
+
+test('test_v20_party_events_and_room_sync', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const Net = require(path.join(ROOT, 'js', 'net.js'));
+
+  const m = M.createMatch({
+    gameMode: 'versus',
+    arena: 'mushroom_forest',
+    partyEventsEnabled: true,
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2022,
+  });
+  assertEqual(m.partyEventsEnabled, true, 'Party events enabled in Versus');
+
+  // Lucky Mystery Tricks discounts tricks by 2 coins
+  M.triggerPartyEvent(m, 'lucky_tricks');
+  assertEqual(M.getTrickCost(m, 'giggle_twist'), 1, 'Giggle Twist discounted from 3 to 1 coin');
+  assertEqual(M.getTrickCost(m, 'mirror_flip'), 8, 'Mirror Flip discounted from 10 to 8 coins');
+
+  // Helper Cube Shower gives every standing player a Golden 1x1 cube next
+  M.triggerPartyEvent(m, 'helper_shower');
+  assertEqual(m.players[0].board.nextQueue[0], 'H1', 'Player 1 gets Golden 1x1 cube');
+  assertEqual(m.players[1].board.nextQueue[0], 'H1', 'Player 2 gets Golden 1x1 cube');
+
+  // Pure Classic disables Party Events
+  const mc = M.createMatch({
+    pureClassic: true,
+    partyEventsEnabled: true,
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+  });
+  assertEqual(mc.partyEventsEnabled, false, 'Pure Classic disables Party Events');
+
+  // Room Code syncs gameMode, arena, and partyEventsEnabled
+  const hub = Net.createMockHub();
+  let guestState = null;
+  const host = Net.createRoomHost({
+    profile: { name: 'Host', petId: 'sparky', difficulty: 'family' },
+    gameMode: 'coop_boss',
+    arena: 'arctic_pairs',
+    partyEventsEnabled: false,
+    transport: hub,
+  });
+  Net.joinRoomGuest({
+    code: host.code,
+    profile: { name: 'Guest', petId: 'rexy', difficulty: 'kid' },
+    transport: hub,
+    onState: (st) => { guestState = st; },
+  });
+  assertEqual(guestState.gameMode, 'coop_boss', 'Room syncs Co-op Boss mode');
+  assertEqual(guestState.arena, 'arctic_pairs', 'Room syncs Arena');
+  host.leave();
 });
 
 // ============================================================================
