@@ -15,6 +15,67 @@
   const OUTLINE = '#4c2b1a';
   const RAINBOW_PALETTE = ['#ff7597', '#ffad47', '#ffe052', '#6ce077', '#4fd2ff', '#c27dff'];
 
+  // v2.4 Performance & Quality State
+  let currentQuality = 'high'; // 'low' | 'medium' | 'high'
+  const QUALITY_CFG = {
+    high:   { maxParticles: 96, bgStep: 1, rivalStep: 2, petIdleStep: 2, cutInGlow: true },
+    medium: { maxParticles: 56, bgStep: 2, rivalStep: 3, petIdleStep: 3, cutInGlow: false },
+    low:    { maxParticles: 24, bgStep: 6, rivalStep: 4, petIdleStep: 5, cutInGlow: false },
+  };
+  let renderFrameCounter = 0;
+  let layoutGeneration = 1;
+
+  // Layout metrics cache (avoids per-frame getBoundingClientRect layout thrashing)
+  const canvasMetricsCache = new WeakMap();
+  // Dirty-state caches per canvas
+  const canvasDirtyCache = new WeakMap();
+  // Offscreen bevelled block sprite cache: key -> HTMLCanvasElement
+  const blockSpriteCache = new Map();
+  // Offscreen wooden frame + inner grid cache: key -> HTMLCanvasElement
+  const boardFrameCache = new Map();
+  // Offscreen static meadow backdrop key
+  let backdropStaticKey = '';
+
+  // Pre-allocated particle pool for zero-GC bursts
+  const PARTICLE_POOL_MAX = 96;
+  const particlePool = [];
+  let activePooledParticles = 0;
+  for (let i = 0; i < PARTICLE_POOL_MAX; i++) {
+    particlePool.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 0.4, size: 3, colour: '#ffe45c' });
+  }
+
+  function setQuality(level) {
+    if (level === 'low' || level === 'medium' || level === 'high') {
+      if (currentQuality !== level) {
+        currentQuality = level;
+        backdropStaticKey = '';
+      }
+    }
+  }
+
+  function getQuality() {
+    return currentQuality;
+  }
+
+  function getQualityConfig() {
+    return QUALITY_CFG[currentQuality] || QUALITY_CFG.high;
+  }
+
+  function getActiveParticleCount() {
+    return activePooledParticles;
+  }
+
+  function beginRenderFrame() {
+    renderFrameCounter = (renderFrameCounter + 1) & 0x3fffffff;
+  }
+
+  function invalidateLayoutCache() {
+    layoutGeneration += 1;
+    backdropStaticKey = '';
+    if (boardFrameCache.size > 6) boardFrameCache.clear();
+    if (blockSpriteCache.size > 120) blockSpriteCache.clear();
+  }
+
   function loadImage(src) {
     return new Promise((resolve) => {
       if (typeof Image === 'undefined') return resolve(null);
@@ -49,20 +110,28 @@
 
   function prepCanvas(canvas) {
     if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width || canvas.width || 1));
-    const h = Math.max(1, Math.round(rect.height || canvas.height || 1));
     const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-    const pw = Math.round(w * dpr);
-    const ph = Math.round(h * dpr);
-    if (canvas.width !== pw || canvas.height !== ph) {
-      canvas.width = pw;
-      canvas.height = ph;
+    let cached = canvasMetricsCache.get(canvas);
+    if (!cached || cached.gen !== layoutGeneration || cached.dpr !== dpr || cached.w <= 1 || cached.h <= 1) {
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width || canvas.width || 1));
+      const h = Math.max(1, Math.round(rect.height || canvas.height || 1));
+      const pw = Math.round(w * dpr);
+      const ph = Math.round(h * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      cached = { ctx, w, h, dpr, pw, ph, gen: layoutGeneration };
+      canvasMetricsCache.set(canvas, cached);
+    } else if (canvas.width !== cached.pw || canvas.height !== cached.ph) {
+      canvas.width = cached.pw;
+      canvas.height = cached.ph;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, w, h };
+    cached.ctx.setTransform(cached.dpr, 0, 0, cached.dpr, 0, 0);
+    return cached;
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -90,81 +159,111 @@
     ctx.closePath();
   }
 
+  function getCachedBlockSprite(size, style, rainbowFill, assets) {
+    if (typeof document === 'undefined') return null;
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    const qSize = Math.max(4, Math.round(size));
+    const fill = rainbowFill || style.fill;
+    const tag = style.isHelper ? 'H' : (style.isBomb ? (assets && assets.fx_spark_bomb ? 'BA' : 'B') : 'N');
+    const key = `${qSize}_${dpr}_${fill}_${tag}`;
+    let sp = blockSpriteCache.get(key);
+    if (sp) return sp;
+
+    sp = document.createElement('canvas');
+    const px = Math.max(4, Math.round(qSize * dpr));
+    sp.width = px;
+    sp.height = px;
+    const sctx = sp.getContext('2d');
+    if (!sctx) return null;
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const pad = Math.max(0.8, qSize * 0.045);
+    const bx = pad;
+    const by = pad;
+    const bs = Math.max(1, qSize - pad * 2);
+    const r = Math.max(1.5, bs * 0.22);
+    const shade = rainbowFill ? 'rgba(76, 43, 26, 0.28)' : style.shade;
+    const highlight = rainbowFill ? 'rgba(255, 255, 255, 0.65)' : style.highlight;
+
+    // Chunky base fill
+    roundRectPath(sctx, bx, by, bs, bs, r);
+    sctx.fillStyle = fill;
+    sctx.fill();
+
+    // Bottom bevel shadow & top-left highlight (baked once into offscreen sprite!)
+    sctx.save();
+    sctx.clip();
+    sctx.fillStyle = shade;
+    sctx.fillRect(bx, by + bs * 0.72, bs, bs * 0.3);
+    sctx.fillRect(bx + bs * 0.80, by, bs * 0.22, bs);
+
+    sctx.fillStyle = highlight;
+    roundRectPath(sctx, bx + bs * 0.1, by + bs * 0.08, bs * 0.74, bs * 0.28, r * 0.7);
+    sctx.fill();
+
+    if (bs > 4) {
+      sctx.fillStyle = 'rgba(255,255,255,0.75)';
+      sctx.beginPath();
+      sctx.ellipse(bx + bs * 0.24, by + bs * 0.22, Math.max(0.5, bs * 0.11), Math.max(0.5, bs * 0.06), -0.45, 0, Math.PI * 2);
+      sctx.fill();
+    }
+    sctx.restore();
+
+    // Crisp warm dark-brown storybook outline
+    roundRectPath(sctx, bx, by, bs, bs, r);
+    sctx.lineWidth = Math.max(1.2, Math.min(2.2, qSize * 0.095));
+    sctx.strokeStyle = OUTLINE;
+    sctx.stroke();
+
+    if (style.isHelper) {
+      drawStar(sctx, qSize / 2, qSize / 2, bs * 0.28, bs * 0.11, 4);
+      sctx.fillStyle = '#ffffff';
+      sctx.fill();
+      sctx.lineWidth = 1;
+      sctx.strokeStyle = OUTLINE;
+      sctx.stroke();
+    } else if (style.isBomb) {
+      if (assets && assets.fx_spark_bomb) {
+        const ms = qSize * 1.1;
+        sctx.drawImage(assets.fx_spark_bomb, (qSize - ms) / 2, (qSize - ms) / 2, ms, ms);
+      } else {
+        drawStar(sctx, qSize / 2, qSize / 2, bs * 0.32, bs * 0.14, 5);
+        sctx.fillStyle = '#fffbe0';
+        sctx.fill();
+        sctx.lineWidth = 1.1;
+        sctx.strokeStyle = OUTLINE;
+        sctx.stroke();
+      }
+    }
+
+    if (blockSpriteCache.size > 140) blockSpriteCache.clear();
+    blockSpriteCache.set(key, sp);
+    return sp;
+  }
+
   function drawBlock(ctx, x, y, size, style, opts) {
     if (!size || size < 3) return;
     const o = opts || {};
+    const sp = getCachedBlockSprite(size, style, o.rainbowFill || null, o.assets || null);
+    if (sp) {
+      if (o.squish && o.squish > 0) {
+        const sq = Math.sin(o.squish * Math.PI) * 0.14;
+        const sw = size * (1 + sq);
+        const sh = size * (1 - sq);
+        ctx.drawImage(sp, x + (size - sw) * 0.5, y + (size - sh), sw, sh);
+      } else {
+        ctx.drawImage(sp, x, y, size, size);
+      }
+      return;
+    }
     const pad = Math.max(0.8, size * 0.045);
-    const bx = x + pad;
-    const by = y + pad;
     const bs = Math.max(1, size - pad * 2);
-    const r = Math.max(1.5, bs * 0.22);
-
-    ctx.save();
-    if (o.squish && o.squish > 0) {
-      const sq = Math.sin(o.squish * Math.PI) * 0.14;
-      ctx.translate(x + size / 2, y + size);
-      ctx.scale(1 + sq, 1 - sq);
-      ctx.translate(-(x + size / 2), -(y + size));
-    }
-
-    const fill = o.rainbowFill || style.fill;
-    const shade = o.rainbowFill ? 'rgba(76, 43, 26, 0.28)' : style.shade;
-    const highlight = o.rainbowFill ? 'rgba(255, 255, 255, 0.65)' : style.highlight;
-
-    // Chunky base fill
-    roundRectPath(ctx, bx, by, bs, bs, r);
-    ctx.fillStyle = fill;
+    roundRectPath(ctx, x + pad, y + pad, bs, bs, Math.max(1.5, bs * 0.22));
+    ctx.fillStyle = o.rainbowFill || style.fill;
     ctx.fill();
-
-    // Bottom bevel shadow
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = shade;
-    ctx.fillRect(bx, by + bs * 0.72, bs, bs * 0.3);
-    ctx.fillRect(bx + bs * 0.80, by, bs * 0.22, bs);
-
-    // Glossy top-left bevel highlight
-    ctx.fillStyle = highlight;
-    roundRectPath(ctx, bx + bs * 0.1, by + bs * 0.08, bs * 0.74, bs * 0.28, r * 0.7);
-    ctx.fill();
-
-    // Specular pill dot
-    if (bs > 4) {
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.beginPath();
-      ctx.ellipse(bx + bs * 0.24, by + bs * 0.22, Math.max(0.5, bs * 0.11), Math.max(0.5, bs * 0.06), -0.45, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Crisp warm dark-brown storybook outline
-    roundRectPath(ctx, bx, by, bs, bs, r);
-    ctx.lineWidth = Math.max(1.2, Math.min(2.2, size * 0.095));
+    ctx.lineWidth = 1.5;
     ctx.strokeStyle = OUTLINE;
     ctx.stroke();
-
-    // Helper 1x1 star emblem or Spark Bomb emblem
-    if (style.isHelper) {
-      drawStar(ctx, x + size / 2, y + size / 2, bs * 0.28, bs * 0.11, 4);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = OUTLINE;
-      ctx.stroke();
-    } else if (style.isBomb) {
-      if (o.assets && o.assets.fx_spark_bomb) {
-        const ms = size * 1.25;
-        ctx.drawImage(o.assets.fx_spark_bomb, x + size / 2 - ms / 2, y + size / 2 - ms / 2, ms, ms);
-      } else {
-        drawStar(ctx, x + size / 2, y + size / 2, bs * 0.32, bs * 0.14, 5);
-        ctx.fillStyle = '#fffbe0';
-        ctx.fill();
-        ctx.lineWidth = 1.1;
-        ctx.strokeStyle = OUTLINE;
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
   }
 
   // Helper: Draw a unified smooth jelly/slime silhouette with crisp outer outline and ZERO inner overlapping circle lines
@@ -204,47 +303,118 @@
     const by = y + pad;
     const bs = Math.max(1, size - pad * 2);
     const r = Math.max(1.5, bs * 0.22);
-    const pulse = 0.72 + Math.sin(timeSec * 5.2) * 0.18;
+    const pulse = 0.76 + Math.sin(timeSec * 5.2) * 0.16;
 
     ctx.save();
     roundRectPath(ctx, bx, by, bs, bs, r);
     ctx.fillStyle = style.glow || 'rgba(255, 224, 110, 0.35)';
-    ctx.globalAlpha = 0.36 * pulse;
+    ctx.globalAlpha = 0.34 * pulse;
     ctx.fill();
 
+    // Soft outer glow stroke (zero shadowBlur cost!)
+    ctx.globalAlpha = 0.38 * pulse;
+    ctx.lineWidth = Math.max(3.2, size * 0.18);
+    ctx.strokeStyle = style.fill || '#ffd94a';
+    ctx.stroke();
+
+    // Crisp inner highlight rim
     ctx.globalAlpha = 0.95 * pulse;
-    ctx.lineWidth = Math.max(1.8, size * 0.1);
+    ctx.lineWidth = Math.max(1.8, size * 0.095);
     ctx.strokeStyle = style.highlight || '#fff7cf';
-    ctx.shadowColor = style.fill || '#ffd94a';
-    ctx.shadowBlur = 7;
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawWoodenFrame(ctx, fx, fy, fw, fh, frameW, dangerLevel, timeSec) {
-    ctx.save();
-    // Soft diorama drop shadow
-    ctx.shadowColor = 'rgba(42, 22, 10, 0.42)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 5;
+  function getCachedBoardFrame(fw, fh, frameW, gridW, gridH, cell) {
+    if (typeof document === 'undefined') return null;
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    const pad = 8;
+    const key = `${fw}_${fh}_${frameW}_${cell}_${dpr}`;
+    let cached = boardFrameCache.get(key);
+    if (cached) return cached;
 
-    const grad = ctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
+    const c = document.createElement('canvas');
+    c.width = Math.round((fw + pad * 2) * dpr);
+    c.height = Math.round((fh + pad * 2) * dpr);
+    const fctx = c.getContext('2d');
+    if (!fctx) return null;
+    fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const fx = pad;
+    const fy = pad;
+    const gx = fx + frameW;
+    const gy = fy + frameW;
+
+    fctx.save();
+    fctx.fillStyle = 'rgba(42, 22, 10, 0.32)';
+    roundRectPath(fctx, fx + 1, fy + 5, fw, fh, 14);
+    fctx.fill();
+
+    const grad = fctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
     grad.addColorStop(0, '#d8924d');
     grad.addColorStop(0.5, '#b66c31');
     grad.addColorStop(1, '#8c4c1f');
+    roundRectPath(fctx, fx, fy, fw, fh, 13);
+    fctx.fillStyle = grad;
+    fctx.fill();
 
-    roundRectPath(ctx, fx, fy, fw, fh, 13);
-    ctx.fillStyle = grad;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
+    roundRectPath(fctx, fx + 2, fy + 2, fw - 4, fh - 4, 11);
+    fctx.lineWidth = 2;
+    fctx.strokeStyle = 'rgba(255, 229, 179, 0.55)';
+    fctx.stroke();
 
-    // Inner bevel shine
-    roundRectPath(ctx, fx + 2, fy + 2, fw - 4, fh - 4, 11);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255, 229, 179, 0.55)';
-    ctx.stroke();
+    roundRectPath(fctx, fx, fy, fw, fh, 13);
+    fctx.lineWidth = 2.6;
+    fctx.strokeStyle = OUTLINE;
+    fctx.stroke();
 
-    // Danger glow halo around wooden frame
+    const inset = frameW * 0.5;
+    const rivets = [
+      [fx + inset, fy + inset],
+      [fx + fw - inset, fy + inset],
+      [fx + inset, fy + fh - inset],
+      [fx + fw - inset, fy + fh - inset],
+    ];
+    for (let i = 0; i < rivets.length; i++) {
+      fctx.beginPath();
+      fctx.arc(rivets[i][0], rivets[i][1], Math.max(2.3, frameW * 0.24), 0, Math.PI * 2);
+      fctx.fillStyle = '#ffe082';
+      fctx.fill();
+      fctx.lineWidth = 1.2;
+      fctx.strokeStyle = OUTLINE;
+      fctx.stroke();
+    }
+
+    roundRectPath(fctx, gx, gy, gridW, gridH, 5);
+    const bgGrad = fctx.createLinearGradient(gx, gy, gx, gy + gridH);
+    bgGrad.addColorStop(0, '#2a2138');
+    bgGrad.addColorStop(1, '#1d1629');
+    fctx.fillStyle = bgGrad;
+    fctx.fill();
+
+    fctx.strokeStyle = 'rgba(255, 240, 210, 0.08)';
+    fctx.lineWidth = 1;
+    fctx.beginPath();
+    for (let col = 1; col < C.COLS; col++) {
+      const lx = gx + col * cell + 0.5;
+      fctx.moveTo(lx, gy);
+      fctx.lineTo(lx, gy + gridH);
+    }
+    for (let row = 1; row < C.VISIBLE_ROWS; row++) {
+      const ly = gy + row * cell + 0.5;
+      fctx.moveTo(gx, ly);
+      fctx.lineTo(gx + gridW, ly);
+    }
+    fctx.stroke();
+    fctx.restore();
+
+    if (boardFrameCache.size > 6) boardFrameCache.clear();
+    cached = { canvas: c, pad, w: fw + pad * 2, h: fh + pad * 2 };
+    boardFrameCache.set(key, cached);
+    return cached;
+  }
+
+  function drawWoodenFrameDynamic(ctx, fx, fy, fw, fh, frameW, dangerLevel, timeSec) {
     if (dangerLevel === 'red' || dangerLevel === 'amber') {
       const pulse = 0.5 + 0.5 * Math.sin(timeSec * (dangerLevel === 'red' ? 7 : 4));
       roundRectPath(ctx, fx, fy, fw, fh, 13);
@@ -255,46 +425,18 @@
       ctx.stroke();
     }
 
-    // Crisp outer dark-brown outline
-    roundRectPath(ctx, fx, fy, fw, fh, 13);
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = OUTLINE;
-    ctx.stroke();
-
-    // 4 cute brass wooden frame corner rivets
     const inset = frameW * 0.5;
-    const rivets = [
-      [fx + inset, fy + inset],
-      [fx + fw - inset, fy + inset],
-      [fx + inset, fy + fh - inset],
-      [fx + fw - inset, fy + fh - inset],
-    ];
-    for (let i = 0; i < rivets.length; i++) {
-      ctx.beginPath();
-      ctx.arc(rivets[i][0], rivets[i][1], Math.max(2.3, frameW * 0.24), 0, Math.PI * 2);
-      ctx.fillStyle = '#ffe082';
-      ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = OUTLINE;
-      ctx.stroke();
-    }
-
-    // Warm lantern gems embedded along left & right wooden rails (pulse amber/red on high stack)
     const gemPulse = dangerLevel === 'red'
       ? 0.55 + 0.45 * Math.sin(timeSec * 8.5)
       : dangerLevel === 'amber'
         ? 0.55 + 0.45 * Math.sin(timeSec * 4.8)
         : 0.72 + 0.28 * Math.sin(timeSec * 2.2);
-    const gemFill = dangerLevel === 'red'
-      ? '#ff4d63'
+    const gemFill = dangerLevel === 'red' ? '#ff4d63' : (dangerLevel === 'amber' ? '#ffb72b' : '#ffe26a');
+    const gemHalo = dangerLevel === 'red'
+      ? `rgba(255, 70, 92, ${0.28 + 0.2 * gemPulse})`
       : dangerLevel === 'amber'
-        ? '#ffb72b'
-        : '#ffe26a';
-    const gemGlow = dangerLevel === 'red'
-      ? `rgba(255, 70, 92, ${0.65 + 0.35 * gemPulse})`
-      : dangerLevel === 'amber'
-        ? `rgba(255, 184, 42, ${0.55 + 0.35 * gemPulse})`
-        : `rgba(255, 224, 102, ${0.42 + 0.25 * gemPulse})`;
+        ? `rgba(255, 184, 42, ${0.24 + 0.18 * gemPulse})`
+        : `rgba(255, 224, 102, ${0.2 + 0.14 * gemPulse})`;
     const gemPositions = [
       [fx + inset, fy + fh * 0.28],
       [fx + fw - inset, fy + fh * 0.28],
@@ -304,9 +446,10 @@
     const gemR = Math.max(3.0, frameW * 0.34);
     for (let i = 0; i < gemPositions.length; i++) {
       const [gx0, gy0] = gemPositions[i];
-      ctx.save();
-      ctx.shadowColor = gemGlow;
-      ctx.shadowBlur = dangerLevel === 'green' ? 6 : 11 * gemPulse;
+      ctx.beginPath();
+      ctx.arc(gx0, gy0, gemR * 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = gemHalo;
+      ctx.fill();
       ctx.beginPath();
       ctx.arc(gx0, gy0, gemR, 0, Math.PI * 2);
       ctx.fillStyle = gemFill;
@@ -314,25 +457,31 @@
       ctx.lineWidth = 1.3;
       ctx.strokeStyle = OUTLINE;
       ctx.stroke();
-      ctx.shadowBlur = 0;
       ctx.beginPath();
       ctx.arc(gx0 - gemR * 0.28, gy0 - gemR * 0.28, gemR * 0.32, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.fill();
-      ctx.restore();
     }
-    ctx.restore();
   }
 
-  function renderMeadowBackdrop(canvas, timeSec, reducedMotion, sunsetFever, arenaId) {
+  function renderMeadowBackdrop(canvas, timeSec, reducedMotion, sunsetFever, arenaId, forceRedraw) {
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
-    ctx.clearRect(0, 0, w, h);
-    const t = reducedMotion ? 0 : timeSec;
     const arena = arenaId || 'windmill_meadow';
+    const qCfg = getQualityConfig();
+    const isStatic = reducedMotion || currentQuality === 'low';
+    const staticKey = `${w}x${h}_${arena}_${sunsetFever ? 1 : 0}_${currentQuality}`;
 
-    // Warm sunset sky wash during Final 45-Second Sunset Fever
+    if (isStatic && !forceRedraw && backdropStaticKey === staticKey) return;
+    if (!isStatic && !forceRedraw && qCfg.bgStep > 1 && (renderFrameCounter % qCfg.bgStep) !== 0 && backdropStaticKey === staticKey) {
+      return;
+    }
+    backdropStaticKey = staticKey;
+
+    ctx.clearRect(0, 0, w, h);
+    const t = isStatic ? 0 : timeSec;
+
     if (sunsetFever) {
       const sunGrad = ctx.createLinearGradient(0, 0, 0, h * 0.78);
       sunGrad.addColorStop(0, 'rgba(255, 118, 66, 0.42)');
@@ -345,50 +494,52 @@
     const isDesktop = w >= 900;
 
     if (arena === 'arctic_pairs') {
-      // Gentle drifting snowflakes across Arctic Pairs
-      const flakes = isDesktop ? 34 : 22;
+      const flakes = currentQuality === 'low' ? 8 : (currentQuality === 'medium' ? (isDesktop ? 20 : 12) : (isDesktop ? 28 : 16));
       for (let i = 0; i < flakes; i++) {
         const seed = i * 2.13 + 0.7;
         const speedY = 16 + (i % 5) * 6;
         const sx = ((seed * 113.7 + Math.sin(t * 0.8 + seed) * 26 + t * 5) % (w + 20) + (w + 20)) % (w + 20) - 10;
         const sy = ((seed * 97.1 + t * speedY) % (h + 20)) - 10;
-        const r = 2.0 + (i % 3) * 1.4;
-        ctx.save();
-        ctx.globalAlpha = 0.48 + 0.38 * (0.5 + 0.5 * Math.sin(t * 2.2 + seed));
+        const r = 2.0 + (i % 3) * 1.3;
+        const a = 0.48 + 0.38 * (0.5 + 0.5 * Math.sin(t * 2.2 + seed));
+        ctx.globalAlpha = a * 0.35;
+        ctx.fillStyle = '#b8ecff';
+        ctx.beginPath();
+        ctx.arc(sx, sy, r * 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = a;
         ctx.fillStyle = '#ffffff';
-        ctx.shadowColor = '#b8ecff';
-        ctx.shadowBlur = 5;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
+      ctx.globalAlpha = 1;
       return;
     }
 
     if (arena === 'mushroom_forest') {
-      // Soft glowing fireflies drifting across Mushroom Forest
-      const flies = isDesktop ? 26 : 16;
+      const flies = currentQuality === 'low' ? 6 : (currentQuality === 'medium' ? (isDesktop ? 16 : 10) : (isDesktop ? 22 : 13));
       for (let i = 0; i < flies; i++) {
         const seed = i * 1.91 + 0.4;
         const sx = ((seed * 149.3 + Math.sin(t * 0.65 + seed * 2) * 34 + t * 4) % (w + 24) + (w + 24)) % (w + 24) - 12;
         const sy = ((seed * 107.7 + Math.cos(t * 0.55 + seed) * 28) % (h * 0.88)) + h * 0.06;
         const glow = 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(t * 2.8 + seed * 3.7));
-        const r = 2.2 + (i % 3) * 1.2;
-        ctx.save();
+        const r = 2.2 + (i % 3) * 1.1;
+        ctx.globalAlpha = glow * 0.25;
+        ctx.fillStyle = i % 3 === 0 ? '#78ff6e' : '#ffd94a';
+        ctx.beginPath();
+        ctx.arc(sx, sy, r * 2.8, 0, Math.PI * 2);
+        ctx.fill();
         ctx.globalAlpha = glow * 0.85;
         ctx.fillStyle = i % 3 === 0 ? '#b8ff9e' : '#ffe878';
-        ctx.shadowColor = i % 3 === 0 ? '#78ff6e' : '#ffd94a';
-        ctx.shadowBlur = 12;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
+      ctx.globalAlpha = 1;
       return;
     }
 
-    // Gently turning storybook windmill blades tucked into the upper-left meadow sky
     const wx = isDesktop ? w * 0.26 : w * 0.12;
     const wy = isDesktop ? h * 0.17 : h * 0.20;
     const bladeLen = isDesktop ? 56 : 36;
@@ -398,14 +549,12 @@
     for (let i = 0; i < 4; i++) {
       ctx.save();
       ctx.rotate((i * Math.PI) / 2);
-      // Warm wooden sail arm
       ctx.strokeStyle = 'rgba(122, 68, 30, 0.55)';
       ctx.lineWidth = isDesktop ? 3.2 : 2.4;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(0, -bladeLen);
       ctx.stroke();
-      // Cream lattice sail
       ctx.fillStyle = 'rgba(255, 248, 224, 0.58)';
       ctx.strokeStyle = 'rgba(116, 66, 30, 0.45)';
       ctx.lineWidth = 1.4;
@@ -414,7 +563,6 @@
       ctx.stroke();
       ctx.restore();
     }
-    // Windmill hub
     ctx.beginPath();
     ctx.arc(0, 0, isDesktop ? 5.5 : 4, 0, Math.PI * 2);
     ctx.fillStyle = '#ffe082';
@@ -424,21 +572,19 @@
     ctx.stroke();
     ctx.restore();
 
-    // Soft drifting sunlit sparkles across the meadow
-    const count = isDesktop ? 18 : 11;
+    const count = currentQuality === 'low' ? 5 : (currentQuality === 'medium' ? (isDesktop ? 12 : 7) : (isDesktop ? 16 : 9));
     for (let i = 0; i < count; i++) {
       const seed = i * 1.73 + 0.5;
       const sx = ((seed * 137.5 + t * (8 + (i % 4) * 3)) % (w + 24)) - 12;
       const sy = ((seed * 89.3 + Math.sin(t * 0.9 + seed) * 14) % (h * 0.85)) + h * 0.06;
       const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.4 + seed * 3.1));
-      const r = 2.6 + (i % 3) * 1.3;
-      ctx.save();
+      const r = 2.6 + (i % 3) * 1.2;
       ctx.globalAlpha = twinkle * 0.7;
       drawStar(ctx, sx, sy, r * 1.4, r * 0.48, 4);
       ctx.fillStyle = i % 2 === 0 ? '#fff9cc' : '#ffe37a';
       ctx.fill();
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
   function renderMainBoard(canvas, player, assets, timeSec, opts) {
@@ -483,35 +629,23 @@
       ctx.translate(-(gx + gridW / 2), -(gy + gridH / 2));
     }
 
-    drawWoodenFrame(ctx, fx, fy, fw, fh, frameW, B.getDangerLevel(board), timeSec);
+    const frameSprite = getCachedBoardFrame(fw, fh, frameW, gridW, gridH, cell);
+    if (frameSprite) {
+      ctx.drawImage(frameSprite.canvas, fx - frameSprite.pad, fy - frameSprite.pad, frameSprite.w, frameSprite.h);
+    } else {
+      roundRectPath(ctx, fx, fy, fw, fh, 13);
+      ctx.fillStyle = '#b66c31';
+      ctx.fill();
+      roundRectPath(ctx, gx, gy, gridW, gridH, 5);
+      ctx.fillStyle = '#231b31';
+      ctx.fill();
+    }
+    drawWoodenFrameDynamic(ctx, fx, fy, fw, fh, frameW, B.getDangerLevel(board), timeSec);
 
-    // Inner storybook board recess
+    // Clip to inner storybook board recess
     ctx.save();
     roundRectPath(ctx, gx, gy, gridW, gridH, 5);
-    const bgGrad = ctx.createLinearGradient(gx, gy, gx, gy + gridH);
-    bgGrad.addColorStop(0, '#2a2138');
-    bgGrad.addColorStop(1, '#1d1629');
-    ctx.fillStyle = bgGrad;
-    ctx.fill();
     ctx.clip();
-
-    // Subtle column & row grid lines
-    ctx.strokeStyle = 'rgba(255, 240, 210, 0.08)';
-    ctx.lineWidth = 1;
-    for (let c = 1; c < C.COLS; c++) {
-      const lx = gx + c * cell + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(lx, gy);
-      ctx.lineTo(lx, gy + gridH);
-      ctx.stroke();
-    }
-    for (let r = 1; r < C.VISIBLE_ROWS; r++) {
-      const ly = gy + r * cell + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(gx, ly);
-      ctx.lineTo(gx + gridW, ly);
-      ctx.stroke();
-    }
 
     // Apply Mirror Flip visual transform inside grid clip
     const mirrored = board.mirrorFlipTimer > 0;
@@ -612,9 +746,29 @@
       const row = board.grid[gyIdx];
       const sc = scrambleMap[vy];
       const dropY = (rowBounceCutoff >= 0 && vy <= rowBounceCutoff) ? rowBouncePx : 0;
+      // Bug 7: Detect garbage rows so the open gap hole is unmistakably empty/recessed at a glance
+      let garbageCount = 0;
+      for (let k = 0; k < C.COLS; k++) {
+        if (row[k] === 9) garbageCount++;
+      }
+      const isGarbageRow = garbageCount >= 4;
       for (let x = 0; x < C.COLS; x++) {
         const code = row[x];
-        if (!code) continue;
+        if (!code) {
+          if (isGarbageRow) {
+            const hx = gx + x * cell + (sc ? sc.slideX : 0);
+            const hy = gy + vy * cell + sweepDropPx + dropY + garbageRisePx + (sc ? sc.rippleY : 0);
+            ctx.fillStyle = 'rgba(9, 6, 16, 0.84)';
+            roundRectPath(ctx, hx + 1.5, hy + 1.5, cell - 3, cell - 3, 4);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255, 232, 160, 0.48)';
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash([3, 2.5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          continue;
+        }
         const style = C.CODE_TO_STYLE[code] || C.GARBAGE_STYLE;
         const isPainted = !!(board.paintGrid && board.paintGrid[gyIdx] && board.paintGrid[gyIdx][x]);
         const rainbowFill = (rainbowActive || isPainted)
@@ -756,9 +910,9 @@
           aCount++;
         }
       }
-      const leanAngle = (board.moveLean || 0) * 0.085;
+      const leanAngle = (board.moveLean || 0) * 0.055;
       const rs = board.rotSpring || 0;
-      const springAngle = rs > 0 ? Math.sin(rs * Math.PI * 2.2) * rs * 0.22 * (board.rotSpringDir || 1) : 0;
+      const springAngle = rs > 0 ? Math.sin(rs * Math.PI * 2.2) * rs * 0.2 * (board.rotSpringDir || 1) : 0;
       const totalAngle = leanAngle + springAngle;
 
       ctx.save();
@@ -915,50 +1069,49 @@
       ctx.restore();
     }
 
-    // Meteor Bump / Dragon Flame Breath: swoop fx_fire_dragon across board breathing a sweeping arc of flame!
+    // Bug 1 Fix: Meteor Bump — fiery meteor streak + glowing impact embers matching fx_meteor_bump!
     if (board.meteorFx && board.meteorFx.timer > 0 && board.meteorFx.timer <= board.meteorFx.maxTimer) {
       const mfx = board.meteorFx;
-      const mp = 1 - mfx.timer / mfx.maxTimer; // 0 -> 1
+      const mp = 1 - mfx.timer / mfx.maxTimer;
       const stackH = B.getStackHeight(board);
-      const flameY = gy + Math.max(5, C.VISIBLE_ROWS - Math.max(3, stackH)) * cell;
+      const impactY = gy + Math.max(5, C.VISIBLE_ROWS - Math.max(3, stackH)) * cell;
+      const targetX = gx + (mfx.targetCol != null ? mfx.targetCol : 5) * cell;
       ctx.save();
       const fade = mp > 0.8 ? Math.max(0, 1 - (mp - 0.8) / 0.2) : 1;
       ctx.globalAlpha = fade;
-      // Swooping fiery dragon flying right -> left across upper-middle of board!
-      const dx = gx + gridW * (1.15 - mp * 1.35);
-      const dy = flameY - cell * 2.6 + Math.sin(mp * Math.PI * 2) * cell * 0.7;
-      // Sweeping arc of golden-orange flame breath scorching across the stack
-      const arcStartX = dx - cell * 0.8;
-      const arcEndX = Math.max(gx, arcStartX - gridW * 0.65);
-      const fGrad = ctx.createLinearGradient(arcStartX, dy + cell * 0.5, arcEndX, flameY + cell * 1.2);
+      const mx = targetX + gridW * 0.45 * (1 - mp);
+      const my = Math.max(gy, impactY - gridH * 0.48 * (1 - mp));
+      const tailX = mx + cell * 2.8;
+      const tailY = my - cell * 2.6;
+      const fGrad = ctx.createLinearGradient(mx, my, tailX, tailY);
       fGrad.addColorStop(0, '#fff9c4');
       fGrad.addColorStop(0.35, '#ffae33');
       fGrad.addColorStop(0.75, '#ff5722');
       fGrad.addColorStop(1, 'rgba(255, 87, 34, 0)');
       ctx.strokeStyle = fGrad;
-      ctx.lineWidth = cell * (1.35 + Math.sin(mp * 22) * 0.2);
+      ctx.lineWidth = cell * 1.15;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(arcStartX, dy + cell * 0.5);
-      ctx.quadraticCurveTo((arcStartX + arcEndX) / 2, flameY + cell * 1.4, arcEndX, flameY + cell * 0.2);
+      ctx.moveTo(mx, my);
+      ctx.lineTo(tailX, tailY);
       ctx.stroke();
-      // Sizzling ember sparks popping off the stack
-      for (let e = 0; e < 12; e++) {
-        const ex = gx + ((e + 0.5) / 12) * gridW + Math.sin(mp * 14 + e) * 6;
-        const ey = flameY + Math.cos(e * 2.3) * cell * 0.7 - mp * cell * 1.5;
-        drawStar(ctx, ex, ey, 5.2 * (1 - mp * 0.3), 2.1, 4);
+      const emberCount = currentQuality === 'low' ? 6 : 10;
+      for (let e = 0; e < emberCount; e++) {
+        const a = (e / emberCount) * Math.PI * 2 + mp * 2.2;
+        const dist = cell * (0.4 + mp * 2.2);
+        const ex = mx + Math.cos(a) * dist;
+        const ey = my + Math.sin(a) * dist * 0.7;
+        drawStar(ctx, ex, ey, 4.8 * (1 - mp * 0.3), 1.9, 4);
         ctx.fillStyle = e % 2 === 0 ? '#ffe45c' : '#ff6a33';
         ctx.fill();
       }
-      const dImg = (assets && (assets.fx_fire_dragon || assets.fx_meteor_bump));
-      if (dImg) {
-        const ds = cell * 4.4;
+      const mImg = assets && assets.fx_meteor_bump;
+      if (mImg) {
+        const ms = cell * 3.4;
         ctx.save();
-        ctx.translate(dx, dy);
-        ctx.rotate(-0.12 + Math.sin(mp * 12) * 0.08);
-        ctx.shadowColor = '#ff8a47';
-        ctx.shadowBlur = 16;
-        ctx.drawImage(dImg, -ds / 2, -ds / 2, ds, ds);
+        ctx.translate(mx, my);
+        ctx.rotate(-0.35 + mp * 0.5);
+        ctx.drawImage(mImg, -ms / 2, -ms / 2, ms, ms);
         ctx.restore();
       }
       ctx.restore();
@@ -1754,10 +1907,17 @@
     if (!info || !player || !player.board) return;
     const { ctx, w, h } = info;
     const board = player.board;
+    const hasAnim = (board.mysteryRibbonPopTimer || 0) > 0 || (board.frostLockTimer || 0) > 0
+      || (board.giggleTwistFx && board.giggleTwistFx.mode === 'next');
+    const sig = `${w}x${h}_${board.nextQueue[0]}_${board.nextQueue[1]}_${board.nextQueue[2]}_${board.nextInitialRot || 0}_${board.mysteryRibbonRemaining || 0}_${board.mysteryRibbonKid ? 1 : 0}_${hasAnim ? 'A' : 'S'}`;
+    if (!hasAnim && canvasDirtyCache.get(canvas) === sig) return;
+    canvasDirtyCache.set(canvas, sig);
+
     ctx.clearRect(0, 0, w, h);
 
     const slotH = h / 3;
-    const cell = Math.max(8, Math.min(13, Math.floor(Math.min(w * 0.22, slotH * 0.26))));
+    // Bug 7: Larger, easier-to-read NEXT queue piece previews!
+    const cell = Math.max(10, Math.min(16, Math.floor(Math.min(w * 0.27, slotH * 0.34))));
     const ribPopT = board.mysteryRibbonPopTimer > 0
       ? 1 - board.mysteryRibbonPopTimer / (board.mysteryRibbonPopMax || 0.58)
       : 1;
@@ -1894,6 +2054,9 @@
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
+    const sig = `${w}x${h}_${holdType || ''}`;
+    if (canvasDirtyCache.get(canvas) === sig) return;
+    canvasDirtyCache.set(canvas, sig);
     ctx.clearRect(0, 0, w, h);
     if (!holdType) return;
     const cell = Math.max(7, Math.min(12, Math.floor(Math.min(w, h) * 0.24)));
@@ -1903,6 +2066,13 @@
   function renderPetStage(canvas, player, assets, timeSec) {
     const info = prepCanvas(canvas);
     if (!info || !player) return;
+    const isBusy = (player.petCastTimer || 0) > 0 || (player.petAtkTimer || 0) > 0
+      || (player.petHopTimer || 0) > 0 || (player.petDanceTimer || 0) > 0 || (player.petRecoilTimer || 0) > 0;
+    const qCfg = getQualityConfig();
+    if (!isBusy && qCfg.petIdleStep > 1 && (renderFrameCounter % qCfg.petIdleStep) !== 0 && canvasDirtyCache.get(canvas) === `${info.w}x${info.h}_${player.petId}`) {
+      return;
+    }
+    canvasDirtyCache.set(canvas, `${info.w}x${info.h}_${player.petId}`);
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
 
@@ -2080,9 +2250,27 @@
     ctx.restore();
   }
 
-  function renderRivalBoard(canvas, player, timeSec) {
+  function renderRivalBoard(canvas, player, timeSec, rivalIndex) {
     const info = prepCanvas(canvas);
     if (!info || !player || !player.board) return;
+    const qCfg = getQualityConfig();
+    const idx = rivalIndex || 0;
+    const board = player.board;
+    const hasFx = !!(
+      (board.meteorFx && board.meteorFx.timer > 0) ||
+      board.thunderFlashTimer > 0 ||
+      board.slimeSplatTimer > 0 ||
+      player.rescueFlashTimer > 0
+    );
+    const lastState = canvasDirtyCache.get(canvas);
+    if (lastState && lastState.w === info.w && lastState.h === info.h && !hasFx) {
+      if ((renderFrameCounter + idx) % qCfg.rivalStep !== 0) return;
+      const quickSig = `${player.ko ? 1 : 0}_${board.piecesPlaced || 0}_${board.linesClearedTotal || 0}_${board.active ? `${board.active.x},${board.active.y},${board.active.rot}` : 'n'}_${board.bubbleShield ? 1 : 0}_${board.frostLockTimer > 0 ? 1 : 0}_${board.mirrorFlipTimer > 0 ? 1 : 0}`;
+      if (lastState.sig === quickSig && !player.remoteSilhouette) return;
+      lastState.sig = quickSig;
+    } else {
+      canvasDirtyCache.set(canvas, { w: info.w, h: info.h, sig: '' });
+    }
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
 
@@ -2109,7 +2297,6 @@
       }
     }
 
-    const board = player.board;
     if (board.meteorFx && board.meteorFx.timer > 0) {
       const mp = 1 - board.meteorFx.timer / board.meteorFx.maxTimer;
       ctx.save();
@@ -2183,6 +2370,22 @@
   }
 
   function renderSpellArcs(canvas, spellArcs, impactBursts, flyingCoins, anchors, timeSec, extraFx) {
+    const hasAny = Boolean(
+      (spellArcs && spellArcs.length) ||
+      (impactBursts && impactBursts.length) ||
+      (flyingCoins && flyingCoins.length) ||
+      (extraFx && extraFx.bossDamagePopups && extraFx.bossDamagePopups.length) ||
+      (extraFx && extraFx.bossSplashParticles && extraFx.bossSplashParticles.length) ||
+      (extraFx && extraFx.victoryConfetti && extraFx.victoryConfetti.length)
+    );
+    if (!hasAny) {
+      if (canvasDirtyCache.get(canvas) === 'empty') return;
+      const info = prepCanvas(canvas);
+      if (info) info.ctx.clearRect(0, 0, info.w, info.h);
+      canvasDirtyCache.set(canvas, 'empty');
+      return;
+    }
+    canvasDirtyCache.set(canvas, 'active');
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
@@ -2469,11 +2672,18 @@
   }
 
   function renderSkillCutIn(canvas, match, localId, assets, timeSec) {
+    if (!match || !match.cutIns || !match.cutIns.length) {
+      if (canvasDirtyCache.get(canvas) === 'empty') return;
+      const info = prepCanvas(canvas);
+      if (info) info.ctx.clearRect(0, 0, info.w, info.h);
+      canvasDirtyCache.set(canvas, 'empty');
+      return;
+    }
+    canvasDirtyCache.set(canvas, 'active');
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
-    if (!match || !match.cutIns || !match.cutIns.length) return;
 
     // Pick the most recent cut-in relevant to the local player (or any team skill in Co-op Boss)
     let cutIn = null;
@@ -2508,19 +2718,17 @@
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Glossy storybook compact callout pill
+    // Glossy storybook compact callout pill (zero shadowBlur!)
     const grad = ctx.createLinearGradient(px, py, px + pillW, py + pillH);
     grad.addColorStop(0, '#fff9e6');
     grad.addColorStop(0.55, cutIn.colour || '#ffd94a');
     grad.addColorStop(1, '#fff4b8');
-    ctx.shadowColor = 'rgba(42, 22, 10, 0.42)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 4;
+    roundRectPath(ctx, px + 1, py + 4, pillW, pillH, pillH / 2);
+    ctx.fillStyle = 'rgba(42, 22, 10, 0.28)';
+    ctx.fill();
     roundRectPath(ctx, px, py, pillW, pillH, pillH / 2);
     ctx.fillStyle = grad;
     ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
     ctx.lineWidth = 3;
     ctx.strokeStyle = OUTLINE;
     ctx.stroke();
@@ -2559,6 +2767,11 @@
 
   return {
     loadAssets,
+    beginRenderFrame,
+    invalidateLayoutCache,
+    setQuality,
+    getQuality,
+    getActiveParticleCount,
     renderMeadowBackdrop,
     renderMainBoard,
     renderNextQueue,

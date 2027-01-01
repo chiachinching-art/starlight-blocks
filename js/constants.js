@@ -408,9 +408,9 @@
       chargeLines: 6,
       target: 'rival',
       colour: '#ff8a47',
-      fxAsset: 'fx_fire_dragon',
-      bannerText: 'DRAGON FLAME!',
-      desc: 'Swoops a fiery chibi dragon across a rival to pop 2 sizzling rows (Kid: 1 row).',
+      fxAsset: 'fx_meteor_bump',
+      bannerText: 'METEOR BUMP!',
+      desc: 'Drops a fiery meteor across a rival to pop 2 sizzling rows (Kid: 1 row).',
     },
     slime_splat: {
       id: 'slime_splat',

@@ -376,6 +376,14 @@
 
         <div class="setting-item">
           <div>
+            <div class="setting-name">Graphics Quality</div>
+            <div class="setting-desc">Auto adjusts for smooth 60–120 FPS</div>
+          </div>
+          <button type="button" id="toggleQualityBtn" class="mini-pill active">Auto (High)</button>
+        </div>
+
+        <div class="setting-item">
+          <div>
             <div class="setting-name">Sound Effects</div>
             <div class="setting-desc">Cosy wooden clicks &amp; chimes</div>
           </div>
@@ -460,6 +468,9 @@
         <p class="rotate-gate-desc">Starlight Blocks plays best upright on phones — rotate your screen to jump straight back in!</p>
       </div>
     </div>
+
+    <!-- Toggleable Performance Overlay (?perf=1 or Ctrl+Shift+P) -->
+    <aside id="perfOverlay" class="perf-overlay hidden" aria-label="Performance Monitor"></aside>
   </div>
 
   <script src="js/constants.js"></script>

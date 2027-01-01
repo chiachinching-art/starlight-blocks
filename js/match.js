@@ -832,12 +832,14 @@
     return res;
   }
 
-  function applyPlayerAction(match, playerId, action) {
-    if (match.status !== 'playing') return { ok: false };
-    if ((match.countdownTimer || 0) > 0.4) return { ok: false };
-    if (isPlayerFrozenByCutIn(match, playerId)) return { ok: false, reason: 'cutin_frozen' };
-    const p = getPlayer(match, playerId);
-    if (!p || p.ko) return { ok: false };
+  function bufferPlayerAction(board, action) {
+    if (!board) return;
+    if (!board.inputBuffer) board.inputBuffer = [];
+    if (board.inputBuffer.length >= 6) board.inputBuffer.shift();
+    board.inputBuffer.push({ action, ttl: 0.24 });
+  }
+
+  function applyPlayerActionNow(match, p, action) {
     const mirrored = p.board.mirrorFlipTimer > 0;
     if (action === 'left') {
       const ok = B.movePiece(p.board, mirrored ? 1 : -1, 0);
@@ -870,6 +872,32 @@
       return { ok: true, action, lockResult: res };
     }
     return { ok: false };
+  }
+
+  function flushInputBuffer(match, p) {
+    if (!p || p.ko || !p.board || !p.board.inputBuffer || !p.board.inputBuffer.length) return;
+    if (!p.board.active || (p.board.hitPauseTimer || 0) > 0) return;
+    const queue = p.board.inputBuffer.splice(0, p.board.inputBuffer.length);
+    for (let i = 0; i < queue.length; i++) {
+      if (!p.board.active || (p.board.hitPauseTimer || 0) > 0 || p.ko || match.status !== 'playing') {
+        for (let j = i; j < queue.length; j++) bufferPlayerAction(p.board, queue[j].action);
+        break;
+      }
+      applyPlayerActionNow(match, p, queue[i].action);
+    }
+  }
+
+  function applyPlayerAction(match, playerId, action) {
+    if (match.status !== 'playing') return { ok: false };
+    if ((match.countdownTimer || 0) > 0.4) return { ok: false };
+    const p = getPlayer(match, playerId);
+    if (!p || p.ko) return { ok: false };
+    // Priority 3: Buffer rapid inputs pressed during hit-pause / lock / spawn or brief cut-in freeze so 0 inputs are dropped!
+    if (isPlayerFrozenByCutIn(match, playerId) || (p.board.hitPauseTimer || 0) > 0 || !p.board.active) {
+      bufferPlayerAction(p.board, action);
+      return { ok: true, buffered: true, action };
+    }
+    return applyPlayerActionNow(match, p, action);
   }
 
   function useSkill(match, playerId, slotIdx) {
@@ -913,10 +941,10 @@
       spawnSkillCutIn(match, p, skillId, target.id);
 
       if (skillId === 'meteor_bump') {
-        const r = deliverGarbageAttack(match, p, target.id, 2, '🐉 Dragon!', sk.icon, sk.colour, { style: 'meteor' });
+        const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour, { style: 'meteor' });
         if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
         if (!r.blocked) {
-          target.board.meteorFx = { timer: 1.05 + castLead, maxTimer: 1.05, targetCol: Math.floor(match.rng() * 6) + 2, isDragon: true };
+          target.board.meteorFx = { timer: 1.05 + castLead, maxTimer: 1.05, targetCol: Math.floor(match.rng() * 6) + 2 };
           target.board.thumpTimer = C.BOARD_THUMP_SEC;
           target.board.joltTimer = 0.36;
           target.board.joltMax = 0.36;
@@ -1045,7 +1073,11 @@
     p.coins -= effectiveCost;
     slot.cooldown = C.TRICK_REFRESH_SEC;
     slot.rotateTimer = C.TRICK_ROTATE_SEC;
-    slot.pendingNextId = pickNextTrickForSlot(p.trickSlots, slotIdx, match.rng);
+    // Bug 6 Fix: Swap to the next Trick immediately so icon, name & price update together in the exact same frame!
+    const nextTrickId = pickNextTrickForSlot(p.trickSlots, slotIdx, match.rng);
+    slot.trickId = nextTrickId;
+    slot.pendingNextId = null;
+    slot.rotateSeq = (slot.rotateSeq || 0) + 1;
 
     if (trickId === 'magnet_fix') {
       const res = B.applyMagnetFix(p.board);
@@ -1450,6 +1482,14 @@
 
       if (p.ko || p.isRemote) continue;
       if (isPlayerFrozenByCutIn(match, p.id)) continue;
+      // Decay buffered input TTLs and flush as soon as piece is active & hit-pause ends
+      if (p.board.inputBuffer && p.board.inputBuffer.length) {
+        for (let bIdx = p.board.inputBuffer.length - 1; bIdx >= 0; bIdx--) {
+          p.board.inputBuffer[bIdx].ttl -= safeDt;
+          if (p.board.inputBuffer[bIdx].ttl <= 0) p.board.inputBuffer.splice(bIdx, 1);
+        }
+        flushInputBuffer(match, p);
+      }
       const soft = !!(softDropMap && softDropMap[p.id]);
       const res = B.stepBoard(p.board, safeDt, soft);
       if (res && res.bombBlasted) {
@@ -1458,6 +1498,7 @@
       if (res && res.locked) {
         processLockResult(match, p, res);
       }
+      flushInputBuffer(match, p);
       if (match.status !== 'playing') break;
     }
 

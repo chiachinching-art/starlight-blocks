@@ -1386,6 +1386,76 @@ test('test_v22_piece_juice_4line_celebration_and_coop_tricks', () => {
 });
 
 // ============================================================================
+// 38. v2.4 Input Buffering, Meteor Bump Callout, Skill Row Counter & Atomic Trick Swap
+// ============================================================================
+test('38. v2.4 input buffering, Meteor Bump accuracy, Skill row clears & atomic Trick swap', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  // Bug 1: Meteor Bump matches Meteor Bump name, banner & sprite (never Dragon Flame)
+  assertEqual(C.SKILLS.meteor_bump.name, 'Meteor Bump', 'Meteor Bump skill name');
+  assertEqual(C.SKILLS.meteor_bump.bannerText, 'METEOR BUMP!', 'Meteor Bump callout text matches Meteor Bump');
+  assertEqual(C.SKILLS.meteor_bump.fxAsset, 'fx_meteor_bump', 'Meteor Bump uses fx_meteor_bump sprite');
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['star_sweep', 'meteor_bump'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2401,
+  });
+  const p1 = m.players[0];
+  const b = p1.board;
+
+  // Bug 2: Star Sweep skill-cleared rows count cleanly in linesClearedTotal & skillLinesCleared
+  for (let x = 0; x < C.COLS; x++) {
+    b.grid[C.TOTAL_ROWS - 1][x] = x === 0 ? 0 : 2;
+    b.grid[C.TOTAL_ROWS - 2][x] = x === 1 ? 0 : 3;
+  }
+  const beforeLines = b.linesClearedTotal;
+  const sw = B.applyStarSweep(b);
+  assertEqual(sw.clearedRows, 2, 'Star Sweep clears 2 bottom rows');
+  assertEqual(b.linesClearedTotal, beforeLines + 2, 'Star Sweep rows counted in linesClearedTotal');
+  assertEqual(b.skillLinesCleared, 2, 'Star Sweep tracks skillLinesCleared');
+
+  // Bug 6: Buying a Trick immediately swaps slot.trickId atomically while keeping cooldown guard
+  p1.coins = 20;
+  p1.trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0, rotateTimer: 15, rotateSeq: 0 };
+  const buyRes = M.buyTrick(m, 'p1', 0);
+  assertEqual(buyRes.ok, true, 'Trick purchase succeeds');
+  assert(p1.trickSlots[0].trickId !== 'giggle_twist', 'Trick slot swaps immediately to new Trick on purchase');
+  assert(p1.trickSlots[0].cooldown > 0, 'Trick slot still guards against double-spend');
+
+  // Priority 3: Input buffering during hit-pause carries rapid inputs into active piece with 0 dropped inputs
+  b.active = { type: 'T', rot: 0, x: 4, y: C.BUFFER_ROWS + 2 };
+  b.hitPauseTimer = 0.12;
+  const r1 = M.applyPlayerAction(m, 'p1', 'right');
+  const r2 = M.applyPlayerAction(m, 'p1', 'right');
+  const r3 = M.applyPlayerAction(m, 'p1', 'rotCW');
+  assertEqual(r1.buffered, true, 'Input 1 buffered during hit-pause');
+  assertEqual(r2.buffered, true, 'Input 2 buffered during hit-pause');
+  assertEqual(r3.buffered, true, 'Input 3 buffered during hit-pause');
+  assertEqual(b.inputBuffer.length, 3, 'All 3 rapid inputs buffered');
+
+  // Step past hit-pause -> buffered inputs flush cleanly onto the piece
+  M.stepMatch(m, 0.08);
+  M.stepMatch(m, 0.08);
+  assertEqual(b.inputBuffer.length, 0, 'Input buffer flushed cleanly');
+  assertEqual(b.active.x, 6, 'Piece moved exactly +2 columns from buffered right inputs (0 dropped, 0 drift)');
+  assertEqual(b.active.rot, 1, 'Piece rotated from buffered rotCW input');
+
+  // Ghost piece always matches active piece columns in the exact same frame
+  const activeCells = B.getActiveCells(b.active);
+  const ghost = B.computeGhostPiece(b);
+  assertDeepEqual(
+    ghost.cells.map((c) => c.x).sort((a, z) => a - z),
+    activeCells.map((c) => c.x).sort((a, z) => a - z),
+    'Ghost piece X columns match active piece in exact same frame'
+  );
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

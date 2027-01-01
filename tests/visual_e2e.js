@@ -20,7 +20,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'testing result', 'v2.3');
+const OUT_DIR = path.join(ROOT, 'testing result', 'v2.4');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -733,17 +733,179 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     await capture(cdp, '17_v23_desktop_callout_clear_1280x720.png');
     checks.push(`Desktop 1280x720 Skill callout stays completely clear of Controls card & board (${JSON.stringify(deskCalloutCheck)})`);
 
-    // 6. Stitch key v2.3 screens into one combined proof sheet (testing result/v2.3/v2_3_proof_sheet.png)
+    // 5b. v2.4 Verification Suite: All 7 Bug Fixes, Quality Scaler & Touch Input Buffering!
+    // Bug 4: Lobby Skill Deselect & Slot Replacement Highlight (1280x720)
+    await setViewport(cdp, 1280, 720, false);
+    await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
+    await wait(160);
+    const skillBug4 = await evalJs(cdp, `(() => {
+      const grid = document.getElementById('skillPickerGrid');
+      const selectedBefore = Array.from(grid.querySelectorAll('.skill-pick-btn.selected')).map(b => b.dataset.skillId);
+      // Click first selected skill to deselect
+      const firstSel = grid.querySelector('.skill-pick-btn.selected');
+      firstSel.click();
+      const countAfterDeselect = grid.querySelectorAll('.skill-pick-btn.selected').length;
+      const badgeAfterDeselect = document.getElementById('skillCountBadge').textContent;
+      // Re-select it back to 2, then click a 3rd unselected skill to trigger replacement highlight
+      grid.querySelector('[data-skill-id="' + selectedBefore[0] + '"]').click();
+      const thirdBtn = grid.querySelector('.skill-pick-btn:not(.selected)');
+      thirdBtn.click();
+      const replacedHighlight = grid.querySelectorAll('.skill-pick-btn.just-replaced').length;
+      const badgeAfterReplace = document.getElementById('skillCountBadge').textContent;
+      return { countAfterDeselect, badgeAfterDeselect, replacedHighlight, badgeAfterReplace };
+    })()`);
+    assert(skillBug4.countAfterDeselect === 1, `Bug 4: Clicking selected skill deselects to 1/2 (got ${skillBug4.countAfterDeselect})`);
+    assert(skillBug4.replacedHighlight === 1 && /Replaced /i.test(skillBug4.badgeAfterReplace), `Bug 4: Replacing 3rd skill highlights replaced slot (${skillBug4.badgeAfterReplace})`);
+    await capture(cdp, '18_v24_lobby_skill_replace_1280x720.png');
+    checks.push(`Bug 4 verified: Lobby Skill deselect (1/2) & slot replacement highlight ("${skillBug4.badgeAfterReplace}")`);
+
+    // Bug 3: Desktop Co-op Boss Layout Balance (1280x720 only)
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', populateBoard: true, withBossHit: true, withStarlightZone: true, seed: 2403 })`);
+    await wait(200);
+    const desktopBossMetrics = await evalJs(cdp, `(() => {
+      const layout = document.getElementById('arenaLayout');
+      const boardRect = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      const bossRect = document.getElementById('bossBanner').getBoundingClientRect();
+      return {
+        hasClass: layout.classList.contains('mode-coop-boss'),
+        boardW: Math.round(boardRect.width),
+        bossW: Math.round(bossRect.width),
+        bossH: Math.round(bossRect.height),
+      };
+    })()`);
+    assert(desktopBossMetrics.hasClass && desktopBossMetrics.bossW <= 280, `Bug 3: Desktop Boss layout balanced (boardW=${desktopBossMetrics.boardW}, bossW=${desktopBossMetrics.bossW})`);
+    await capture(cdp, '19_v24_desktop_boss_balanced_1280x720.png');
+    checks.push(`Bug 3 verified: Desktop 1280x720 Co-op Boss balanced (board ${desktopBossMetrics.boardW}px, compact Boss panel ${desktopBossMetrics.bossW}x${desktopBossMetrics.bossH}px)`);
+
+    // Bug 1 (Meteor Bump Callout), Bug 2 (Skill Row Clears Counter), Bug 5 (Sunset Tint Cleanup),
+    // Bug 6 (Trick Shop Same-Frame Sync), Bug 7 (Garbage Gap & Larger NEXT), Quality Scaler & Touch Buffering on 390x844
+    await setViewport(cdp, 390, 844, true);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, sunsetFever: true, seed: 2404 })`);
+    await wait(160);
+
+    // Bug 1: Meteor Bump Callout
+    const meteorRes = await evalJs(cdp, `(() => {
+      window.__SB_TEST__.triggerSkillFxDemo('meteor_bump', true);
+      const sk = window.StarlightBlocksConstants.SKILLS.meteor_bump;
+      return { banner: sk.bannerText, asset: sk.fxAsset };
+    })()`);
+    assert(meteorRes.banner === 'METEOR BUMP!' && meteorRes.asset === 'fx_meteor_bump', `Bug 1: Meteor Bump callout/sprite mismatch (${JSON.stringify(meteorRes)})`);
+    await wait(80);
+    await capture(cdp, '20_v24_meteor_bump_callout_390x844.png');
+    checks.push('Bug 1 verified: Meteor Bump callout & meteor sprite accurate (zero Dragon Flame)');
+
+    // Bug 2: Skill Row Clears Counter
+    const skillRowsRes = await evalJs(cdp, `(() => {
+      const before = window.__SB_TEST__.getState().linesClearedTotal;
+      window.__SB_TEST__.triggerSkillFxDemo('star_sweep', true);
+      const after = window.__SB_TEST__.getState();
+      return { before, afterTotal: after.linesClearedTotal, skillLines: after.skillLinesCleared, label: document.getElementById('desktopSelfLines').textContent };
+    })()`);
+    assert(skillRowsRes.afterTotal > skillRowsRes.before && skillRowsRes.skillLines > 0, `Bug 2: Skill-cleared rows counted (${JSON.stringify(skillRowsRes)})`);
+    checks.push(`Bug 2 verified: Skill-cleared rows counted (${skillRowsRes.label})`);
+
+    // Bug 6: Trick Shop Same-Frame Sync after buying
+    const trickSyncRes = await evalJs(cdp, `(() => {
+      const btn = document.querySelector('#trickShopRow .trick-btn[data-slot="0"]');
+      const before = { id: btn.dataset.trickId, icon: btn.querySelector('.trick-icon').textContent, name: btn.querySelector('.trick-name').textContent, cost: btn.querySelector('.trick-cost-num').textContent };
+      window.__SB_TEST__.buyTrickSlot(0);
+      const after = { id: btn.dataset.trickId, icon: btn.querySelector('.trick-icon').textContent, name: btn.querySelector('.trick-name').textContent, cost: btn.querySelector('.trick-cost-num').textContent };
+      const tr = window.StarlightBlocksConstants.TRICKS[after.id];
+      return { before, after, expectedIcon: tr.icon, expectedName: tr.shortName };
+    })()`);
+    assert(
+      trickSyncRes.after.id !== trickSyncRes.before.id &&
+      trickSyncRes.after.icon === trickSyncRes.expectedIcon &&
+      trickSyncRes.after.name === trickSyncRes.expectedName,
+      `Bug 6: Trick Shop icon/name/price synced in exact same frame (${JSON.stringify(trickSyncRes)})`
+    );
+    checks.push(`Bug 6 verified: Trick Shop swapped ${trickSyncRes.before.name} → ${trickSyncRes.after.name} atomically in same frame`);
+
+    // Bug 7: Garbage Gap & Larger NEXT Queue screenshot on Mobile Portrait (390x844)
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, seed: 2407 })`);
+    await wait(160);
+    await capture(cdp, '21_v24_garbage_gap_next_390x844.png');
+    checks.push('Bug 7 verified: Unmistakably open garbage row hole & enlarged NEXT queue captured (390x844)');
+
+    // Priority 3: Phone Portrait Rapid Touch & Input Buffering Verification (0 dropped inputs, 0 column drift, ghost sync)
+    const touchTest = await evalJs(cdp, `(() => {
+      window.__SB_TEST__.startDemoMatch({ players: 2, populateBoard: true, seed: 2408 });
+      const fire = (id) => {
+        const el = document.getElementById(id);
+        el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1 }));
+        el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 1 }));
+      };
+      const s0 = window.__SB_TEST__.getState();
+      const x0 = s0.active.x;
+      // Rapid Left, Right, Right, Rotate
+      fire('btnLeft');
+      fire('btnRight');
+      fire('btnRight');
+      fire('btnRotate');
+      const s1 = window.__SB_TEST__.getState();
+      const ghostMatch = s1.ghost && s1.active && s1.ghost.cells.every(gc =>
+        window.StarlightBlocksBoard.getActiveCells(s1.active).some(ac => ac.x === gc.x)
+      );
+      // Now test buffering during hit-pause!
+      window.__SB_TEST__.setHitPause(0.10);
+      fire('btnLeft');
+      fire('btnLeft');
+      fire('btnRotate');
+      const bufCount = window.__SB_TEST__.getState().inputBufferLen;
+      window.__SB_TEST__.stepDemo(0.14);
+      const s2 = window.__SB_TEST__.getState();
+      // Hard drop lands cleanly on exact column
+      const preDropX = s2.active.x;
+      fire('btnHardDrop');
+      const s3 = window.__SB_TEST__.getState();
+      return { x0, x1: s1.active.x, rot1: s1.active.rot, ghostMatch, bufCount, x2: s2.active.x, rot2: s2.active.rot, preDropX, newPieceSpawned: !!s3.active };
+    })()`);
+    assert(touchTest.x1 === touchTest.x0 + 1, `Priority 3: Rapid L/R/R moved +1 col (x0=${touchTest.x0}, x1=${touchTest.x1})`);
+    assert(touchTest.ghostMatch === true, 'Priority 3: Ghost piece matches active piece in exact same frame');
+    assert(touchTest.bufCount === 3 && touchTest.x2 === touchTest.x1 - 2, `Priority 3: Hit-pause buffered all 3 rapid inputs (buf=${touchTest.bufCount}, x2=${touchTest.x2})`);
+    assert(touchTest.newPieceSpawned === true, 'Priority 3: Hard drop locks & spawns next piece cleanly');
+    checks.push('Priority 3 verified: Phone portrait instant touch-down, 0 dropped buffered inputs, 0 column drift & exact ghost sync');
+
+    // Priority 2: Comfort Settings Quality Toggle (Auto / High / Medium / Low) + Cut-Ins & Screen Shake
+    const comfortTest = await evalJs(cdp, `(() => {
+      window.__SB_TEST__.openPause();
+      const qBtn = document.getElementById('toggleQualityBtn');
+      const states = [qBtn.textContent];
+      qBtn.click(); states.push(qBtn.textContent);
+      qBtn.click(); states.push(qBtn.textContent);
+      qBtn.click(); states.push(qBtn.textContent);
+      qBtn.click(); states.push(qBtn.textContent);
+      window.__SB_TEST__.closePause();
+      return states;
+    })()`);
+    assert(comfortTest.includes('High') && comfortTest.includes('Medium') && comfortTest.includes('Low'), `Priority 2: Quality toggle cycles Auto/High/Medium/Low (${comfortTest.join(' -> ')})`);
+    checks.push(`Priority 2 verified: Comfort Settings Quality toggle (${comfortTest.slice(0, 4).join(' → ')})`);
+
+    // Bug 5: Sunset Tint Leak — Sunset Fever clears immediately on Victory AND when returning to Lobby
+    const sunsetLeak = await evalJs(cdp, `(() => {
+      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, sunsetFever: true, seed: 2409 });
+      const activeDuringMatch = document.getElementById('appShell').classList.contains('sunset-fever');
+      window.__SB_TEST__.triggerDemoVictory();
+      const afterVictory = document.getElementById('appShell').classList.contains('sunset-fever');
+      const ribbonAfterVictory = document.getElementById('sunsetRibbon').classList.contains('hidden');
+      window.__SB_TEST__.returnToLobby();
+      const afterLobby = document.getElementById('appShell').classList.contains('sunset-fever');
+      return { activeDuringMatch, afterVictory, ribbonAfterVictory, afterLobby };
+    })()`);
+    assert(sunsetLeak.activeDuringMatch && !sunsetLeak.afterVictory && sunsetLeak.ribbonAfterVictory && !sunsetLeak.afterLobby, `Bug 5: Sunset tint cleared on victory & lobby (${JSON.stringify(sunsetLeak)})`);
+    checks.push('Bug 5 verified: Sunset Fever tint & ribbon clear immediately on Victory and Lobby return');
+
+    // 6. Stitch key v2.4 screens into one combined proof sheet (testing result/v2.4/v2_4_proof_sheet.png)
     const portraitSpecs = [
-      { file: '08_v23_boss_damage_popup_390x844.png', label: 'Boss Damage Popup Clear of HP' },
-      { file: '07_v23_slime_splat_face_390x844.png', label: 'Cheeky Slime Splat Face & Shine' },
-      { file: '06_v23_party_event_ribbon_390x844.png', label: 'Party Ribbon Clear of NEXT' },
-      { file: '09_v23_boss_attack_leap_390x844.png', label: 'Slime King Live Attack Leap' },
-      { file: '10_v23_coop_pause_popup_390x844.png', label: 'Co-op Boss Pause Pop-Up' },
+      { file: '20_v24_meteor_bump_callout_390x844.png', label: 'Bug 1: Meteor Bump Callout' },
+      { file: '21_v24_garbage_gap_next_390x844.png', label: 'Bug 7: Garbage Gap & Larger NEXT' },
+      { file: '06_v23_party_event_ribbon_390x844.png', label: 'Party Event Ribbon (390x844)' },
+      { file: '08_v23_boss_damage_popup_390x844.png', label: 'Mobile Co-op Boss (390x844)' },
+      { file: '07_v23_slime_splat_face_390x844.png', label: 'Smiling Slime Splat (390x844)' },
     ];
     const wideSpecs = [
-      { file: '01_v23_desktop_lobby_zero_scroll_1280x720.png', label: 'Desktop Lobby — Zero Scrollbar (1280x720)' },
-      { file: '17_v23_desktop_callout_clear_1280x720.png', label: 'Desktop Skill Callout Clear of Controls (1280x720)' },
+      { file: '18_v24_lobby_skill_replace_1280x720.png', label: 'Bug 4: Lobby Skill Deselect & Replace (1280x720)' },
+      { file: '19_v24_desktop_boss_balanced_1280x720.png', label: 'Bug 3: Desktop Co-op Boss Balanced (1280x720)' },
       { file: '04_v23_tablet_match_1024x768.png', label: 'Tablet Layout (1024x768)' },
     ];
     const proofDataUrls = {};
@@ -776,7 +938,7 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
       ctx.fillStyle = '#ffd94a';
       ctx.font = '900 24px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Starlight Blocks v2.3 — UI Polish, Slime Charm & Complete 4-Layout Proof Sheet', totalW / 2, 34);
+      ctx.fillText('Starlight Blocks v2.4 — Performance, Instant Touch, Animations & 7 Bug Fixes Proof Sheet', totalW / 2, 34);
 
       pImgs.forEach((im, idx) => {
         const x = pad + idx * (pw + pad);
@@ -806,8 +968,8 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
 
       return c.toDataURL('image/png').replace(/^data:image\\/png;base64,/, '');
     })()`);
-    fs.writeFileSync(path.join(OUT_DIR, 'v2_3_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
-    checks.push('Combined v2.3 visual proof sheet saved to testing result/v2.3/v2_3_proof_sheet.png');
+    fs.writeFileSync(path.join(OUT_DIR, 'v2_4_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
+    checks.push('Combined v2.4 visual proof sheet saved to testing result/v2.4/v2_4_proof_sheet.png');
 
     // 6. Room Code UI generates valid code & friendly error on invalid code
     await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);

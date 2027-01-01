@@ -28,6 +28,174 @@
   let snapshotAccum = 0;
   let lastSeenEventSeq = 0;
   let softDropHeld = false;
+  let lastSkillReplaceInfo = null; // Bug 4: { oldName, newName, newId }
+
+  // Automatic Quality Scaler state (when prefs.qualityMode === 'auto')
+  const autoQuality = {
+    highFrames: 0,
+    lowFrames: 0,
+    lastCheckTs: 0,
+  };
+
+  function applyEffectiveQuality(level) {
+    if (R && R.setQuality) R.setQuality(level);
+    if (prefs) ui.applyComfortClasses(prefs, match ? match.arena : null);
+  }
+
+  function stepAutoQualityScaler(ts, rawDeltaMs, workMs) {
+    if (!prefs || (prefs.qualityMode || 'auto') !== 'auto') return;
+    if (ts - autoQuality.lastCheckTs < 250) return;
+    autoQuality.lastCheckTs = ts;
+    const samples = perfState.samples;
+    const works = perfState.workSamples;
+    if (samples.length < 20) return;
+    let sumF = 0;
+    let sumW = 0;
+    const take = Math.min(30, samples.length);
+    for (let i = samples.length - take; i < samples.length; i++) sumF += samples[i];
+    for (let i = works.length - take; i < works.length; i++) sumW += works[i];
+    const avgF = sumF / take;
+    const avgW = sumW / take;
+    const cur = R.getQuality ? R.getQuality() : 'high';
+
+    if (avgF > 23 || avgW > 12) {
+      autoQuality.highFrames += 1;
+      autoQuality.lowFrames = 0;
+      if (autoQuality.highFrames >= 5) {
+        autoQuality.highFrames = 0;
+        if (cur === 'high') applyEffectiveQuality('medium');
+        else if (cur === 'medium') applyEffectiveQuality('low');
+      }
+    } else if (avgF < 14 && avgW < 6) {
+      autoQuality.lowFrames += 1;
+      autoQuality.highFrames = 0;
+      if (autoQuality.lowFrames >= 16) {
+        autoQuality.lowFrames = 0;
+        if (cur === 'low') applyEffectiveQuality('medium');
+        else if (cur === 'medium') applyEffectiveQuality('high');
+      }
+    } else {
+      autoQuality.highFrames = Math.max(0, autoQuality.highFrames - 1);
+    }
+  }
+
+  // Performance profiler & toggleable overlay (?perf=1 or Ctrl+Shift+P)
+  const perfState = {
+    visible: /(?:^|[?&])perf=1(?:&|$)/.test(window.location.search || ''),
+    samples: [],
+    workSamples: [],
+    longTasks: 0,
+    longTaskObserverCount: 0,
+    peakParticles: 0,
+    lastParticles: 0,
+    lastOverlayUpdate: 0,
+    recording: false,
+    recFrames: [],
+    recWork: [],
+    recLongTasks: 0,
+    recPeakParticles: 0,
+    rafUncapped: true,
+  };
+
+  if (typeof PerformanceObserver !== 'undefined') {
+    try {
+      const po = new PerformanceObserver((list) => {
+        const entries = list.getEntries();
+        for (let i = 0; i < entries.length; i++) {
+          if (entries[i].duration > 50) {
+            perfState.longTaskObserverCount += 1;
+            perfState.longTasks += 1;
+            if (perfState.recording) perfState.recLongTasks += 1;
+          }
+        }
+      });
+      po.observe({ entryTypes: ['longtask'] });
+    } catch (_) {}
+  }
+
+  function countActiveParticles() {
+    if (!match) return 0;
+    let total = 0;
+    if (match.impactBursts) total += match.impactBursts.length * 8;
+    if (match.flyingCoins) total += match.flyingCoins.length;
+    if (match.spellArcs) total += match.spellArcs.length * 4;
+    if (match.boss && match.boss.splashFx) total += match.boss.splashFx.length * 6;
+    if (match.boss && match.boss.popups) total += match.boss.popups.length;
+    if (match.boss && match.boss.victoryConfetti) total += match.boss.victoryConfetti.length;
+    for (let i = 0; i < match.players.length; i++) {
+      const b = match.players[i].board;
+      if (!b) continue;
+      if (b.clearPeelFx) total += b.clearPeelFx.length * 10;
+      if (b.confettiFx) total += b.confettiFx.length;
+      if (b.hardDropDust) total += b.hardDropDust.length;
+      if (b.paintChainFx) total += b.paintChainFx.length * 6;
+      if (b.bombBlastFx) total += b.bombBlastFx.length * 10;
+      if (b.starSweepFx && b.starSweepFx.blocks) total += b.starSweepFx.blocks.length;
+    }
+    if (R.getActiveParticleCount) total += R.getActiveParticleCount();
+    return total;
+  }
+
+  function getPerfSnapshot(useRecording) {
+    const frames = useRecording ? perfState.recFrames : perfState.samples;
+    const works = useRecording ? perfState.recWork : perfState.workSamples;
+    const n = frames.length;
+    let sumF = 0;
+    let maxF = 0;
+    let over50 = 0;
+    for (let i = 0; i < n; i++) {
+      const f = frames[i];
+      sumF += f;
+      if (f > maxF) maxF = f;
+      if (f > 50) over50 += 1;
+    }
+    let sumW = 0;
+    let maxW = 0;
+    for (let i = 0; i < works.length; i++) {
+      const w = works[i];
+      sumW += w;
+      if (w > maxW) maxW = w;
+    }
+    const avgFrameMs = n ? sumF / n : 16.67;
+    const fps = avgFrameMs > 0 ? Math.min(240, 1000 / avgFrameMs) : 0;
+    const mainC = document.getElementById('mainBoardCanvas');
+    const bgC = document.getElementById('meadowBackdropCanvas');
+    return {
+      frames: n,
+      fps: Number(fps.toFixed(1)),
+      avgFrameMs: Number(avgFrameMs.toFixed(2)),
+      worstFrameMs: Number(maxF.toFixed(2)),
+      avgWorkMs: Number((works.length ? sumW / works.length : 0).toFixed(2)),
+      worstWorkMs: Number(maxW.toFixed(2)),
+      longTasksOver50ms: useRecording ? Math.max(perfState.recLongTasks, over50) : Math.max(perfState.longTasks, over50),
+      activeParticles: perfState.lastParticles,
+      peakParticles: useRecording ? perfState.recPeakParticles : perfState.peakParticles,
+      canvasSize: mainC ? `${mainC.width}x${mainC.height} (css ${Math.round(mainC.clientWidth)}x${Math.round(mainC.clientHeight)})` : 'none',
+      backdropSize: bgC ? `${bgC.width}x${bgC.height}` : 'none',
+      dpr: Number((window.devicePixelRatio || 1).toFixed(2)),
+      rafUncapped: perfState.rafUncapped,
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+    };
+  }
+
+  function updatePerfOverlay(ts) {
+    const node = document.getElementById('perfOverlay');
+    if (!node) return;
+    if (!perfState.visible) {
+      if (!node.classList.contains('hidden')) node.classList.add('hidden');
+      return;
+    }
+    if (node.classList.contains('hidden')) node.classList.remove('hidden');
+    if (ts - perfState.lastOverlayUpdate < 200) return;
+    perfState.lastOverlayUpdate = ts;
+    const s = getPerfSnapshot(false);
+    node.textContent =
+      `FPS: ${s.fps} (rAF uncapped)\n` +
+      `Frame: avg ${s.avgFrameMs}ms | worst ${s.worstFrameMs}ms\n` +
+      `Work:  avg ${s.avgWorkMs}ms | worst ${s.worstWorkMs}ms\n` +
+      `>50ms tasks: ${s.longTasksOver50ms} | Particles: ${s.activeParticles}\n` +
+      `Board: ${s.canvasSize} | DPR: ${s.dpr}`;
+  }
 
   // DAS auto-repeat timers for smooth touch & keyboard movement
   const repeatTimers = new Map();
@@ -68,15 +236,23 @@
     },
     onToggleSkill(skillId) {
       const idx = prefs.skills.indexOf(skillId);
+      lastSkillReplaceInfo = null;
       if (idx !== -1) {
-        if (prefs.skills.length > 1) prefs.skills.splice(idx, 1);
+        // Bug 4 Fix: Allow clicking any selected Skill to deselect it cleanly!
+        prefs.skills.splice(idx, 1);
       } else {
-        if (prefs.skills.length >= 2) prefs.skills.shift();
+        if (prefs.skills.length >= 2) {
+          const oldId = prefs.skills.shift();
+          const oldSk = C.SKILLS[oldId];
+          const newSk = C.SKILLS[skillId];
+          lastSkillReplaceInfo = {
+            oldId,
+            newId: skillId,
+            oldName: oldSk ? oldSk.shortName : oldId,
+            newName: newSk ? newSk.shortName : skillId,
+          };
+        }
         prefs.skills.push(skillId);
-      }
-      if (prefs.skills.length === 1) {
-        const fallback = Object.keys(C.SKILLS).find((k) => k !== prefs.skills[0]);
-        prefs.skills.push(fallback);
       }
       ui.savePrefs(prefs);
       A.playButton();
@@ -146,13 +322,28 @@
 
   prefs = ui.loadPrefs();
   A.setMuted(prefs.muted);
+  if (R && R.setQuality) {
+    const qm = prefs.qualityMode || 'auto';
+    R.setQuality(qm === 'auto' ? 'high' : qm);
+  }
+
+  function getNormalizedSkills() {
+    const list = Array.isArray(prefs.skills) ? prefs.skills.filter((id) => !!C.SKILLS[id]).slice(0, 2) : [];
+    const allIds = Object.keys(C.SKILLS);
+    while (list.length < 2) {
+      const pick = C.DEFAULT_SKILLS.find((k) => !list.includes(k)) || allIds.find((k) => !list.includes(k));
+      if (!pick) break;
+      list.push(pick);
+    }
+    return list;
+  }
 
   function getLocalProfile() {
     return {
       name: (prefs.name || 'Star Player').trim().slice(0, 16) || 'Star Player',
       petId: prefs.petId,
       difficulty: prefs.difficulty,
-      skills: prefs.skills.slice(0, 2),
+      skills: getNormalizedSkills(),
     };
   }
 
@@ -164,7 +355,7 @@
 
   function refreshLobby() {
     const viewState = roomState ? Object.assign({}, roomState, { isLocalHost: !!(roomCtrl && roomCtrl.isHost) }) : null;
-    ui.renderLobby(prefs, viewState, lobbyMode);
+    ui.renderLobby(prefs, viewState, lobbyMode, lastSkillReplaceInfo);
   }
 
   function triggerTrick(slotIdx) {
@@ -173,6 +364,8 @@
     const res = M.buyTrick(match, localPlayerId, slotIdx);
     if (res.ok) {
       A.playTrick();
+      // Bug 6 Fix: Immediately sync new Trick icon, name & price in the exact same frame!
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
         roomCtrl.sendActionEvent({ kind: 'trick', trickId: res.trickId, targetId: res.targetId });
       }
@@ -189,6 +382,7 @@
     const res = M.useSkill(match, localPlayerId, slotIdx);
     if (res.ok) {
       A.playSkill();
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
         roomCtrl.sendActionEvent({ kind: 'skill', skillId: res.skillId, targetId: res.targetId });
       }
@@ -387,6 +581,18 @@
     else if (action === 'rotCW' || action === 'rotCCW') A.playRotate();
     else if (action === 'hard' && A.playHardDrop) A.playHardDrop();
     else if (action === 'hold') A.playButton();
+    // Priority 3: Redraw main board immediately on input so active piece & ghost match in the exact same frame!
+    if (!res.buffered) {
+      const me = M.getPlayer(match, localPlayerId);
+      if (me) {
+        R.renderMainBoard(document.getElementById('mainBoardCanvas'), me, assets, elapsedRenderSec, { screenShake: match.screenShake !== false });
+        if (action === 'hold' || action === 'hard') {
+          R.renderHoldPiece(document.getElementById('portraitHoldCanvas'), me.board.holdType);
+          R.renderHoldPiece(document.getElementById('desktopHoldCanvas'), me.board.holdType);
+          R.renderNextQueue(document.getElementById('nextQueueCanvas'), me, elapsedRenderSec);
+        }
+      }
+    }
   }
 
   function consumeMatchAudioEvents() {
@@ -460,9 +666,11 @@
   }
 
   function tick(ts) {
-    const dt = lastFrameTs ? Math.min(0.05, Math.max(0, (ts - lastFrameTs) / 1000)) : 0.016;
+    const rawDeltaMs = lastFrameTs ? Math.max(0, ts - lastFrameTs) : 16.67;
+    const dt = lastFrameTs ? Math.min(0.05, Math.max(0, rawDeltaMs / 1000)) : 0.016;
     lastFrameTs = ts;
     elapsedRenderSec += dt;
+    const workStart = performance.now();
 
     if (match) {
       if (!isPaused) {
@@ -512,6 +720,24 @@
         ui.showVictoryDialog(match, !!(roomCtrl && !roomCtrl.isHost));
       }
     }
+
+    const workMs = performance.now() - workStart;
+    if (rawDeltaMs > 0 && rawDeltaMs < 2000) {
+      perfState.samples.push(rawDeltaMs);
+      if (perfState.samples.length > 120) perfState.samples.shift();
+      perfState.workSamples.push(workMs);
+      if (perfState.workSamples.length > 120) perfState.workSamples.shift();
+      const pt = countActiveParticles();
+      perfState.lastParticles = pt;
+      if (pt > perfState.peakParticles) perfState.peakParticles = pt;
+      if (perfState.recording) {
+        perfState.recFrames.push(rawDeltaMs);
+        perfState.recWork.push(workMs);
+        if (pt > perfState.recPeakParticles) perfState.recPeakParticles = pt;
+      }
+    }
+    updatePerfOverlay(ts);
+    stepAutoQualityScaler(ts, rawDeltaMs, workMs);
 
     requestAnimationFrame(tick);
   }
@@ -765,6 +991,22 @@
         A.playButton();
       });
     }
+    const qualBtn = document.getElementById('toggleQualityBtn');
+    if (qualBtn) {
+      qualBtn.addEventListener('click', () => {
+        const order = ['auto', 'high', 'medium', 'low'];
+        const cur = prefs.qualityMode || 'auto';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        prefs.qualityMode = next;
+        if (R && R.setQuality) R.setQuality(next === 'auto' ? 'high' : next);
+        ui.savePrefs(prefs);
+        ui.applyComfortClasses(prefs, match ? match.arena : null);
+        A.playButton();
+      });
+    }
+    window.addEventListener('resize', () => {
+      ui.invalidateLayout();
+    });
 
     // Victory dialog buttons (with ~1.5s Space auto-restart guard)
     document.getElementById('rematchBtn').addEventListener('click', () => {
@@ -828,6 +1070,12 @@
 
     // Desktop Keyboard Controls
     window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') {
+        e.preventDefault();
+        perfState.visible = !perfState.visible;
+        updatePerfOverlay(performance.now() + 300);
+        return;
+      }
       const victoryDlg = document.getElementById('victoryDialog');
       if (victoryDlg && victoryDlg.open) {
         // Space Auto-Restart Guard: never accidentally trigger Play Again on Space/Enter!
@@ -873,6 +1121,27 @@
     });
   }
 
+  window.__SB_PERF__ = {
+    setVisible(v) {
+      perfState.visible = !!v;
+      updatePerfOverlay(performance.now() + 300);
+    },
+    startRecording() {
+      perfState.recording = true;
+      perfState.recFrames = [];
+      perfState.recWork = [];
+      perfState.recLongTasks = 0;
+      perfState.recPeakParticles = 0;
+    },
+    stopRecording() {
+      perfState.recording = false;
+      return getPerfSnapshot(true);
+    },
+    getSnapshot() {
+      return getPerfSnapshot(false);
+    },
+  };
+
   // Clean test / E2E staging hook
   window.__SB_TEST__ = {
     getState() {
@@ -888,6 +1157,11 @@
         activePartyEvent: match ? match.activePartyEvent : null,
         skillCutIns: match ? match.skillCutIns : prefs.skillCutIns,
         screenShake: match ? match.screenShake !== false : prefs.screenShake !== false,
+        qualityMode: prefs.qualityMode || 'auto',
+        effectiveQuality: R.getQuality ? R.getQuality() : 'high',
+        linesClearedTotal: me ? me.board.linesClearedTotal : 0,
+        skillLinesCleared: me ? (me.board.skillLinesCleared || 0) : 0,
+        inputBufferLen: me && me.board.inputBuffer ? me.board.inputBuffer.length : 0,
         cutInCount: match && match.cutIns ? match.cutIns.length : 0,
         boss: match && match.boss ? { hp: match.boss.hp, maxHp: match.boss.maxHp, hitTimer: match.boss.hitTimer, defeated: match.boss.defeated } : null,
         teamHearts: match ? match.teamHearts : 0,
@@ -1058,7 +1332,7 @@
       const cutIn = M.spawnSkillCutIn(match, me, skillId, onSelf ? me.id : (match.mode === 'coop_boss' ? 'boss' : 'bot3'));
       if (cutIn) cutIn.timer = cutIn.duration * 0.42;
       if (skillId === 'meteor_bump') {
-        me.board.meteorFx = { timer: 0.52, maxTimer: 1.05, targetCol: 5, isDragon: true };
+        me.board.meteorFx = { timer: 0.52, maxTimer: 1.05, targetCol: 5 };
         me.board.garbageRiseTimer = 0.24;
         me.board.garbageRiseMax = 0.36;
         me.board.garbageRiseRows = 2;
@@ -1172,7 +1446,28 @@
     setComfort(opts) {
       if (opts.flipControls != null) prefs.flipControls = !!opts.flipControls;
       if (opts.thumbSpacing) prefs.thumbSpacing = opts.thumbSpacing;
+      if (opts.qualityMode) {
+        prefs.qualityMode = opts.qualityMode;
+        if (R && R.setQuality) R.setQuality(opts.qualityMode === 'auto' ? 'high' : opts.qualityMode);
+      }
+      if (opts.skillCutIns) {
+        prefs.skillCutIns = opts.skillCutIns;
+        if (match) match.skillCutIns = opts.skillCutIns;
+      }
+      if (opts.screenShake != null) {
+        prefs.screenShake = !!opts.screenShake;
+        if (match) match.screenShake = prefs.screenShake;
+      }
       ui.applyComfortClasses(prefs, match ? match.arena : null);
+    },
+    setHitPause(sec) {
+      if (!match) return;
+      const me = M.getPlayer(match, localPlayerId);
+      if (me && me.board) me.board.hitPauseTimer = sec || 0;
+    },
+    performAction(action) {
+      performAction(action);
+      return window.__SB_TEST__.getState();
     },
     useSkillSlot(idx) {
       if (!match) return { ok: false };

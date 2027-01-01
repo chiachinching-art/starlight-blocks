@@ -120,6 +120,9 @@
         board.gravityTimer = 0;
         board.lockTimer = 0;
         board.lockResets = 0;
+        // Reset visual lean & rotate spring so new piece spawns crisp & column-accurate!
+        board.moveLean = 0;
+        board.rotSpring = 0;
         return { spawned: true, toppedOut: false };
       }
     }
@@ -173,6 +176,8 @@
       lockResets: 0,
       elapsedSec: 0,
       linesClearedTotal: 0,
+      skillLinesCleared: 0,
+      inputBuffer: [],
       piecesPlaced: 0,
       sunsetSpeedMult: 1.0,
       starlightSpeedMult: 1.0,
@@ -638,6 +643,9 @@
             maxTimer: 0.95,
           });
         }
+        if (board.lineConfetti.length > 32) {
+          board.lineConfetti.splice(0, board.lineConfetti.length - 32);
+        }
       }
 
       board.combo++;
@@ -783,7 +791,7 @@
         }
       }
     }
-    if (board.hardDropDust.length > 24) board.hardDropDust.splice(0, board.hardDropDust.length - 24);
+    if (board.hardDropDust.length > 18) board.hardDropDust.splice(0, board.hardDropDust.length - 18);
     return lockActivePiece(board);
   }
 
@@ -1037,6 +1045,9 @@
       dropRows: clearedRows,
     };
     if (clearedRows > 0) {
+      // Bug 2 Fix: Count Skill-cleared rows clearly in linesClearedTotal (+ track skillLinesCleared)
+      board.linesClearedTotal += clearedRows;
+      board.skillLinesCleared = (board.skillLinesCleared || 0) + clearedRows;
       board.thumpTimer = C.BOARD_THUMP_SEC;
       board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 1, timer: 0.55, maxTimer: 0.55 });
       board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 2, timer: 0.55, maxTimer: 0.55 });

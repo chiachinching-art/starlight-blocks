@@ -437,6 +437,25 @@ input {
   background: linear-gradient(180deg, #fff096 0%, #ffbe3b 100%);
 }
 
+.skill-pick-btn.just-replaced {
+  box-shadow: 0 0 0 3px #ff6e40, 0 2px 0 var(--outline);
+  animation: skillReplacePulse 0.45s ease-out;
+}
+
+@keyframes skillReplacePulse {
+  0% { transform: scale(0.95); }
+  55% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+.skill-slot-badge {
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(76, 43, 26, 0.14);
+  color: #4c2b1a;
+  opacity: 1 !important;
+}
+
 .skill-pick-head {
   inline-size: 100%;
   display: flex;
@@ -2773,4 +2792,66 @@ input {
   .rotate-gate-overlay {
     display: flex;
   }
+}
+
+.trick-btn,
+.skill-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Bug 3 Fix: Desktop Co-op Boss Layout (1280x720 only — Mobile Portrait untouched!) */
+@media (min-width: 1141px) {
+  .arena-layout.mode-coop-boss {
+    grid-template-columns: 256px 1fr 276px;
+    gap: 14px;
+    padding: 6px 18px 14px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-banner {
+    align-self: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 12px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-sprite-wrap {
+    flex: 0 0 148px;
+    inline-size: 148px;
+    block-size: 148px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-sprite-img {
+    inline-size: 140px;
+    block-size: 140px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-strip {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-canvas {
+    inline-size: 66px;
+    block-size: 142px;
+  }
+}
+
+/* ============================================================================
+   TOGGLEABLE PERFORMANCE OVERLAY (?perf=1 or Ctrl+Shift+P)
+   ============================================================================ */
+.perf-overlay {
+  position: fixed;
+  left: 6px;
+  bottom: 6px;
+  z-index: 90;
+  pointer-events: none;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 2px solid rgba(76, 43, 26, 0.85);
+  background: rgba(24, 18, 30, 0.82);
+  color: #fff6d6;
+  font: 700 10.5px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }

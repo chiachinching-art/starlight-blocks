@@ -32,6 +32,7 @@
       partyEventsEnabled: false,
       skillCutIns: 'on',
       screenShake: true,
+      qualityMode: 'auto', // 'auto' | 'high' | 'medium' | 'low'
     };
     try {
       const raw = localStorage.getItem(PREFS_KEY);
@@ -79,9 +80,17 @@
     let lastTrickSeqs = [0, 0];
     let skillBtnEls = [];
     let activeToastTimers = [];
+    let cachedAnchors = null;
+    let cachedAnchorsLocalId = null;
+    let lastHudCache = {};
     const reducedMotionQuery = typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
       : null;
+
+    function invalidateLayout() {
+      cachedAnchors = null;
+      if (R && R.invalidateLayoutCache) R.invalidateLayoutCache();
+    }
 
     function showToast(text) {
       const stack = el('toastStack');
@@ -136,6 +145,15 @@
         shakeBtn.textContent = isOn ? 'On' : 'Off';
         shakeBtn.classList.toggle('active', isOn);
       }
+      const qualBtn = el('toggleQualityBtn');
+      if (qualBtn) {
+        const qMode = prefs.qualityMode || 'auto';
+        const eff = (R && R.getQuality) ? R.getQuality() : 'high';
+        const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+        qualBtn.textContent = qMode === 'auto' ? `Auto (${cap(eff)})` : cap(qMode);
+        qualBtn.classList.toggle('active', qMode === 'auto' || qMode === 'high');
+      }
+      invalidateLayout();
       const shell = el('appShell');
       if (shell) {
         const chosen = activeArena || prefs.arena;
@@ -153,7 +171,7 @@
       }
     }
 
-    function renderLobby(prefs, roomState, lobbyMode) {
+    function renderLobby(prefs, roomState, lobbyMode, replaceInfo) {
       if (el('playerNameInput') && document.activeElement !== el('playerNameInput')) {
         el('playerNameInput').value = prefs.name;
       }
@@ -192,23 +210,26 @@
       const activeDiff = C.DIFFICULTIES[prefs.difficulty] || C.DIFFICULTIES.family;
       el('difficultyHint').textContent = activeDiff.summary;
 
-      // 2-Skill Picker (always-visible 1-line British English description beneath each Skill name)
+      // 2-Skill Picker (Bug 4: Allow deselecting + clear Slot 1/Slot 2 & replacement highlight!)
       const skillGrid = el('skillPickerGrid');
       skillGrid.innerHTML = '';
       Object.values(C.SKILLS).forEach((sk) => {
-        const selected = prefs.skills.includes(sk.id);
+        const slotIdx = prefs.skills.indexOf(sk.id);
+        const selected = slotIdx !== -1;
+        const justReplaced = !!(replaceInfo && replaceInfo.newId === sk.id);
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `skill-pick-btn${selected ? ' selected' : ''}`;
-        btn.title = sk.desc;
+        btn.className = `skill-pick-btn${selected ? ' selected' : ''}${justReplaced ? ' just-replaced' : ''}`;
+        btn.dataset.skillId = sk.id;
+        btn.title = selected ? `${sk.desc} (Tap to deselect)` : sk.desc;
         const head = document.createElement('div');
         head.className = 'skill-pick-head';
         const titleSpan = document.createElement('span');
         titleSpan.className = 'skill-pick-title';
         titleSpan.textContent = `${sk.icon} ${sk.name}`;
         const tagSpan = document.createElement('span');
-        tagSpan.className = 'skill-pick-tag';
-        tagSpan.textContent = sk.category === 'defence' ? 'Defence' : 'Mischief';
+        tagSpan.className = selected ? 'skill-pick-tag skill-slot-badge' : 'skill-pick-tag';
+        tagSpan.textContent = selected ? `Slot ${slotIdx + 1}` : (sk.category === 'defence' ? 'Defence' : 'Mischief');
         head.appendChild(titleSpan);
         head.appendChild(tagSpan);
         const descSpan = document.createElement('span');
@@ -219,7 +240,14 @@
         btn.addEventListener('click', () => handlers.onToggleSkill(sk.id));
         skillGrid.appendChild(btn);
       });
-      el('skillCountBadge').textContent = `${prefs.skills.length} / 2`;
+      const badgeEl = el('skillCountBadge');
+      if (replaceInfo) {
+        badgeEl.textContent = `Replaced ${replaceInfo.oldName} → ${replaceInfo.newName}`;
+      } else if (prefs.skills.length < 2) {
+        badgeEl.textContent = `${prefs.skills.length} / 2 (pick ${2 - prefs.skills.length} more)`;
+      } else {
+        badgeEl.textContent = '2 / 2';
+      }
       const isCoop = (roomState ? roomState.gameMode : prefs.gameMode) === 'coop_boss';
       el('skillPickerSection').classList.toggle('hidden', !!prefs.pureClassic && !isCoop);
 
@@ -400,6 +428,7 @@
       el('matchView').classList.remove('hidden');
 
       const isCoop = match.mode === 'coop_boss';
+      if (el('arenaLayout')) el('arenaLayout').classList.toggle('mode-coop-boss', isCoop);
       const modeLabel = isCoop
         ? '👑 Co-op Boss'
         : (match.pureClassic
@@ -551,11 +580,13 @@
         });
       }
 
-      // Build 2-Slot Rotating Quick-Buy Trick Shop
+      // Build 2-Slot Rotating Quick-Buy Trick Shop (with direct child refs for same-frame atomic updates)
       const shopRow = el('trickShopRow');
       shopRow.innerHTML = '';
       trickSlotEls = [];
       lastTrickSeqs = [0, 0];
+      lastHudCache = {};
+      invalidateLayout();
       const miniCoinSvg = '<svg class="trick-cost-coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#ffd94a" stroke="#4c2b1a" stroke-width="2.8"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#c47a00" stroke-width="1.6"/></svg>';
       for (let i = 0; i < 2; i++) {
         const btn = document.createElement('button');
@@ -563,6 +594,11 @@
         btn.className = 'trick-btn';
         btn.dataset.slot = String(i);
         btn.innerHTML = `<span class="key-badge">${i + 1}</span><span class="trick-main"><span class="trick-icon"></span><span class="trick-name"></span></span><span class="trick-cost">${miniCoinSvg}<span class="trick-cost-num"></span></span><div class="trick-rotate-bar" style="width:100%"></div>`;
+        btn._iconEl = btn.querySelector('.trick-icon');
+        btn._nameEl = btn.querySelector('.trick-name');
+        btn._costEl = btn.querySelector('.trick-cost-num');
+        btn._barEl = btn.querySelector('.trick-rotate-bar');
+        btn._lastSig = '';
         btn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           handlers.onBuyTrick(i);
@@ -698,7 +734,10 @@
         : (match.mode === 'knockout_bo3' ? `📊 ${me.board.linesClearedTotal}L` : `⭐ ${me.starPoints}`);
       el('desktopSelfHearts').textContent = myHearts;
       el('desktopSelfStars').textContent = isCoop ? `⚔️ ${me.bossDamage || 0} dmg` : `⭐ ${me.starPoints}`;
-      el('desktopSelfLines').textContent = `${me.board.linesClearedTotal} lines`;
+      const skillRows = me.board.skillLinesCleared || 0;
+      el('desktopSelfLines').textContent = skillRows > 0
+        ? `${me.board.linesClearedTotal} lines (${skillRows} Skill)`
+        : `${me.board.linesClearedTotal} lines`;
 
       // Supporter overlay
       el('supporterOverlay').classList.toggle('hidden', !me.isSupporter);
@@ -729,24 +768,30 @@
           const dispName = isCoop ? (tr.bossName || tr.name) : tr.name;
           const dispShort = isCoop ? (tr.bossShortName || tr.shortName) : tr.shortName;
           const dispDesc = isCoop ? (tr.bossDesc || tr.desc) : tr.desc;
-          btn.dataset.trickId = tr.id;
-          btn.title = `${dispName} (${cost} coins): ${dispDesc}`;
-          btn.classList.toggle('affordable', canBuy);
-          btn.classList.toggle('cooling', slot.cooldown > 0);
-          btn.classList.toggle('discounted', cost < tr.cost);
-          btn.querySelector('.trick-icon').textContent = tr.icon;
-          btn.querySelector('.trick-name').textContent = dispShort;
-          btn.querySelector('.trick-cost-num').textContent = String(cost);
-          const bar = btn.querySelector('.trick-rotate-bar');
-          if (bar) {
+          const sig = `${tr.id}|${cost}|${canBuy ? 1 : 0}|${slot.cooldown > 0 ? 1 : 0}|${cost < tr.cost ? 1 : 0}|${dispShort}`;
+          if (btn._lastSig !== sig) {
+            btn._lastSig = sig;
+            btn.dataset.trickId = tr.id;
+            btn.title = `${dispName} (${cost} coins): ${dispDesc}`;
+            btn.classList.toggle('affordable', canBuy);
+            btn.classList.toggle('cooling', slot.cooldown > 0);
+            btn.classList.toggle('discounted', cost < tr.cost);
+            if (btn._iconEl) btn._iconEl.textContent = tr.icon;
+            if (btn._nameEl) btn._nameEl.textContent = dispShort;
+            if (btn._costEl) btn._costEl.textContent = String(cost);
+          }
+          if (btn._barEl) {
             const pct = Math.max(0, Math.min(100, ((slot.rotateTimer != null ? slot.rotateTimer : C.TRICK_ROTATE_SEC) / C.TRICK_ROTATE_SEC) * 100));
-            bar.style.width = `${pct.toFixed(1)}%`;
+            const pctStr = `${Math.round(pct)}%`;
+            if (btn._lastPct !== pctStr) {
+              btn._lastPct = pctStr;
+              btn._barEl.style.width = pctStr;
+            }
           }
           if ((slot.rotateSeq || 0) !== lastTrickSeqs[i]) {
             lastTrickSeqs[i] = slot.rotateSeq || 0;
             btn.classList.remove('trick-flip-pop');
-            void btn.offsetWidth;
-            btn.classList.add('trick-flip-pop');
+            requestAnimationFrame(() => btn.classList.add('trick-flip-pop'));
           }
         }
 
@@ -774,7 +819,8 @@
       const edgeEl = el('edgeWarningFlash');
       if (edgeEl) edgeEl.classList.toggle('active', (me.edgeFlashTimer || 0) > 0);
 
-      // Render animated Storybook Arena backdrop (Windmill Meadow / Arctic Pairs / Mushroom Forest), main board, NEXT, HOLD, Pet
+      // Render animated Storybook Arena backdrop, main board, NEXT, HOLD, Pet
+      if (R.beginRenderFrame) R.beginRenderFrame();
       R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever, match.arena);
       R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec, { screenShake: match.screenShake !== false });
       R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
@@ -851,16 +897,18 @@
           slText.textContent = inZone ? `🌟 x2 DMG (${Math.ceil(match.starlightZoneTimer)}s)` : `🌟 ${Math.round(slPct)}%`;
         }
 
+        let tmIdx = 0;
         rivalCanvases.forEach((entry, pid) => {
           const tm = M.getPlayer(match, pid);
           if (!tm) return;
           entry.card.classList.toggle('is-ko', !!tm.ko);
-          R.renderRivalBoard(entry.canvas, tm, timeSec);
+          R.renderRivalBoard(entry.canvas, tm, timeSec, tmIdx++);
         });
       } else {
         // Render rivals & target badge + Star Crown bounty + cheeky hit shake
         const targetId = M.resolveTargetId(match, localId);
         const showTargetBadge = match.players.length >= 3;
+        let rvIdx = 0;
         rivalCanvases.forEach((entry, pid) => {
           const rv = M.getPlayer(match, pid);
           if (!rv) return;
@@ -879,12 +927,20 @@
           if (entry.crownBadge) {
             entry.crownBadge.classList.toggle('hidden', match.pureClassic || !rv.hasStarCrown || !!rv.ko);
           }
-          R.renderRivalBoard(entry.canvas, rv, timeSec);
+          R.renderRivalBoard(entry.canvas, rv, timeSec, rvIdx++);
         });
       }
 
       // Render curved flying spell arcs, impact bursts, flying gold coins & Boss FX across arena overlay
-      const anchors = computeSpellAnchors(localId);
+      const hasSpellFx = Boolean(
+        (match.spellArcs && match.spellArcs.length) ||
+        (match.impactBursts && match.impactBursts.length) ||
+        (match.flyingCoins && match.flyingCoins.length) ||
+        (match.bossDamagePopups && match.bossDamagePopups.length) ||
+        (match.bossSplashParticles && match.bossSplashParticles.length) ||
+        (match.victoryConfetti && match.victoryConfetti.length)
+      );
+      const anchors = hasSpellFx ? computeSpellAnchors(localId) : null;
       R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, match.impactBursts, match.flyingCoins, anchors, timeSec, {
         bossDamagePopups: match.bossDamagePopups,
         bossSplashParticles: match.bossSplashParticles,
@@ -894,9 +950,11 @@
     }
 
     function computeSpellAnchors(localId) {
+      if (cachedAnchors && cachedAnchorsLocalId === localId) return cachedAnchors;
       const overlay = el('spellOverlayCanvas');
       if (!overlay) return {};
       const base = overlay.getBoundingClientRect();
+      if (base.width <= 1 || base.height <= 1) return {};
       const map = {};
       const petEl = el('petStageWrap');
       if (petEl) {
@@ -927,6 +985,8 @@
         const r = bossHpEl.getBoundingClientRect();
         map.bossHp = { x: r.left - base.left + r.width / 2, y: r.top - base.top, right: r.right - base.left, w: r.width, h: r.height };
       }
+      cachedAnchors = map;
+      cachedAnchorsLocalId = localId;
       return map;
     }
 
@@ -992,9 +1052,22 @@
       if (dlg && dlg.open) dlg.close();
     }
 
+    function clearSunsetTint(arenaId) {
+      if (el('appShell')) el('appShell').classList.remove('sunset-fever', 'starlight-zone');
+      if (el('sunsetRibbon')) el('sunsetRibbon').classList.add('hidden');
+      if (el('matchClockPill')) el('matchClockPill').classList.remove('sunset-clock');
+      const bg = el('meadowBackdropCanvas');
+      if (bg && R && R.renderMeadowBackdrop) {
+        R.renderMeadowBackdrop(bg, 0, !!(reducedMotionQuery && reducedMotionQuery.matches), false, arenaId || 'windmill_meadow', true);
+      }
+    }
+
     function showVictoryDialog(match, isRoomGuest) {
       const dlg = el('victoryDialog');
       if (!dlg) return;
+      // Bug 5: Immediately clear Final 45s Sunset Fever tint when moving to results!
+      if (match) match.sunsetFever = false;
+      clearSunsetTint(match ? match.arena : 'windmill_meadow');
       const ranked = M.getStandings(match);
       const winner = ranked[0];
       if (match.mode === 'coop_boss') {
@@ -1049,19 +1122,23 @@
       if (dlg && dlg.open) dlg.close();
     }
 
-    function showLobbyView() {
+    function showLobbyView(arenaId) {
       closeSettingsDialog();
       closeVictoryDialog();
       closeHowToPlayDialog();
-      if (el('appShell')) el('appShell').classList.remove('sunset-fever');
+      // Bug 5: Clear Sunset Fever tints & backdrop canvas immediately when returning to lobby!
+      clearSunsetTint(arenaId || 'windmill_meadow');
       el('matchView').classList.add('hidden');
       el('lobbyView').classList.remove('hidden');
+      invalidateLayout();
     }
 
     return {
       loadPrefs,
       savePrefs,
       applyComfortClasses,
+      invalidateLayout,
+      clearSunsetTint,
       renderLobby,
       setupMatchDOM,
       updateMatchHUD,
