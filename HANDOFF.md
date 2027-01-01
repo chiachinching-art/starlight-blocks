@@ -1,6 +1,8 @@
 # Handoff — Starlight Blocks (`v1`)
 
-- **Current Branch:** `feat/v1-starlight-blocks` (ready for merge into `main` after final review)
+- **Current Branch:** `main` (v1 published live on GitHub Pages)
+- **Live Public URL:** `https://chiachinching-art.github.io/starlight-blocks/` (GitHub Pages from `main`, completely separate from Starlight Meadows)
+- **GitHub Repository:** `https://github.com/chiachinching-art/starlight-blocks`
 - **Design Document:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md`
 - **Build Plan:** `docs/superpowers/plans/2027-01-01-starlight-blocks-v1.md`
 - **Live Game Brief (Google Doc for Gemini Notebook):** [Starlight Blocks — Live Game Brief](https://docs.google.com/document/d/1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4/edit) (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`, synced `v1`)
@@ -17,5 +19,4 @@
 - **Fair Family Rules, Bots & Room Code Multiplayer (`js/board.js`, `js/match.js`, `js/bot.js`, `js/net.js`):** Per-player Kid / Family / Pro difficulty (Kid `1×1` helper cubes & halved incoming attacks; Pro Counter & Cancel push-back); auto-adapting All-Pro Best-of-3 Classic Knockout vs. Mixed Heart Rescue (`3/2/1` Golden Hearts, `"Fresh start!"` rescue clearing bottom half & awarding rivals `+1 ⭐`, Side-line Supporter cheer stickers, last standing OR 3:00 timer with fair `Star Points → fewest Hearts lost → lines cleared` tie-break); 6 pre-match Skills & 5 Quick-Buy Tricks (all Kid variants + 0-coin fresh-start reset + `"Pure Classic (No Tricks)"` toggle); 1–3 Friendly Bots & zero-backend 4-character Room Code P2P multiplayer with Rematch rooms and Bot takeover on mid-match disconnect.
 
 ## Next Steps
-- Complete final whole-branch review & merge `feat/v1-starlight-blocks` into `main` when ready.
-- Optional v2 ideas: publish to GitHub Pages for instant phone play via QR/link, add custom-painted portrait Windmill Meadow backdrop art, or add extra unlockable Meadow arenas.
+- Optional v1.1 / v2 ideas: bot soft-drop stability polish, per-Bot Pet selector in Solo Lobby, custom-painted portrait Windmill Meadow backdrop art, or extra unlockable Meadow arenas.

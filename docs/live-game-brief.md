@@ -1,6 +1,7 @@
 # Starlight Blocks — Live Game Brief
 
-**Status:** v1 Complete & Verified (26/26 logic & multiplayer tests + headless Chrome checks at 390×844 & 1280×720, 4 screenshots captured)  
+**Status:** v1 Published Live & Verified (26/26 logic & multiplayer tests + headless Chrome checks at 390×844 & 1280×720, 4 screenshots captured)  
+**Live Game URL:** https://chiachinching-art.github.io/starlight-blocks/  
 **Last Updated:** 2027-01-01  
 **Language & Tone:** 100% British English, cheerful storybook charm inspired by Starlight Meadows  
 **Zero Ads · Zero Accounts · Zero Real Money · Zero Carryover Power Between Matches**
