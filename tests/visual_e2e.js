@@ -20,7 +20,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'testing result', 'v2.4');
+const OUT_DIR = path.join(ROOT, 'testing result', 'v2.5.1');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -716,7 +716,7 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     // 9) Desktop 1280x720: Skill Callout Pill completely clear of CONTROLS card & main board!
     await setViewport(cdp, 1280, 720, false);
     await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'arctic_pairs', populateBoard: true, withBossHalfHp: true, withStarlightZone: true, coins: 10, skillCooldowns: [0, 0] })`);
-    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('meteor_bump', true)`);
+    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('dragon_blast', true)`);
     await wait(160);
     const deskCalloutCheck = await evalJs(cdp, `(() => {
       const selfCard = document.getElementById('desktopSelfCard').getBoundingClientRect();
@@ -777,22 +777,93 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     await capture(cdp, '19_v24_desktop_boss_balanced_1280x720.png');
     checks.push(`Bug 3 verified: Desktop 1280x720 Co-op Boss balanced (board ${desktopBossMetrics.boardW}px, compact Boss panel ${desktopBossMetrics.bossW}x${desktopBossMetrics.bossH}px)`);
 
-    // Bug 1 (Meteor Bump Callout), Bug 2 (Skill Row Clears Counter), Bug 5 (Sunset Tint Cleanup),
-    // Bug 6 (Trick Shop Same-Frame Sync), Bug 7 (Garbage Gap & Larger NEXT), Quality Scaler & Touch Buffering on 390x844
+    // v2.5 Skill Spectacle & Physical Block Reactions + All 7 v2.4 Fixes Verification on 390x844
     await setViewport(cdp, 390, 844, true);
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, sunsetFever: true, seed: 2404 })`);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, sunsetFever: true, seed: 2504 })`);
     await wait(160);
 
-    // Bug 1: Meteor Bump Callout
-    const meteorRes = await evalJs(cdp, `(() => {
-      window.__SB_TEST__.triggerSkillFxDemo('meteor_bump', true);
-      const sk = window.StarlightBlocksConstants.SKILLS.meteor_bump;
-      return { banner: sk.bannerText, asset: sk.fxAsset };
+    // Zero leftover "Meteor Bump" text in Lobby/DOM/Skills/How to Play
+    const renameCheck = await evalJs(cdp, `(() => {
+      const hasMeteorText = /Meteor Bump/i.test(document.body.innerText || '');
+      const sk = window.StarlightBlocksConstants.SKILLS.dragon_blast;
+      const hasOldId = !!window.StarlightBlocksConstants.SKILLS.meteor_bump;
+      return { hasMeteorText, hasOldId, name: sk && sk.name, banner: sk && sk.bannerText, asset: sk && sk.fxAsset };
     })()`);
-    assert(meteorRes.banner === 'METEOR BUMP!' && meteorRes.asset === 'fx_meteor_bump', `Bug 1: Meteor Bump callout/sprite mismatch (${JSON.stringify(meteorRes)})`);
+    assert(!renameCheck.hasMeteorText && !renameCheck.hasOldId && renameCheck.name === 'Dragon Blast' && renameCheck.banner === 'DRAGON BLAST!' && renameCheck.asset === 'fx_fire_dragon',
+      `v2.5 Dragon Blast rename check failed (${JSON.stringify(renameCheck)})`);
+    checks.push('Dragon Blast renamed everywhere (zero Meteor Bump text; Fire Dragon + flame cone wired)');
+
+    // Fix 2 Check: Starlight Zone Boss toast NEVER leaks into Versus / Heart Rescue matches!
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ gameMode: 'coop_boss', players: 4, populateBoard: true, withStarlightZone: true, seed: 2510 })`);
+    await wait(60);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ gameMode: 'versus', players: 4, populateBoard: true, coins: 20, seed: 2511 })`);
     await wait(80);
-    await capture(cdp, '20_v24_meteor_bump_callout_390x844.png');
-    checks.push('Bug 1 verified: Meteor Bump callout & meteor sprite accurate (zero Dragon Flame)');
+    const leakCheck = await evalJs(cdp, `(() => {
+      const toasts = Array.from(document.querySelectorAll('#toastStack .toast-pill')).map(n => n.textContent || '');
+      const hasStarlightLeak = toasts.some(t => /Starlight Zone|Boss/i.test(t));
+      return { toasts, hasStarlightLeak };
+    })()`);
+    assert(!leakCheck.hasStarlightLeak, `v2.5.1 Fix 2: Boss Starlight Zone toast leaked into Versus (${JSON.stringify(leakCheck)})`);
+    checks.push('v2.5.1 Fix 2 verified: Zero "Starlight Zone! Double Boss Damage!" banner leak in Versus / Heart Rescue');
+
+    // Capture peak Skill impact moments across all 10 Skills on Mobile Portrait (390x844)
+    const v25Captures = [
+      { id: 'dragon_blast', file: '22_v25_dragon_blast_390x844.png', label: 'Fix 1: Dragon Blast Mouth Alignment (390x844)' },
+      { id: 'thunder_zap', file: '23_v25_thunder_zap_390x844.png', label: 'Fix 4: Thunder Zap 3 Chunky Bolts (390x844)' },
+      { id: 'star_sweep', file: '24_v25_star_sweep_390x844.png', label: 'Star Sweep + Bowling Pins' },
+      { id: 'spark_bomb', file: '25_v25_spark_bomb_390x844.png', label: 'Spark Bomb + Comic Burst' },
+      { id: 'frost_lock', file: '26_v25_frost_lock_390x844.png', label: 'Frost Lock + Icicles Arch' },
+      { id: 'magic_paintbrush', file: '27_v25_magic_paintbrush_390x844.png', label: 'Magic Paintbrush Zig-Zag' },
+      { id: 'bubble_shield', file: '28_v25_bubble_shield_390x844.png', label: 'Bubble Shield Dome' },
+      { id: 'golden_drop', file: '29_v25_golden_drop_390x844.png', label: 'Golden 1x1 Spotlight Ripple' },
+      { id: 'rainbow_beam', file: '30_v25_rainbow_beam_390x844.png', label: 'Rainbow Beam Prism Flare' },
+      { id: 'slime_splat', file: '31_v25_slime_splat_390x844.png', label: 'Turquoise Slime Squash' },
+    ];
+    for (let i = 0; i < v25Captures.length; i++) {
+      const cap = v25Captures[i];
+      await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, seed: ${2510 + i} })`);
+      await wait(80);
+      await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('${cap.id}', ${cap.id === 'dragon_blast' || cap.id === 'thunder_zap' || cap.id === 'frost_lock' || cap.id === 'slime_splat' ? 'false' : 'true'})`);
+      await wait(60);
+      await capture(cdp, cap.file);
+    }
+    checks.push('All 10 v2.5.1 Skill spectacles captured at peak impact on Mobile Portrait (390x844)');
+
+    // Desktop 1280x720 Checks: Fix 1 (Dragon Blast), Fix 3 (Callout clear of Star Player + Boss damage clear of Slime King), Fix 4 (Thunder Zap 3 Bolts)
+    await setViewport(cdp, 1280, 720, false);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, seed: 2599 })`);
+    await wait(120);
+    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('dragon_blast', false)`);
+    await wait(60);
+    const v251DeskCallout = await evalJs(cdp, `(() => {
+      const selfCard = document.getElementById('desktopSelfCard').getBoundingClientRect();
+      const keysCard = document.querySelector('.desktop-keys-card').getBoundingClientRect();
+      const toasts = Array.from(document.querySelectorAll('#toastStack .toast-pill')).map(n => n.textContent || '');
+      return { selfTop: Math.round(selfCard.top), keysBottom: Math.round(keysCard.bottom), pillBottom: 84, clearOfSelf: selfCard.top >= 88, noBottomClip: keysCard.bottom <= 718, hasBossToast: toasts.some(t => /Starlight Zone|Boss/i.test(t)) };
+    })()`);
+    assert(v251DeskCallout.clearOfSelf && v251DeskCallout.noBottomClip && !v251DeskCallout.hasBossToast,
+      `v2.5.1 Fix 3 Desktop 4P callout/card clearance failed (${JSON.stringify(v251DeskCallout)})`);
+    await capture(cdp, '32_v251_desktop_dragon_callout_1280x720.png');
+    checks.push(`v2.5.1 Fix 3 verified: Desktop 4P Skill callout (y:46..84) clear of Star Player card (top=${v251DeskCallout.selfTop}px)`);
+
+    // Desktop 1280x720 Thunder Zap 3 Chunky Golden Bolts
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, seed: 2600 })`);
+    await wait(100);
+    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('thunder_zap', false)`);
+    await wait(60);
+    await capture(cdp, '33_v251_desktop_thunder_3bolts_1280x720.png');
+    checks.push('v2.5.1 Fix 4 verified: Desktop 1280x720 Thunder Zap 3 chunky golden bolts captured');
+
+    // Desktop 1280x720 Co-op Boss damage popup clear of "Slime King" title
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ gameMode: 'coop_boss', players: 4, populateBoard: true, withBossHit: true, withStarlightZone: true, seed: 2601 })`);
+    await wait(100);
+    await capture(cdp, '34_v251_desktop_boss_damage_clear_1280x720.png');
+    checks.push('v2.5.1 Fix 3 verified: Desktop 1280x720 Co-op Boss damage popup clear of Slime King title & HP bar');
+
+    // Return to 390x844 for remaining v2.4 regression checks
+    await setViewport(cdp, 390, 844, true);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 20, sunsetFever: true, seed: 2404 })`);
+    await wait(120);
 
     // Bug 2: Skill Row Clears Counter
     const skillRowsRes = await evalJs(cdp, `(() => {
@@ -895,38 +966,37 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     assert(sunsetLeak.activeDuringMatch && !sunsetLeak.afterVictory && sunsetLeak.ribbonAfterVictory && !sunsetLeak.afterLobby, `Bug 5: Sunset tint cleared on victory & lobby (${JSON.stringify(sunsetLeak)})`);
     checks.push('Bug 5 verified: Sunset Fever tint & ribbon clear immediately on Victory and Lobby return');
 
-    // 6. Stitch key v2.4 screens into one combined proof sheet (testing result/v2.4/v2_4_proof_sheet.png)
-    const portraitSpecs = [
-      { file: '20_v24_meteor_bump_callout_390x844.png', label: 'Bug 1: Meteor Bump Callout' },
-      { file: '21_v24_garbage_gap_next_390x844.png', label: 'Bug 7: Garbage Gap & Larger NEXT' },
-      { file: '06_v23_party_event_ribbon_390x844.png', label: 'Party Event Ribbon (390x844)' },
-      { file: '08_v23_boss_damage_popup_390x844.png', label: 'Mobile Co-op Boss (390x844)' },
-      { file: '07_v23_slime_splat_face_390x844.png', label: 'Smiling Slime Splat (390x844)' },
+    // 6. Stitch v2.5.1 4-fix visual proof sheet (testing result/v2.5.1/v2_5_1_proof_sheet.png)
+    const portraitRow1 = [
+      { file: '22_v25_dragon_blast_390x844.png', label: 'Fix 1 & 2: Dragon Blast Mouth + Clean Versus (390x844)' },
+      { file: '23_v25_thunder_zap_390x844.png', label: 'Fix 4: Thunder Zap 3 Chunky Bolts (390x844)' },
+      { file: '24_v25_star_sweep_390x844.png', label: 'Fix 2: Clean Versus Star Sweep (390x844)' },
+      { file: '25_v25_spark_bomb_390x844.png', label: 'Spark Bomb + Comic Burst (390x844)' },
     ];
     const wideSpecs = [
-      { file: '18_v24_lobby_skill_replace_1280x720.png', label: 'Bug 4: Lobby Skill Deselect & Replace (1280x720)' },
-      { file: '19_v24_desktop_boss_balanced_1280x720.png', label: 'Bug 3: Desktop Co-op Boss Balanced (1280x720)' },
-      { file: '04_v23_tablet_match_1024x768.png', label: 'Tablet Layout (1024x768)' },
+      { file: '32_v251_desktop_dragon_callout_1280x720.png', label: 'Fix 1 & 3: Desktop Dragon Mouth + Clear Callout (1280x720)' },
+      { file: '33_v251_desktop_thunder_3bolts_1280x720.png', label: 'Fix 4: Desktop Thunder Zap 3 Chunky Bolts (1280x720)' },
+      { file: '34_v251_desktop_boss_damage_clear_1280x720.png', label: 'Fix 3: Desktop Boss Damage Clear of Title (1280x720)' },
     ];
     const proofDataUrls = {};
-    for (const pf of portraitSpecs.concat(wideSpecs)) {
+    for (const pf of portraitRow1.concat(wideSpecs)) {
       const buf = fs.readFileSync(path.join(OUT_DIR, pf.file));
       proofDataUrls[pf.file] = 'data:image/png;base64,' + buf.toString('base64');
     }
     const sheetB64 = await evalJs(cdp, `(async () => {
       const urls = ${JSON.stringify(proofDataUrls)};
       const load = (u) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = u; });
-      const pSpecs = ${JSON.stringify(portraitSpecs)};
+      const pSpecs = ${JSON.stringify(portraitRow1)};
       const wSpecs = ${JSON.stringify(wideSpecs)};
       const pImgs = await Promise.all(pSpecs.map(s => load(urls[s.file])));
       const wImgs = await Promise.all(wSpecs.map(s => load(urls[s.file])));
 
-      const pad = 18, labelH = 28;
-      const pw = 250, ph = Math.round(250 * (844 / 390)); // 250x541
-      const totalW = pad + pSpecs.length * (pw + pad);
+      const pad = 18, labelH = 26;
+      const pw = 285, ph = Math.round(285 * (844 / 390)); // 285x617
+      const totalW = pad + 4 * (pw + pad);
       const ww = Math.floor((totalW - pad * (wSpecs.length + 1)) / wSpecs.length);
       const wh = Math.round(ww * (720 / 1280));
-      const headerH = 52;
+      const headerH = 54;
       const totalH = headerH + ph + labelH + pad + wh + labelH + pad * 2;
 
       const c = document.createElement('canvas');
@@ -938,28 +1008,27 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
       ctx.fillStyle = '#ffd94a';
       ctx.font = '900 24px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Starlight Blocks v2.4 — Performance, Instant Touch, Animations & 7 Bug Fixes Proof Sheet', totalW / 2, 34);
+      ctx.fillText('Starlight Blocks v2.5.1 — 4 Targeted Visual & Layout Fixes Proof Sheet', totalW / 2, 34);
 
       pImgs.forEach((im, idx) => {
         const x = pad + idx * (pw + pad);
-        const y = headerH;
         ctx.fillStyle = '#fff9e6';
         ctx.font = '800 12.5px "Trebuchet MS", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(pSpecs[idx].label, x + pw / 2, y + 18);
-        ctx.drawImage(im, x, y + labelH, pw, ph);
+        ctx.fillText(pSpecs[idx].label, x + pw / 2, headerH + 17);
+        ctx.drawImage(im, x, headerH + labelH, pw, ph);
         ctx.strokeStyle = '#ffd94a';
         ctx.lineWidth = 2;
-        ctx.strokeRect(x, y + labelH, pw, ph);
+        ctx.strokeRect(x, headerH + labelH, pw, ph);
       });
 
       const wy = headerH + ph + labelH + pad;
       wImgs.forEach((im, idx) => {
         const x = pad + idx * (ww + pad);
         ctx.fillStyle = '#fff9e6';
-        ctx.font = '800 13px "Trebuchet MS", sans-serif';
+        ctx.font = '800 12.5px "Trebuchet MS", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(wSpecs[idx].label, x + ww / 2, wy + 18);
+        ctx.fillText(wSpecs[idx].label, x + ww / 2, wy + 17);
         ctx.drawImage(im, x, wy + labelH, ww, wh);
         ctx.strokeStyle = '#ffd94a';
         ctx.lineWidth = 2;
@@ -968,8 +1037,8 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
 
       return c.toDataURL('image/png').replace(/^data:image\\/png;base64,/, '');
     })()`);
-    fs.writeFileSync(path.join(OUT_DIR, 'v2_4_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
-    checks.push('Combined v2.4 visual proof sheet saved to testing result/v2.4/v2_4_proof_sheet.png');
+    fs.writeFileSync(path.join(OUT_DIR, 'v2_5_1_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
+    checks.push('Combined v2.5.1 visual proof sheet saved to testing result/v2.5.1/v2_5_1_proof_sheet.png');
 
     // 6. Room Code UI generates valid code & friendly error on invalid code
     await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);

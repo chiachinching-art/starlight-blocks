@@ -92,6 +92,14 @@
       if (R && R.invalidateLayoutCache) R.invalidateLayoutCache();
     }
 
+    function clearToasts() {
+      while (activeToastTimers.length) {
+        clearTimeout(activeToastTimers.pop());
+      }
+      const stack = el('toastStack');
+      if (stack) stack.innerHTML = '';
+    }
+
     function showToast(text) {
       const stack = el('toastStack');
       if (!stack) return;
@@ -458,6 +466,7 @@
       if (el('partyEventRibbon')) el('partyEventRibbon').classList.add('hidden');
       if (el('rescueBanner')) el('rescueBanner').classList.add('hidden');
       if (el('petStickerPopover')) el('petStickerPopover').classList.add('hidden');
+      clearToasts();
 
       // Pure Classic hides Trick Shop, Coin Pouch, Skill buttons, and Desktop Controls power keys cleanly!
       el('actionStrip').classList.toggle('hidden', !!match.pureClassic);
@@ -669,6 +678,18 @@
         el('appShell').classList.toggle('sunset-fever', !!match.sunsetFever);
         el('appShell').classList.toggle('starlight-zone', isCoop && (match.starlightZoneTimer || 0) > 0);
       }
+      // Never allow Co-op Boss Starlight Zone toast to linger in Versus / Heart Rescue / Classic Knockout matches
+      if (!isCoop) {
+        const stack = el('toastStack');
+        if (stack && stack.children.length) {
+          Array.from(stack.children).forEach((node) => {
+            if (/Starlight Zone|Boss/i.test(node.textContent || '')) {
+              if (node._dismissTimer) clearTimeout(node._dismissTimer);
+              node.remove();
+            }
+          });
+        }
+      }
       const ribbon = el('sunsetRibbon');
       if (ribbon) {
         const showRibbon = (match.sunsetBannerTimer || 0) > 0;
@@ -823,7 +844,7 @@
       if (R.beginRenderFrame) R.beginRenderFrame();
       R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever, match.arena);
       R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec, { screenShake: match.screenShake !== false });
-      R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
+      R.renderNextQueue(el('nextQueueCanvas'), me, timeSec, assets);
       R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
       R.renderPetStage(el('petStageCanvas'), me, assets, timeSec);
@@ -945,6 +966,7 @@
         bossDamagePopups: match.bossDamagePopups,
         bossSplashParticles: match.bossSplashParticles,
         victoryConfetti: match.victoryConfetti,
+        assets,
       });
       R.renderSkillCutIn(el('cutInCanvas'), match, localId, assets, timeSec);
     }
@@ -1055,6 +1077,7 @@
     function clearSunsetTint(arenaId) {
       if (el('appShell')) el('appShell').classList.remove('sunset-fever', 'starlight-zone');
       if (el('sunsetRibbon')) el('sunsetRibbon').classList.add('hidden');
+      clearToasts();
       if (el('matchClockPill')) el('matchClockPill').classList.remove('sunset-clock');
       const bg = el('meadowBackdropCanvas');
       if (bg && R && R.renderMeadowBackdrop) {

@@ -181,7 +181,7 @@ const SCENARIOS = [
   {
     id: 'skill_cutins',
     label: 'Skill Cut-Ins',
-    setup: `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withCutIn: 'meteor_bump', seed: 103 }); window.__SB_TEST__.triggerSkillFxDemo('meteor_bump', true);`,
+    setup: `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withCutIn: 'dragon_blast', seed: 103 }); window.__SB_TEST__.triggerSkillFxDemo('dragon_blast', true);`,
     pulse: `window.__SB_TEST__.triggerSkillFxDemo('rainbow_beam', true);`,
   },
   {

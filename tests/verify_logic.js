@@ -41,8 +41,12 @@ const EXPECTED_ASSETS = [
   'boss_slime_king_idle.webp',
   'boss_slime_king_hit.webp',
   'boss_slime_king_attack.webp',
-  'fx_meteor_bump.webp',
   'fx_fire_dragon.webp',
+  'vfx_dragon_flame.webp',
+  'vfx_thunder_zap.webp',
+  'vfx_star_comet.webp',
+  'vfx_comic_burst.webp',
+  'vfx_frost_icicles.webp',
   'fx_spark_bomb.webp',
   'fx_magic_paintbrush.webp',
   'fx_frost_lock.webp',
@@ -350,7 +354,7 @@ test('test_all_pro_knockout_bo3', () => {
   const M = require(path.join(ROOT, 'js', 'match.js'));
   const m = M.createMatch({
     seats: [
-      { id: 'p1', name: 'Alex', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'meteor_bump'] },
+      { id: 'p1', name: 'Alex', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'dragon_blast'] },
       { id: 'p2', name: 'Pip', petId: 'rexy', difficulty: 'pro', skills: ['bubble_shield', 'frost_lock'], isBot: true },
     ],
     pureClassic: false,
@@ -386,7 +390,7 @@ test('test_mixed_heart_rescue_and_fair_tiebreak', () => {
     seats: [
       { id: 'kid1', name: 'Mia', petId: 'bloop', difficulty: 'kid', skills: ['star_sweep', 'golden_drop'] },
       { id: 'fam1', name: 'Mum', petId: 'mocha', difficulty: 'family', skills: ['bubble_shield', 'slime_splat'] },
-      { id: 'pro1', name: 'Dad', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'meteor_bump'] },
+      { id: 'pro1', name: 'Dad', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'dragon_blast'] },
     ],
     pureClassic: false,
     seed: 202,
@@ -585,7 +589,7 @@ test('test_room_4p_lifecycle_and_rematch', () => {
   const guestErrors = [];
 
   const host = Net.createRoomHost({
-    profile: { name: 'Host', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'meteor_bump'] },
+    profile: { name: 'Host', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'dragon_blast'] },
     pureClassic: false,
     transport: hub,
     onState: (s) => { hostState = s; },
@@ -1060,7 +1064,7 @@ test('test_v20_coop_boss_mode_full_flow', () => {
     gameMode: 'coop_boss',
     arena: 'arctic_pairs',
     seats: [
-      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'kid', skills: ['rainbow_beam', 'meteor_bump'] },
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'kid', skills: ['rainbow_beam', 'dragon_blast'] },
       { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
     ],
     seed: 2021,
@@ -1181,7 +1185,7 @@ test('test_v21_all_8_skills_have_fx_art_and_board_animations', () => {
   // Verify on-board FX triggers for all 8 skills
   const m = M.createMatch({
     seats: [
-      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['meteor_bump', 'star_sweep'] },
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['dragon_blast', 'star_sweep'] },
       { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', skills: ['rainbow_beam', 'thunder_zap'], isBot: true },
     ],
     seed: 2101,
@@ -1195,8 +1199,8 @@ test('test_v21_all_8_skills_have_fx_art_and_board_animations', () => {
     p2.board.grid[C.TOTAL_ROWS - 2][x] = 5;
   }
 
-  M.useSkill(m, 'p1', 0); // meteor_bump -> p2
-  assert(p2.board.meteorFx && p2.board.meteorFx.timer > 0, 'Meteor Bump triggers on-board meteorFx');
+  M.useSkill(m, 'p1', 0); // dragon_blast -> p2
+  assert(p2.board.dragonBlastFx && p2.board.dragonBlastFx.timer > 0, 'Dragon Blast triggers on-board dragonBlastFx');
   M.useSkill(m, 'p1', 1); // star_sweep -> p1
   assert(p1.board.starSweepFx && p1.board.starSweepFx.poppedBlocks.length > 0, 'Star Sweep records poppedBlocks');
   M.useSkill(m, 'p2', 0); // rainbow_beam -> p2
@@ -1386,17 +1390,21 @@ test('test_v22_piece_juice_4line_celebration_and_coop_tricks', () => {
 });
 
 // ============================================================================
-// 38. v2.4 Input Buffering, Meteor Bump Callout, Skill Row Counter & Atomic Trick Swap
+// 38. v2.4/v2.5 Input Buffering, Dragon Blast Rename, Skill Row Counter & Atomic Trick Swap
 // ============================================================================
-test('38. v2.4 input buffering, Meteor Bump accuracy, Skill row clears & atomic Trick swap', () => {
+test('38. v2.4/v2.5 input buffering, Dragon Blast rename, Skill row clears & atomic Trick swap', () => {
   const C = require(path.join(ROOT, 'js', 'constants.js'));
   const B = require(path.join(ROOT, 'js', 'board.js'));
   const M = require(path.join(ROOT, 'js', 'match.js'));
 
-  // Bug 1: Meteor Bump matches Meteor Bump name, banner & sprite (never Dragon Flame)
-  assertEqual(C.SKILLS.meteor_bump.name, 'Meteor Bump', 'Meteor Bump skill name');
-  assertEqual(C.SKILLS.meteor_bump.bannerText, 'METEOR BUMP!', 'Meteor Bump callout text matches Meteor Bump');
-  assertEqual(C.SKILLS.meteor_bump.fxAsset, 'fx_meteor_bump', 'Meteor Bump uses fx_meteor_bump sprite');
+  // Dragon Blast renamed everywhere (zero Meteor Bump!)
+  assert(!C.SKILLS.meteor_bump, 'meteor_bump removed from C.SKILLS');
+  assertEqual(C.SKILLS.dragon_blast.name, 'Dragon Blast', 'Dragon Blast skill name');
+  assertEqual(C.SKILLS.dragon_blast.bannerText, 'DRAGON BLAST!', 'Dragon Blast callout text');
+  assertEqual(C.SKILLS.dragon_blast.fxAsset, 'fx_fire_dragon', 'Dragon Blast uses fx_fire_dragon sprite');
+  assertEqual(C.SKILLS.thunder_zap.fxAsset, 'vfx_thunder_zap', 'Thunder Zap uses vfx_thunder_zap');
+  assertEqual(C.SKILLS.star_sweep.fxAsset, 'vfx_star_comet', 'Star Sweep uses vfx_star_comet');
+  assertEqual(C.SKILLS.frost_lock.fxAsset, 'vfx_frost_icicles', 'Frost Lock uses vfx_frost_icicles');
 
   const m = M.createMatch({
     seats: [
@@ -1406,6 +1414,7 @@ test('38. v2.4 input buffering, Meteor Bump accuracy, Skill row clears & atomic 
     seed: 2401,
   });
   const p1 = m.players[0];
+  assertEqual(p1.skills[1], 'dragon_blast', 'Legacy meteor_bump preference cleanly migrates to dragon_blast');
   const b = p1.board;
 
   // Bug 2: Star Sweep skill-cleared rows count cleanly in linesClearedTotal & skillLinesCleared
@@ -1453,6 +1462,106 @@ test('38. v2.4 input buffering, Meteor Bump accuracy, Skill row clears & atomic 
     activeCells.map((c) => c.x).sort((a, z) => a - z),
     'Ghost piece X columns match active piece in exact same frame'
   );
+});
+
+// ============================================================================
+// 39. v2.5 Skill Spectacle, Physical Block Reactions, 3-Beat Punch & Rival Orbs
+// ============================================================================
+test('39. v2.5 all 10 Skills physical block reactions, <1.2s timing, zero Meteor Bump & rival orbs', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  // Zero leftover "Meteor Bump" copy in index.html or js/constants.js
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const constSrc = fs.readFileSync(path.join(ROOT, 'js', 'constants.js'), 'utf8');
+  assert(!/Meteor Bump/i.test(html), 'Zero Meteor Bump in index.html');
+  assert(!/Meteor Bump/i.test(constSrc), 'Zero Meteor Bump in js/constants.js');
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['dragon_blast', 'thunder_zap'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+      { id: 'p3', name: 'Clover', petId: 'mocha', difficulty: 'family', isBot: true },
+      { id: 'p4', name: 'Bramble', petId: 'rexy', difficulty: 'family', isBot: true },
+    ],
+    seed: 2501,
+  });
+  const p1 = m.players[0];
+  const p2 = m.players[1];
+
+  // Populate all players' stacks so physical block reactions have blocks to move regardless of target
+  for (const pl of m.players) {
+    for (let y = C.TOTAL_ROWS - 6; y < C.TOTAL_ROWS; y++) {
+      for (let x = 0; x < C.COLS; x++) {
+        if ((x + y) % 4 !== 0) pl.board.grid[y][x] = ((x + y) % 7) + 1;
+      }
+    }
+  }
+
+  // 1. Dragon Blast -> hop impulses + dragonBlastFx (<1.2s) + skillFrameGlow + bold rival skill orb
+  p1.skillCooldowns = [0, 0];
+  const dbRes = M.useSkill(m, 'p1', 0);
+  assert(dbRes.ok, 'Dragon Blast casts');
+  const dbTarget = M.getPlayer(m, dbRes.targetId);
+  assert(dbTarget.board.dragonBlastFx && dbTarget.board.dragonBlastFx.maxTimer <= 1.2, 'Dragon Blast finishes under 1.2s');
+  assert(dbTarget.board.blockImpulses.some((i) => i.mode === 'hop'), 'Dragon Blast hops hit blocks off grid');
+  assert(dbTarget.board.skillFrameGlow && dbTarget.board.skillFrameGlow.timer > 0, 'Dragon Blast triggers board-frame glow');
+  assert(m.spellArcs.some((a) => a.isSkillOrb && a.toId === dbRes.targetId), 'Dragon Blast launches bold skill orb in 4P');
+
+  // 2. Thunder Zap -> 3 bolt cols + jolt impulses (<1.2s)
+  const tzRes = M.useSkill(m, 'p1', 1);
+  assert(tzRes.ok, 'Thunder Zap casts');
+  const tzTarget = M.getPlayer(m, tzRes.targetId);
+  assert(tzTarget.board.thunderFx && tzTarget.board.thunderFx.cols.length === 3 && tzTarget.board.thunderFx.maxTimer <= 1.2, 'Thunder Zap slams 3 bolts under 1.2s');
+  assert(tzTarget.board.blockImpulses.some((i) => i.mode === 'jolt'), 'Thunder Zap jolts hit blocks upward');
+
+  // 3. Star Sweep -> bowling-pin flyingBlocks + rowDropBounce (<1.2s)
+  const swRes = B.applyStarSweep(p1.board);
+  assert(swRes.clearedRows > 0, 'Star Sweep clears bottom rows');
+  assert(p1.board.starSweepFx.maxTimer <= 1.2, 'Star Sweep finishes under 1.2s');
+  assert(p1.board.flyingBlocks.length > 0 && p1.board.rowDropBounce, 'Star Sweep flicks blocks like bowling pins & bounces upper stack');
+
+  // 4. Spark Bomb -> 3x3 tumbling flyingBlocks + neighbouring wobble impulses
+  p1.board.flyingBlocks = [];
+  p1.board.blockImpulses = [];
+  B.detonateSparkBomb(p1.board, { x: 4, y: C.TOTAL_ROWS - 3, timer: 0, maxTimer: 0.78 });
+  assert(p1.board.flyingBlocks.some((f) => f.smoke), 'Spark Bomb tumbles 3x3 blocks outward in smoke');
+  assert(p1.board.blockImpulses.some((i) => i.mode === 'wobble'), 'Spark Bomb wobbles neighbouring blocks');
+
+  // 5. Frost Lock -> expiry shatters into crystal-blue shards
+  p2.board.frostLockTimer = 0.05;
+  p2.board.frostLockMax = 4.5;
+  B.stepBoard(p2.board, 0.08, false);
+  assert(p2.board.frostShatterFx && p2.board.frostShatterFx.shards.length >= 10, 'Frost Lock shatters into crystal shards on expiry');
+
+  // 6. Magic Paintbrush -> painted blocks hop
+  p1.board.blockImpulses = [];
+  const mpRes = B.applyMagicPaintbrush(p1.board);
+  assert(mpRes.paintedCount > 0 && p1.board.paintbrushFx.maxTimer <= 1.2, 'Magic Paintbrush paints patch under 1.2s');
+  assert(p1.board.blockImpulses.some((i) => i.mode === 'hop'), 'Magic Paintbrush hops painted blocks');
+
+  // 7. Bubble Shield -> attack pops shield into 10 floating soap bubbles
+  p2.board.bubbleShield = true;
+  B.triggerBubbleShieldPop(p2.board);
+  assert(p2.board.bubblePopFx && p2.board.bubblePopFx.bubbles.length === 10, 'Bubble Shield pops into 10 floating soap bubbles');
+
+  // 8. Golden 1x1 Drop -> spotlight & golden ripple through touching blocks
+  p1.board.blockImpulses = [];
+  B.applyGoldenDrop(p1.board);
+  assert(p1.board.goldenDropFx.maxTimer <= 1.2, 'Golden 1x1 Drop finishes under 1.2s');
+  assert(p1.board.blockImpulses.some((i) => i.mode === 'ripple'), 'Golden 1x1 Drop sends golden ripple through touching blocks');
+
+  // 9. Rainbow Beam -> zaps tallest column under 1.2s
+  const rbRes = B.applyRainbowBeam(p1.board);
+  assert(rbRes.zapped > 0 && p1.board.rainbowBeamFx.maxTimer <= 1.2, 'Rainbow Beam zaps up to 4 blocks under 1.2s');
+
+  // 10. Slime Splat -> turquoise squash impulses & splash droplets
+  p2.board.blockImpulses = [];
+  p2.board.slimeSplashFx = [];
+  B.applySlimeSplatImpact(p2.board, false, 'right');
+  assert(p2.board.blockImpulses.some((i) => i.mode === 'squash'), 'Slime Splat squashes blocks underneath flat');
+  assert(p2.board.slimeSplashFx.length >= 8, 'Slime Splat splashes turquoise jelly droplets outward');
 });
 
 // ============================================================================

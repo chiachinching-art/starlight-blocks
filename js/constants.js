@@ -317,9 +317,9 @@
       chargeLines: 6,
       target: 'self',
       colour: '#ffca3a',
-      fxAsset: 'fx_rainbow_wand',
+      fxAsset: 'vfx_star_comet',
       bannerText: 'STAR SWEEP!',
-      desc: 'Clears your bottom 2 rows in a starry wave.',
+      desc: 'Sweeps a chunky shooting star across your bottom 2 rows.',
     },
     bubble_shield: {
       id: 'bubble_shield',
@@ -395,35 +395,35 @@
       chargeLines: 5,
       target: 'rival',
       colour: '#74d7ff',
-      fxAsset: 'fx_frost_lock',
+      fxAsset: 'vfx_frost_icicles',
       bannerText: 'FROST LOCK!',
       desc: 'Freezes a rival’s Next preview in ice.',
     },
-    meteor_bump: {
-      id: 'meteor_bump',
-      name: 'Meteor Bump',
-      shortName: 'Meteor',
-      icon: '☄️',
+    dragon_blast: {
+      id: 'dragon_blast',
+      name: 'Dragon Blast',
+      shortName: 'Dragon',
+      icon: '🔥',
       category: 'mischief',
       chargeLines: 6,
       target: 'rival',
       colour: '#ff8a47',
-      fxAsset: 'fx_meteor_bump',
-      bannerText: 'METEOR BUMP!',
-      desc: 'Drops a fiery meteor across a rival to pop 2 sizzling rows (Kid: 1 row).',
+      fxAsset: 'fx_fire_dragon',
+      bannerText: 'DRAGON BLAST!',
+      desc: 'Fire Dragon breathes a golden flame across a rival to pop 2 sizzling rows (Kid: 1 row).',
     },
     slime_splat: {
       id: 'slime_splat',
       name: 'Slime Splat',
       shortName: 'Slime',
-      icon: '🟢',
+      icon: '🫧',
       category: 'mischief',
       chargeLines: 5,
       target: 'rival',
-      colour: '#70de59',
+      colour: '#4de6c8',
       fxAsset: 'fx_slime_splat',
       bannerText: 'SLIME SPLAT!',
-      desc: 'Splats wobbly slime on a rival corner.',
+      desc: 'Belly-flops a cheeky turquoise slime onto a rival corner.',
     },
     thunder_zap: {
       id: 'thunder_zap',
@@ -434,9 +434,9 @@
       chargeLines: 6,
       target: 'rival',
       colour: '#ffd94a',
-      fxAsset: 'fx_thunder_zap',
+      fxAsset: 'vfx_thunder_zap',
       bannerText: 'THUNDER ZAP!',
-      desc: 'Flashes golden lightning and pops 2 sparkly messy rows (Kid: 1 gentle row).',
+      desc: 'Puffs a grumpy storm cloud that slams 3 golden bolts and pops 2 messy rows (Kid: 1 gentle row).',
     },
   };
 
@@ -465,7 +465,6 @@
   };
 
   const FX_ASSETS = {
-    fx_meteor_bump: 'assets/fx_meteor_bump.webp',
     fx_fire_dragon: 'assets/fx_fire_dragon.webp',
     fx_spark_bomb: 'assets/fx_spark_bomb.webp',
     fx_magic_paintbrush: 'assets/fx_magic_paintbrush.webp',
@@ -475,6 +474,11 @@
     fx_bubble_shield: 'assets/fx_bubble_shield.webp',
     fx_golden_drop: 'assets/fx_golden_drop.webp',
     fx_slime_splat: 'assets/fx_slime_splat.webp',
+    vfx_dragon_flame: 'assets/vfx_dragon_flame.webp',
+    vfx_thunder_zap: 'assets/vfx_thunder_zap.webp',
+    vfx_star_comet: 'assets/vfx_star_comet.webp',
+    vfx_comic_burst: 'assets/vfx_comic_burst.webp',
+    vfx_frost_icicles: 'assets/vfx_frost_icicles.webp',
     boss_slime_king_idle: 'assets/boss_slime_king_idle.webp',
     boss_slime_king_hit: 'assets/boss_slime_king_hit.webp',
     boss_slime_king_attack: 'assets/boss_slime_king_attack.webp',
@@ -520,7 +524,7 @@
     },
   };
 
-  const DEFAULT_SKILLS = ['star_sweep', 'meteor_bump'];
+  const DEFAULT_SKILLS = ['star_sweep', 'dragon_blast'];
 
   const TRICKS = {
     giggle_twist: {

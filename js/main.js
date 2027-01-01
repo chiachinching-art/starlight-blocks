@@ -640,10 +640,10 @@
         if (A.playBossHit) A.playBossHit();
       } else if (ev.type === 'boss_countered') {
         A.playSkill();
-        ui.showToast('🪃 Boss Attack Countered!');
+        if (match && match.mode === 'coop_boss') ui.showToast('🪃 Boss Attack Countered!');
       } else if (ev.type === 'starlight_zone') {
         if (A.playPartyEvent) A.playPartyEvent();
-        ui.showToast('🌟 Starlight Zone! Double Boss Damage!');
+        if (match && match.mode === 'coop_boss') ui.showToast('🌟 Starlight Zone! Double Boss Damage!');
       } else if (ev.type === 'party_event') {
         if (A.playPartyEvent) A.playPartyEvent();
       } else if (ev.type === 'crown_bounty') {
@@ -1264,10 +1264,11 @@
         if (o.withSpellArc && !pureClassic) {
           const targetId = M.resolveTargetId(match, 'p1');
           M.spawnSpellArc(match, 'p1', targetId, {
-            icon: o.boomerang ? '🪃' : '☄️',
-            colour: o.boomerang ? '#5cc9ff' : '#ff9642',
-            label: o.boomerang ? 'COUNTER!' : 'Meteor',
+            icon: o.boomerang ? '🪃' : '🔥',
+            colour: o.boomerang ? '#5cc9ff' : '#ff8a47',
+            label: o.boomerang ? 'COUNTER!' : 'Dragon',
             isBoomerang: !!o.boomerang,
+            isSkillOrb: !o.boomerang,
             duration: 10,
           });
           match.spellArcs[match.spellArcs.length - 1].timer = 4.6;
@@ -1292,7 +1293,7 @@
           M.triggerPartyEvent(match, typeof o.withPartyEvent === 'string' ? o.withPartyEvent : 'coin_rain');
         }
         if (o.withCutIn) {
-          const skId = typeof o.withCutIn === 'string' ? o.withCutIn : 'meteor_bump';
+          const skId = typeof o.withCutIn === 'string' ? o.withCutIn : 'dragon_blast';
           const cutIn = M.spawnSkillCutIn(match, me, skId, o.gameMode === 'coop_boss' ? 'boss' : 'bot3');
           if (cutIn) cutIn.timer = cutIn.duration * 0.45;
         }
@@ -1329,56 +1330,92 @@
       const me = M.getPlayer(match, localPlayerId);
       const sk = C.SKILLS[skillId];
       if (!me || !sk) return { ok: false };
-      const cutIn = M.spawnSkillCutIn(match, me, skillId, onSelf ? me.id : (match.mode === 'coop_boss' ? 'boss' : 'bot3'));
+      const targetId = onSelf ? me.id : (match.mode === 'coop_boss' ? 'boss' : (M.resolveTargetId(match, me.id) || 'bot3'));
+      const cutIn = M.spawnSkillCutIn(match, me, skillId, targetId);
       if (cutIn) cutIn.timer = cutIn.duration * 0.42;
-      if (skillId === 'meteor_bump') {
-        me.board.meteorFx = { timer: 0.52, maxTimer: 1.05, targetCol: 5 };
+      if (skillId === 'dragon_blast') {
+        B.applyDragonBlastImpact(me.board);
+        B.stepBoard(me.board, 0.30, false);
         me.board.garbageRiseTimer = 0.24;
         me.board.garbageRiseMax = 0.36;
         me.board.garbageRiseRows = 2;
-        me.board.garbageRiseStyle = 'meteor';
-        me.board.joltTimer = 0.24;
+        me.board.garbageRiseStyle = 'dragon';
       } else if (skillId === 'star_sweep') {
         B.applyStarSweep(me.board);
-        if (me.board.starSweepFx) me.board.starSweepFx.timer = me.board.starSweepFx.maxTimer * 0.52;
+        B.stepBoard(me.board, 0.34, false);
       } else if (skillId === 'rainbow_beam') {
         B.applyRainbowBeam(me.board);
-        if (me.board.rainbowBeamFx) me.board.rainbowBeamFx.timer = me.board.rainbowBeamFx.maxTimer * 0.55;
+        B.stepBoard(me.board, 0.36, false);
       } else if (skillId === 'spark_bomb') {
         B.applySparkBomb(me.board);
-        if (me.board.sparkBombLobFx) me.board.sparkBombLobFx.timer = me.board.sparkBombLobFx.maxTimer * 0.52;
-        me.board.activeBombs.push({ x: 5, y: C.TOTAL_ROWS - 3, timer: 0.45, maxTimer: 0.78 });
-        me.board.bombBlastFx.push({ x: 3, row: C.VISIBLE_ROWS - 3, blocks: [], timer: 0.38, maxTimer: 0.62 });
+        const bomb = { x: 4, y: C.TOTAL_ROWS - 3, timer: 0.01, maxTimer: 0.78 };
+        B.detonateSparkBomb(me.board, bomb);
+        B.stepBoard(me.board, 0.14, false);
+        me.board.activeBombs.push({ x: 6, y: C.TOTAL_ROWS - 4, timer: 0.42, maxTimer: 0.78 });
       } else if (skillId === 'magic_paintbrush') {
         B.applyMagicPaintbrush(me.board);
-        if (me.board.paintbrushFx) me.board.paintbrushFx.timer = me.board.paintbrushFx.maxTimer * 0.48;
+        B.stepBoard(me.board, 0.30, false);
       } else if (skillId === 'thunder_zap') {
-        me.board.thunderFlashTimer = 0.65;
-        me.board.thunderFx = { timer: 0.65, maxTimer: 0.96 };
-        me.board.joltTimer = 0.25;
+        B.applyThunderZapImpact(me.board);
+        B.stepBoard(me.board, 0.36, false);
       } else if (skillId === 'frost_lock') {
         me.board.frostLockTimer = 3.2;
         me.board.frostLockMax = 4.5;
         me.board.frostLockKid = false;
         me.board.frostWindFx = { timer: 0.55, maxTimer: 0.92 };
+        B.triggerSkillImpactPunch(me.board, '#74d7ff', { hitStop: 0, jolt: 0.22 });
       } else if (skillId === 'bubble_shield') {
         me.board.bubbleShield = true;
-        me.board.bubbleExpandTimer = 0.26;
-        me.board.bubbleExpandMax = 0.58;
+        me.board.bubbleExpandTimer = 0.28;
+        me.board.bubbleExpandMax = 0.56;
+        B.triggerSkillImpactPunch(me.board, '#5cd6ff', { hitStop: 0, jolt: 0.14 });
       } else if (skillId === 'golden_drop') {
         B.applyGoldenDrop(me.board);
-        if (me.board.goldenDropFx) me.board.goldenDropFx.timer = me.board.goldenDropFx.maxTimer * 0.5;
+        B.stepBoard(me.board, 0.34, false);
       } else if (skillId === 'slime_splat') {
-        me.board.slimeSplatTimer = 3.1;
+        me.board.slimeSplatTimer = 3.2;
         me.board.slimeSplatMax = 4.0;
-        me.board.slimeImpactTimer = 0.22;
-        me.board.slimeColour = '#6ce058';
+        me.board.slimeImpactTimer = 0.38;
+        me.board.slimeColour = '#4de6c8';
         me.board.slimeCorner = 'right';
+        B.applySlimeSplatImpact(me.board, false, 'right');
+        B.stepBoard(me.board, 0.20, false);
+      }
+      if (!onSelf && sk.target === 'rival' && targetId !== 'boss') {
+        M.spawnSpellArc(match, me.id, targetId, { icon: sk.icon, colour: sk.colour, label: sk.shortName, isSkillOrb: true, duration: 10 });
+        match.spellArcs[match.spellArcs.length - 1].timer = 5.2;
+        const rv = M.getPlayer(match, targetId);
+        if (rv) {
+          rv.hitShakeTimer = 0.42;
+          rv.edgeFlashTimer = 0.55;
+          match.impactBursts.push({ id: ++match.arcSeq, targetId, colour: sk.colour, timer: 0.16, duration: 0.46, isSkillOrb: true });
+        }
       }
       me.petCastTimer = 0.45;
       me.petAtkTimer = 0.55;
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       return { ok: true, skillId, cutInActive: match.cutIns.length > 0 };
+    },
+    triggerBubblePopDemo() {
+      if (!match) return { ok: false };
+      const me = M.getPlayer(match, localPlayerId);
+      if (!me) return { ok: false };
+      me.board.bubbleShield = false;
+      me.shieldPopTimer = 0.52;
+      B.triggerBubbleShieldPop(me.board);
+      B.stepBoard(me.board, 0.22, false);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return { ok: true };
+    },
+    triggerFrostShatterDemo() {
+      if (!match) return { ok: false };
+      const me = M.getPlayer(match, localPlayerId);
+      if (!me) return { ok: false };
+      me.board.frostLockTimer = 0;
+      B.triggerFrostShatter(me.board);
+      B.stepBoard(me.board, 0.18, false);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return { ok: true };
     },
     triggerTrickFxDemo(trickId) {
       if (!match) return { ok: false };
