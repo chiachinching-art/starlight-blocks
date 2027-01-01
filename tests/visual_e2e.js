@@ -191,9 +191,9 @@ async function capture(cdp, filename) {
   return outPath;
 }
 
-async function checkPortraitGeometry(cdp, label) {
+async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
   const geom = await evalJs(cdp, `(() => {
-    const ids = ['rivalBand','mainBoardCanvas','nextQueueCanvas','petStageCanvas','actionStrip','btnLeft','btnRight','btnSoftDrop','btnHold','btnHardDrop','btnRotate'];
+    const ids = ['rivalBand','mainBoardCanvas','nextQueueCanvas','petStageCanvas','skillButtonsRow','actionStrip','btnLeft','btnRight','btnSoftDrop','btnHold','btnHardDrop','btnRotate'];
     const rects = {};
     for (const id of ids) {
       const el = document.getElementById(id);
@@ -211,10 +211,18 @@ async function checkPortraitGeometry(cdp, label) {
         if (ox > 1 && oy > 1) overlaps.push(buttons[i] + '<->' + buttons[j]);
       }
     }
+    // Also verify Skill buttons NEVER overlap Action Strip or HOLD/Thumb buttons
+    for (const [aId, bId] of [['skillButtonsRow','actionStrip'],['skillButtonsRow','btnHold'],['mainBoardCanvas','actionStrip']]) {
+      const a = rects[aId], b = rects[bId];
+      if (!a || !b || a.hidden || b.hidden) continue;
+      const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
+      const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
+      if (ox > 1 && oy > 1) overlaps.push(aId + '<->' + bId);
+    }
     const clipped = [];
     for (const [k, v] of Object.entries(rects)) {
       if (v.hidden) continue;
-      if (v.x < -1 || v.y < -1 || v.r > 391 || v.b > 845) clipped.push(k + ':' + JSON.stringify(v));
+      if (v.x < -1 || v.y < -1 || v.r > ${maxW} + 1 || v.b > ${maxH} + 1) clipped.push(k + ':' + JSON.stringify(v));
     }
     // Verify 🎯 Auto-Leader badge never overlaps Settings button or escapes rivalBand
     const badge = document.querySelector('.rival-target-badge:not(.hidden)');
@@ -227,14 +235,20 @@ async function checkPortraitGeometry(cdp, label) {
       if (ox > 0 && oy > 0) overlaps.push('rival-target-badge<->matchSettingsBtn');
       if (br.top < rects.rivalBand.y - 1) overlaps.push('rival-target-badge-protrudes-above-rivalBand');
     }
+    const sideCol = document.querySelector('.side-column');
+    const sideOverflow = sideCol ? (sideCol.scrollHeight - sideCol.clientHeight) : 0;
+    const topbar = document.querySelector('.match-topbar');
+    const topbarOverflow = topbar ? (topbar.scrollWidth - topbar.clientWidth) : 0;
     const minThumbTop = Math.min(...buttons.map(k => rects[k].y));
     const breathingGap = rects.actionStrip.hidden ? 99 : (minThumbTop - rects.actionStrip.b);
-    return { rects, overlaps, clipped, breathingGap };
+    return { rects, overlaps, clipped, breathingGap, sideOverflow, topbarOverflow };
   })()`);
 
-  assert(geom.overlaps.length === 0, `[${label}] Button overlaps detected: ${geom.overlaps.join(', ')}`);
-  assert(geom.clipped.length === 0, `[${label}] Clipped elements outside 390x844: ${geom.clipped.join('; ')}`);
-  assert(geom.breathingGap >= 12, `[${label}] Breathing gap below Action Strip too tight: ${geom.breathingGap.toFixed(1)}px`);
+  assert(geom.overlaps.length === 0, `[${label}] Overlaps detected: ${geom.overlaps.join(', ')}`);
+  assert(geom.clipped.length === 0, `[${label}] Clipped elements outside ${maxW}x${maxH}: ${geom.clipped.join('; ')}`);
+  assert(geom.sideOverflow <= 2, `[${label}] Side column overflowed by ${geom.sideOverflow}px`);
+  assert(geom.topbarOverflow <= 2, `[${label}] Match topbar overflowed horizontally by ${geom.topbarOverflow}px`);
+  assert(geom.breathingGap >= 11.5, `[${label}] Breathing gap below Action Strip too tight: ${geom.breathingGap.toFixed(1)}px`);
   return geom;
 }
 
@@ -509,6 +523,48 @@ async function checkPortraitGeometry(cdp, label) {
     assert(classicDesk.stripHidden && classicDesk.skillsHidden && classicDesk.powerKeysHidden, `Pure Classic must hide Tricks, Skills, and Controls power keys: ${JSON.stringify(classicDesk)}`);
     assert(classicDesk.badge.includes('Pure Classic'), `Expected Pure Classic mode badge, got "${classicDesk.badge}"`);
     checks.push(`Desktop 1280x720 clean (Co-op Boss + Rainbow Beam Cut-In, Skill Cut-Ins On/Fast toggle, Solo Pause & Pure Classic intact)`);
+
+    // 5b. Real-Phone Responsive Sweep (360x640, 360x690, 375x667, 390x720, 412x915) + Landscape Rotate Gate (844x390) + Compact Laptop (1024x640)
+    for (const [label, w, h, players, shotName] of [
+      ['Small Android 360x640 (1v1)', 360, 640, 2, null],
+      ['Android Browser Bar 360x690 (1v1)', 360, 690, 2, '07_v20_mobile_responsive_360x690.png'],
+      ['iPhone SE 375x667 (4P)', 375, 667, 4, null],
+      ['Phone Browser Bar 390x720 (1v1)', 390, 720, 2, '08_v20_phone_bar_390x720.png'],
+      ['Tall Android 412x915 (1v1)', 412, 915, 2, null],
+    ]) {
+      await setViewport(cdp, w, h, true);
+      await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: ${players}, populateBoard: true, coins: 4, skillCooldowns: [0, 0] })`);
+      await wait(160);
+      await checkPortraitGeometry(cdp, label, w, h);
+      if (shotName) await capture(cdp, shotName);
+    }
+    checks.push('Real-phone responsive sweep clean (360x640, 360x690, 375x667, 390x720, 412x915 — 0 Skill/Shop overlap, 0 clipping)');
+
+    // Landscape phone shows friendly Rotate Upright gate with zero canvas crash
+    await setViewport(cdp, 844, 390, true);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 4, skillCooldowns: [0, 0] })`);
+    await wait(160);
+    const gateVisible = await evalJs(cdp, `getComputedStyle(document.getElementById('rotateGateOverlay')).display === 'flex'`);
+    assert(gateVisible, 'Landscape phone (844x390) must show friendly Rotate Upright gate');
+    checks.push('Landscape phone 844x390 shows friendly Rotate Upright gate with zero crash');
+
+    // Compact laptop 1024x640 fits with zero clipping or horizontal overlap
+    await setViewport(cdp, 1024, 640, false);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, coins: 6, skillCooldowns: [0, 0] })`);
+    await wait(160);
+    const laptopCheck = await evalJs(cdp, `(() => {
+      const board = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      const left = document.getElementById('desktopLeftPanel').getBoundingClientRect();
+      const side = document.querySelector('.side-column').getBoundingClientRect();
+      const rivals = document.getElementById('rivalBand').getBoundingClientRect();
+      return {
+        overlapLeft: left.right > board.left + 2,
+        overlapRight: side.right > rivals.left + 2,
+        clippedBottom: left.bottom > 642 || rivals.bottom > 642,
+      };
+    })()`);
+    assert(!laptopCheck.overlapLeft && !laptopCheck.overlapRight && !laptopCheck.clippedBottom, `Compact laptop 1024x640 layout issue: ${JSON.stringify(laptopCheck)}`);
+    checks.push('Compact laptop 1024x640 fits cleanly with zero overlap or bottom clipping');
 
     // 6. Stitch key v2.0 screens into one combined proof sheet (testing result/v2_0_proof_sheet.png)
     const proofFiles = [

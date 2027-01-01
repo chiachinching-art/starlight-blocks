@@ -91,12 +91,13 @@
   }
 
   function drawBlock(ctx, x, y, size, style, opts) {
+    if (!size || size < 3) return;
     const o = opts || {};
     const pad = Math.max(0.8, size * 0.045);
     const bx = x + pad;
     const by = y + pad;
-    const bs = size - pad * 2;
-    const r = Math.max(2.5, bs * 0.22);
+    const bs = Math.max(1, size - pad * 2);
+    const r = Math.max(1.5, bs * 0.22);
 
     ctx.save();
     if (o.squish && o.squish > 0) {
@@ -128,10 +129,12 @@
     ctx.fill();
 
     // Specular pill dot
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath();
-    ctx.ellipse(bx + bs * 0.24, by + bs * 0.22, bs * 0.11, bs * 0.06, -0.45, 0, Math.PI * 2);
-    ctx.fill();
+    if (bs > 4) {
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.ellipse(bx + bs * 0.24, by + bs * 0.22, Math.max(0.5, bs * 0.11), Math.max(0.5, bs * 0.06), -0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // Crisp warm dark-brown storybook outline
@@ -153,11 +156,12 @@
   }
 
   function drawGhostCell(ctx, x, y, size, style, timeSec) {
+    if (!size || size < 3) return;
     const pad = Math.max(1, size * 0.06);
     const bx = x + pad;
     const by = y + pad;
-    const bs = size - pad * 2;
-    const r = Math.max(2.5, bs * 0.22);
+    const bs = Math.max(1, size - pad * 2);
+    const r = Math.max(1.5, bs * 0.22);
     const pulse = 0.72 + Math.sin(timeSec * 5.2) * 0.18;
 
     ctx.save();
@@ -928,7 +932,7 @@
     const shScale = Math.max(0.55, 1 - hop / 32);
     ctx.fillStyle = 'rgba(76, 43, 26, 0.30)';
     ctx.beginPath();
-    ctx.ellipse(w / 2, perchY + 1, spriteSize * 0.32 * shScale, 3.6 * shScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(w / 2, perchY + 1, Math.max(1, spriteSize * 0.32 * shScale), Math.max(1, 3.6 * shScale), 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (img) {

@@ -715,7 +715,7 @@ input {
 .sunset-ribbon,
 .party-event-ribbon {
   position: absolute;
-  top: 138px;
+  top: calc(38px + clamp(74px, 11.5dvh, 98px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 16;
@@ -743,7 +743,7 @@ input {
 }
 
 .sunset-ribbon:not(.hidden) + .party-event-ribbon:not(.hidden) {
-  top: 162px;
+  top: calc(62px + clamp(74px, 11.5dvh, 98px));
 }
 
 /* Lobby v2.0 Controls: Arena Selector, Game Mode, Party Events & Per-Bot Pet Picker */
@@ -854,7 +854,7 @@ input {
 /* TOP ~12%: Co-op Boss Banner (Slime King + HP + Team Hearts + Starlight Zone + Teammates) */
 .boss-banner {
   order: 1;
-  flex: 0 0 98px;
+  flex: 0 0 clamp(76px, 11.5dvh, 98px);
   display: flex;
   align-items: stretch;
   gap: 5px;
@@ -864,6 +864,7 @@ input {
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(255, 250, 232, 0.96) 0%, rgba(235, 248, 238, 0.95) 100%);
   box-shadow: 0 3px 0 rgba(76, 43, 26, 0.48);
+  overflow: hidden;
 }
 
 .boss-top-main {
@@ -1040,7 +1041,7 @@ input {
 
 .boss-teammate-canvas {
   inline-size: 28px;
-  block-size: 58px;
+  block-size: clamp(42px, 6.8dvh, 58px);
   border-radius: 3px;
 }
 
@@ -1055,7 +1056,7 @@ input {
 
 /* TOP ~12%: Roomier 4P Rival Mini-Boards */
 .rival-band {
-  flex: 0 0 98px;
+  flex: 0 0 clamp(74px, 11.5dvh, 98px);
   display: flex;
   align-items: stretch;
   justify-content: center;
@@ -1127,7 +1128,7 @@ input {
 
 .rival-canvas {
   inline-size: 100%;
-  block-size: 88px;
+  block-size: clamp(64px, 10.2dvh, 88px);
   border-radius: 5px;
 }
 
@@ -1190,8 +1191,9 @@ input {
 
 /* MIDDLE: Bigger Main 10-col Wooden Board + Right Column (NEXT + Pet + 2 Big Skills) */
 .board-stage {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-block-size: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1201,7 +1203,8 @@ input {
 .board-wrap {
   position: relative;
   block-size: 100%;
-  max-block-size: 492px;
+  max-block-size: min(100%, 540px);
+  max-inline-size: calc(100% - clamp(96px, 29vw, 116px) - 6px);
   aspect-ratio: 10.6 / 20.6;
   display: flex;
   align-items: center;
@@ -1214,27 +1217,32 @@ input {
 }
 
 .side-column {
-  flex: 0 0 116px;
+  flex: 0 0 clamp(96px, 29vw, 116px);
   block-size: 100%;
-  max-block-size: 492px;
+  max-block-size: min(100%, 540px);
+  min-block-size: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
-  gap: 4px;
+  gap: clamp(2px, 0.5dvh, 4px);
 }
 
 .next-card {
   inline-size: 100%;
-  flex: 0 0 148px;
+  flex: 1.15 1 0;
+  min-block-size: 74px;
+  max-block-size: 148px;
   border: 2.5px solid var(--outline);
   border-radius: 13px;
   background: linear-gradient(180deg, #fffbf0 0%, #f4dfba 100%);
   box-shadow: 0 3px 0 rgba(76, 43, 26, 0.45);
-  padding: 3px 4px;
+  padding: 2px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  overflow: hidden;
 }
 
 .next-title {
@@ -1242,15 +1250,17 @@ input {
   font-weight: 900;
   letter-spacing: 0.08em;
   color: #7c461f;
+  flex: 0 0 auto;
 }
 
 .next-canvas {
   inline-size: 100%;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-block-size: 0;
 }
 
 .portrait-self-pills {
+  flex: 0 0 auto;
   inline-size: 100%;
   justify-content: center;
   gap: 3px;
@@ -1269,8 +1279,9 @@ input {
 
 .pet-stage-wrap {
   inline-size: 100%;
-  flex: 1 1 auto;
-  min-block-size: 112px;
+  flex: 1 1 0;
+  min-block-size: 52px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1278,11 +1289,16 @@ input {
 }
 
 .pet-canvas {
-  inline-size: 112px;
-  block-size: 114px;
+  inline-size: 100%;
+  max-inline-size: 112px;
+  flex: 1 1 0;
+  min-block-size: 36px;
+  max-block-size: 114px;
+  block-size: auto;
 }
 
 .pet-name-tag {
+  flex: 0 0 auto;
   margin-top: -3px;
   padding: 1px 9px;
   border: 1.5px solid var(--outline);
@@ -1312,7 +1328,7 @@ input {
   border-radius: 15px;
   background: linear-gradient(180deg, rgba(255, 251, 238, 0.96) 0%, rgba(247, 226, 178, 0.96) 100%);
   box-shadow: 0 3px 0 rgba(76, 43, 26, 0.48);
-  min-block-size: 54px;
+  min-block-size: clamp(44px, 6.4dvh, 54px);
 }
 
 .trick-shop-row {
@@ -1331,8 +1347,8 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 4px 8px 6px;
-  min-block-size: 44px;
+  padding: 3px 8px 5px;
+  min-block-size: clamp(36px, 5.2dvh, 44px);
   border: 2px solid var(--outline);
   border-radius: 12px;
   background: #f2e4c7;
@@ -1441,9 +1457,9 @@ input {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 4px 10px;
-  min-inline-size: 62px;
-  min-block-size: 44px;
+  padding: 3px 10px;
+  min-inline-size: 58px;
+  min-block-size: clamp(36px, 5.2dvh, 44px);
   border: 2.2px solid var(--outline);
   border-radius: 12px;
   background: linear-gradient(180deg, #fff199 0%, #f5b418 100%);
@@ -1475,7 +1491,7 @@ input {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: clamp(3px, 0.6dvh, 5px);
   inline-size: 100%;
 }
 
@@ -1486,9 +1502,9 @@ input {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 7px;
+  padding: 3px 6px;
   inline-size: 100%;
-  block-size: 60px;
+  block-size: clamp(38px, 7.1dvh, 60px);
   border: 2.5px solid var(--outline);
   border-radius: 14px;
   background: #e9d9b8;
@@ -1547,22 +1563,22 @@ input {
 }
 
 .skill-btn-icon {
-  font-size: 20px;
+  font-size: clamp(14px, 2.3dvh, 20px);
   line-height: 1;
 }
 
 .skill-btn-label {
-  font-size: 11px;
+  font-size: clamp(9.5px, 1.35dvh, 11px);
   font-weight: 900;
   white-space: nowrap;
 }
 
 .skill-cd-badge {
-  padding: 2px 6px;
+  padding: 1px 5px;
   border-radius: 99px;
   border: 1.5px solid var(--outline);
   background: #fff9e6;
-  font-size: 10px;
+  font-size: clamp(8.5px, 1.2dvh, 10px);
   font-weight: 900;
   color: var(--outline);
 }
@@ -1586,12 +1602,12 @@ input {
    ============================================================================ */
 .thumb-arc {
   flex: 0 0 auto;
-  margin-block-start: 14px;
+  margin-block-start: clamp(12px, 1.65dvh, 14px);
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-areas: "move action";
   align-items: end;
-  gap: 6px;
+  gap: clamp(4px, 1.5vw, 6px);
   padding-inline: 2px;
   padding-block-end: 2px;
 }
@@ -1611,43 +1627,43 @@ input {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: clamp(4px, 0.8dvh, 6px);
 }
 
 .thumb-arc.spacing-wide .thumb-move-cluster {
-  gap: 8px;
+  gap: clamp(5px, 1dvh, 8px);
 }
 
 .move-lr-row {
   display: flex;
-  gap: 6px;
+  gap: clamp(4px, 1.5vw, 6px);
 }
 
 .thumb-arc.spacing-wide .move-lr-row {
-  gap: 8px;
+  gap: clamp(5px, 1.8vw, 8px);
 }
 
 .thumb-action-cluster {
   grid-area: action;
   justify-self: center;
   display: grid;
-  grid-template-columns: 76px 102px;
-  grid-template-rows: 46px 102px;
+  grid-template-columns: clamp(60px, min(19.5vw, 9.2dvh), 76px) clamp(80px, min(26.2vw, 12.2dvh), 102px);
+  grid-template-rows: clamp(36px, 5.5dvh, 46px) clamp(80px, min(26.2vw, 12.2dvh), 102px);
   grid-template-areas:
     ".    hold"
     "hard rotate";
-  gap: 6px;
+  gap: clamp(4px, 1.4vw, 6px);
   align-items: center;
   justify-items: center;
 }
 
 .thumb-arc.spacing-wide .thumb-action-cluster {
-  gap: 8px;
+  gap: clamp(5px, 1.8vw, 8px);
 }
 
 /* Mirror inner Hard Drop curve cleanly for Left-Handed Flip mode */
 .thumb-arc.controls-flipped .thumb-action-cluster {
-  grid-template-columns: 102px 76px;
+  grid-template-columns: clamp(80px, min(26.2vw, 12.2dvh), 102px) clamp(60px, min(19.5vw, 9.2dvh), 76px);
   grid-template-areas:
     "hold   ."
     "rotate hard";
@@ -1682,25 +1698,25 @@ input {
 }
 
 .btn-dir {
-  inline-size: 88px;
-  block-size: 66px;
+  inline-size: clamp(72px, 22.6vw, 88px);
+  block-size: clamp(50px, 7.8dvh, 66px);
   border-radius: 20px;
   background: linear-gradient(180deg, #fffdf4 0%, #f1d9a7 100%);
-  font-size: 30px;
+  font-size: clamp(24px, 3.5dvh, 30px);
 }
 
 .btn-soft {
-  inline-size: 128px;
-  block-size: 54px;
+  inline-size: clamp(106px, 32.9vw, 128px);
+  block-size: clamp(42px, 6.4dvh, 54px);
   border-radius: 18px;
   background: linear-gradient(180deg, #c2ecff 0%, #6fc4f5 100%);
-  font-size: 25px;
+  font-size: clamp(20px, 3dvh, 25px);
 }
 
 .btn-hold {
   grid-area: hold;
-  inline-size: 82px;
-  block-size: 46px;
+  inline-size: clamp(68px, 21vw, 82px);
+  block-size: clamp(36px, 5.5dvh, 46px);
   border-radius: 15px;
   padding: 2px 4px;
   background: linear-gradient(180deg, #fff9e6 0%, #eed29a 100%);
@@ -1715,26 +1731,26 @@ input {
 
 .hold-mini-canvas {
   inline-size: 44px;
-  block-size: 24px;
+  block-size: clamp(18px, 2.8dvh, 24px);
 }
 
 .btn-hard {
   grid-area: hard;
   align-self: start;
-  inline-size: 74px;
-  block-size: 72px;
+  inline-size: clamp(58px, min(19vw, 8.9dvh), 74px);
+  block-size: clamp(58px, min(19vw, 8.9dvh), 72px);
   border-radius: 50%;
   background: linear-gradient(180deg, #ffec80 0%, #ffad2b 100%);
-  font-size: 30px;
+  font-size: clamp(24px, 3.5dvh, 30px);
 }
 
 .btn-rotate {
   grid-area: rotate;
-  inline-size: 100px;
-  block-size: 100px;
+  inline-size: clamp(78px, min(25.7vw, 12dvh), 100px);
+  block-size: clamp(78px, min(25.7vw, 12dvh), 100px);
   border-radius: 50%;
   background: linear-gradient(180deg, #8df599 0%, #3bbf54 100%);
-  font-size: 42px;
+  font-size: clamp(32px, 5dvh, 42px);
   color: #16441d;
 }
 
@@ -2355,5 +2371,218 @@ input {
   .boss-teammate-meta {
     font-size: 11px;
     max-inline-size: 80px;
+  }
+}
+
+/* ============================================================================
+   NARROW PHONES (<= 380px): Keep Lobby Header & Match Topbar 100% Inside Screen
+   ============================================================================ */
+@media (max-width: 380px) {
+  .lobby-card {
+    padding: 10px;
+  }
+
+  .brand-star {
+    font-size: 21px;
+  }
+
+  .brand-title {
+    font-size: 17px;
+  }
+
+  .brand-sub {
+    font-size: 10px;
+  }
+
+  .how-to-pill {
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+
+  .icon-pill-btn {
+    inline-size: 31px;
+    block-size: 30px;
+    font-size: 14px;
+  }
+
+  .match-topbar {
+    padding: 2px 4px 1px;
+    gap: 3px;
+  }
+
+  .hud-pill {
+    font-size: 9.5px;
+    padding: 2px 5px;
+  }
+
+  .hud-pill-clock {
+    min-inline-size: 50px;
+  }
+
+  .hud-pill-target {
+    max-inline-size: 76px;
+  }
+
+  .icon-mini-btn {
+    inline-size: 23px;
+    block-size: 23px;
+    font-size: 11.5px;
+  }
+}
+
+/* ============================================================================
+   COMPACT DESKTOP / LAPTOP WIDTHS (900px - 1140px, e.g. 1024x640)
+   ============================================================================ */
+@media (min-width: 900px) and (max-width: 1140px) {
+  .arena-layout {
+    grid-template-columns: 236px 1fr 246px;
+    gap: 10px;
+    padding: 6px 12px 10px;
+  }
+
+  .board-stage {
+    gap: 8px;
+  }
+
+  .board-wrap {
+    max-inline-size: calc(100% - 134px);
+  }
+
+  .side-column {
+    flex: 0 0 126px;
+  }
+
+  .pet-canvas {
+    inline-size: 118px;
+    block-size: 130px;
+  }
+
+  .rival-card,
+  .rival-band.mode-1v1 .rival-card {
+    grid-template-columns: 82px 1fr;
+  }
+}
+
+/* ============================================================================
+   COMPACT DESKTOP / LAPTOP HEIGHTS (>= 900px wide, <= 690px tall, e.g. 1024x640)
+   ============================================================================ */
+@media (min-width: 900px) and (max-height: 690px) {
+  .arena-layout {
+    overflow: hidden;
+    padding: 4px 16px 8px;
+  }
+
+  .desktop-left-panel {
+    min-block-size: 0;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+
+  .self-status-card,
+  .desktop-hold-card,
+  .desktop-keys-card {
+    padding: 7px 10px;
+    gap: 4px;
+  }
+
+  .hold-canvas {
+    block-size: 42px;
+  }
+
+  .action-strip {
+    padding: 7px;
+    gap: 6px;
+  }
+
+  .coin-pouch {
+    min-block-size: 34px;
+    font-size: 15px;
+  }
+
+  .trick-btn {
+    min-block-size: 54px;
+    padding: 4px 6px 6px;
+  }
+
+  .keys-grid {
+    gap: 2px 8px;
+    font-size: 10.5px;
+  }
+
+  .key-cap {
+    font-size: 11px;
+  }
+
+  .rival-band {
+    min-block-size: 0;
+    gap: 6px;
+  }
+
+  .rival-card,
+  .rival-band.mode-1v1 .rival-card {
+    flex: 1 1 0;
+    min-block-size: 0;
+    max-block-size: 184px;
+    padding: 5px 8px;
+  }
+
+  .rival-canvas {
+    block-size: 100%;
+    max-block-size: 162px;
+  }
+}
+
+/* ============================================================================
+   FRIENDLY LANDSCAPE PHONE ROTATE GATE (Short Landscape Viewports <= 520px Tall)
+   ============================================================================ */
+.rotate-gate-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(34, 22, 46, 0.86);
+  backdrop-filter: blur(4px);
+}
+
+.rotate-gate-card {
+  max-inline-size: 340px;
+  padding: 18px 20px;
+  border: 3px solid var(--outline);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #fffcf0 0%, #f7e4ba 100%);
+  box-shadow: 0 10px 28px rgba(32, 16, 6, 0.45);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.rotate-gate-icon {
+  font-size: 42px;
+  line-height: 1;
+}
+
+.rotate-gate-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--outline);
+}
+
+.rotate-gate-desc {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #6b3b1e;
+}
+
+@media (max-height: 520px) and (orientation: landscape) and (max-width: 960px) {
+  .rotate-gate-overlay {
+    display: flex;
   }
 }
