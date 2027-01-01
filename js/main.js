@@ -25,7 +25,7 @@
   let lastFrameTs = 0;
   let elapsedRenderSec = 0;
   let snapshotAccum = 0;
-  let lastSeenEventCount = 0;
+  let lastSeenEventSeq = 0;
   let softDropHeld = false;
 
   // DAS auto-repeat timers for smooth touch & keyboard movement
@@ -85,20 +85,10 @@
       if (roomCtrl && roomCtrl.isHost) roomCtrl.removeBot(id);
     },
     onBuyTrick(slotIdx) {
-      if (!match || isPaused) return;
-      const res = M.buyTrick(match, localPlayerId, slotIdx);
-      if (res.ok) {
-        A.playTrick();
-        if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'trick', slotIdx, trickId: res.trickId, targetId: res.targetId });
-      }
+      triggerTrick(slotIdx);
     },
     onUseSkill(slotIdx) {
-      if (!match || isPaused) return;
-      const res = M.useSkill(match, localPlayerId, slotIdx);
-      if (res.ok) {
-        A.playSkill();
-        if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'skill', slotIdx, skillId: res.skillId, targetId: res.targetId });
-      }
+      triggerSkill(slotIdx);
     },
     onSendSticker(stickerId) {
       if (!match) return;
@@ -134,17 +124,43 @@
     ui.renderLobby(prefs, viewState, lobbyMode);
   }
 
+  function triggerTrick(slotIdx) {
+    if (!match || isPaused || match.status !== 'playing') return;
+    const res = M.buyTrick(match, localPlayerId, slotIdx);
+    if (res.ok) {
+      A.playTrick();
+      if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
+        roomCtrl.sendActionEvent({ kind: 'trick', trickId: res.trickId, targetId: res.targetId });
+      }
+    }
+  }
+
+  function triggerSkill(slotIdx) {
+    if (!match || isPaused || match.status !== 'playing') return;
+    const res = M.useSkill(match, localPlayerId, slotIdx);
+    if (res.ok) {
+      A.playSkill();
+      if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
+        roomCtrl.sendActionEvent({ kind: 'skill', skillId: res.skillId, targetId: res.targetId });
+      }
+    }
+  }
+
   function startMatchFromSeats(seats, pureClassic, seed, myId, roomCode) {
     clearAllRepeats();
     localPlayerId = myId;
+    const isGuestRoom = !!(roomCtrl && !roomCtrl.isHost);
     match = M.createMatch({ seats, pureClassic, seed });
     botControllers = [];
-    match.players.forEach((p) => {
-      if (p.isBot) botControllers.push(Bot.createBotController(p.id, p.difficulty));
-    });
+    // In Room Code multiplayer, Host authoritatively simulates bots and broadcasts their snapshots
+    if (!isGuestRoom) {
+      match.players.forEach((p) => {
+        if (p.isBot) botControllers.push(Bot.createBotController(p.id, p.difficulty));
+      });
+    }
     isPaused = false;
     victoryShown = false;
-    lastSeenEventCount = 0;
+    lastSeenEventSeq = 0;
     snapshotAccum = 0;
     ui.closeVictoryDialog();
     ui.closeSettingsDialog();
@@ -176,8 +192,9 @@
     if (ev.type === 'match_start' || ev.type === 'rematch') {
       const st = ev.state;
       const myId = roomCtrl ? roomCtrl.seatId : 'host';
+      const isGuestRoom = !!(roomCtrl && !roomCtrl.isHost);
       const seats = st.seats.map((s) => Object.assign({}, s, {
-        isRemote: !s.isBot && s.id !== myId,
+        isRemote: isGuestRoom ? s.id !== myId : (!s.isBot && s.id !== myId),
       }));
       startMatchFromSeats(seats, st.pureClassic, st.seed, myId, st.code);
       return;
@@ -186,12 +203,28 @@
       const p = M.getPlayer(match, ev.seatId);
       if (p) {
         p.isBot = true;
-        p.isRemote = false;
-        if (!botControllers.some((b) => b.playerId === p.id)) {
-          botControllers.push(Bot.createBotController(p.id, p.difficulty));
+        if (roomCtrl && roomCtrl.isHost) {
+          if (p.remoteSilhouette) {
+            B.hydrateBoardFromSilhouette(p.board, p.remoteSilhouette);
+          }
+          p.remoteSilhouette = null;
+          p.isRemote = false;
+          if (!botControllers.some((b) => b.playerId === p.id)) {
+            botControllers.push(Bot.createBotController(p.id, p.difficulty));
+          }
         }
         ui.showToast(`🤖 Friendly Bot took over for ${ev.name}!`);
       }
+      return;
+    }
+    if (ev.type === 'match_summary' && match && !victoryShown) {
+      match.status = 'finished';
+      if (ev.summary && ev.summary.winnerId) match.winnerId = ev.summary.winnerId;
+      if (ev.summary && ev.summary.finishReason) match.finishReason = ev.summary.finishReason;
+      victoryShown = true;
+      clearAllRepeats();
+      A.playVictory();
+      ui.showVictoryDialog(match, !!(roomCtrl && !roomCtrl.isHost));
       return;
     }
     if (ev.type === 'host_ended' || ev.type === 'disconnected') {
@@ -200,14 +233,18 @@
       return;
     }
     if (!match) return;
-    if (ev.type === 'snapshot' && ev.fromId !== localPlayerId) {
-      const p = M.getPlayer(match, ev.fromId);
-      if (p && ev.snap) {
+    if (ev.type === 'snapshot' && ev.snap) {
+      const pid = ev.snap.playerId || ev.fromId;
+      if (pid === localPlayerId) return;
+      const p = M.getPlayer(match, pid);
+      if (p) {
         p.remoteSilhouette = new Uint8Array(ev.snap.sil || []);
         p.hearts = ev.snap.hearts;
+        p.heartsLost = ev.snap.heartsLost != null ? ev.snap.heartsLost : p.heartsLost;
         p.crowns = ev.snap.crowns;
         p.starPoints = ev.snap.starPoints;
         p.ko = !!ev.snap.ko;
+        p.whiteFlag = !!ev.snap.ko;
         p.board.linesClearedTotal = ev.snap.lines || 0;
       }
     } else if (ev.type === 'sticker' && ev.fromId !== localPlayerId) {
@@ -216,9 +253,17 @@
       if (st) ui.showToast(`${st.icon} ${from ? from.name + ': ' : ''}${st.text}`);
     } else if (ev.type === 'action_event' && ev.fromId !== localPlayerId && ev.payload) {
       const pl = ev.payload;
-      if (pl.kind === 'garbage' && pl.targetId === localPlayerId) {
-        const me = M.getPlayer(match, localPlayerId);
-        if (me) B.queueGarbage(me.board, pl.rows);
+      const sourceId = pl.sourceId || ev.fromId;
+      if (pl.kind === 'rescue' || pl.kind === 'ko') {
+        const p = M.getPlayer(match, sourceId);
+        if (p && !p.ko) {
+          M.handlePlayerTopOut(match, sourceId);
+        }
+      } else if (pl.targetId === localPlayerId || (roomCtrl && roomCtrl.isHost && M.getPlayer(match, pl.targetId) && M.getPlayer(match, pl.targetId).isBot)) {
+        M.applyIncomingPower(match, Object.assign({}, pl, { fromId: sourceId }));
+        if (pl.kind === 'trick') A.playTrick();
+        else if (pl.kind === 'skill') A.playSkill();
+        else if (pl.kind === 'garbage') A.playAttack();
       }
     }
   }
@@ -243,30 +288,53 @@
     if (!res || !res.ok) return;
     if (action === 'left' || action === 'right' || action === 'soft') A.playMove();
     else if (action === 'rotCW' || action === 'rotCCW') A.playRotate();
-    else if (action === 'hard') A.playLock();
     else if (action === 'hold') A.playButton();
-
-    if (res.lockResult && res.lockResult.linesCleared > 0) {
-      A.playClear(res.lockResult.linesCleared);
-      if (roomCtrl && res.lockResult.attackSent > 0) {
-        roomCtrl.sendActionEvent({
-          kind: 'garbage',
-          rows: res.lockResult.attackSent,
-          targetId: M.resolveTargetId(match, localPlayerId),
-        });
-      }
-    }
   }
 
   function consumeMatchAudioEvents() {
     if (!match) return;
-    while (lastSeenEventCount < match.eventLog.length) {
-      const ev = match.eventLog[lastSeenEventCount++];
-      if (ev.type === 'rescue') {
+    for (let i = 0; i < match.eventLog.length; i++) {
+      const ev = match.eventLog[i];
+      if (!ev || ev.seq <= lastSeenEventSeq) continue;
+      lastSeenEventSeq = ev.seq;
+
+      if (ev.type === 'lock' && ev.playerId === localPlayerId) {
+        A.playLock();
+      } else if (ev.type === 'clear' && ev.playerId === localPlayerId) {
+        A.playClear(ev.lines);
+      } else if (ev.type === 'garbage' && roomCtrl) {
+        const src = M.getPlayer(match, ev.from);
+        if (src && !src.isRemote && ev.to !== ev.from) {
+          roomCtrl.sendActionEvent({ kind: 'garbage', sourceId: ev.from, rows: ev.rows, targetId: ev.to });
+        }
+      } else if ((ev.type === 'trick' || ev.type === 'skill') && roomCtrl && roomCtrl.isHost) {
+        const src = M.getPlayer(match, ev.playerId);
+        if (src && src.isBot && ev.targetId && ev.targetId !== ev.playerId) {
+          roomCtrl.sendActionEvent({
+            kind: ev.type,
+            sourceId: ev.playerId,
+            trickId: ev.trickId,
+            skillId: ev.skillId,
+            targetId: ev.targetId,
+          });
+        }
+      } else if (ev.type === 'rescue') {
         A.playRescue();
-        if (ev.playerId === localPlayerId) ui.showToast('✨ Fresh start! Pet rescued your board!');
+        if (ev.playerId === localPlayerId) {
+          ui.showToast('✨ Fresh start! Pet rescued your board!');
+          if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'rescue', sourceId: localPlayerId });
+        } else if (roomCtrl && roomCtrl.isHost) {
+          const p = M.getPlayer(match, ev.playerId);
+          if (p && p.isBot) roomCtrl.sendActionEvent({ kind: 'rescue', sourceId: p.id });
+        }
       } else if (ev.type === 'ko') {
         A.playKO();
+        if (ev.playerId === localPlayerId && roomCtrl) {
+          roomCtrl.sendActionEvent({ kind: 'ko', sourceId: localPlayerId });
+        } else if (roomCtrl && roomCtrl.isHost) {
+          const p = M.getPlayer(match, ev.playerId);
+          if (p && p.isBot) roomCtrl.sendActionEvent({ kind: 'ko', sourceId: p.id });
+        }
       } else if (ev.type === 'shield_block') {
         ui.showToast('🫧 Bubble Shield blocked an attack!');
       } else if (ev.type === 'match_end') {
@@ -293,15 +361,23 @@
           snapshotAccum += dt;
           if (snapshotAccum >= 0.2) {
             snapshotAccum = 0;
-            const me = M.getPlayer(match, localPlayerId);
-            if (me) {
+            const emitSnapFor = (p) => {
+              if (!p) return;
               roomCtrl.sendSnapshot({
-                sil: Array.from(B.getSilhouette(me.board)),
-                hearts: me.hearts,
-                crowns: me.crowns,
-                starPoints: me.starPoints,
-                ko: me.ko,
-                lines: me.board.linesClearedTotal,
+                playerId: p.id,
+                sil: Array.from(B.getSilhouette(p.board)),
+                hearts: p.hearts,
+                heartsLost: p.heartsLost,
+                crowns: p.crowns,
+                starPoints: p.starPoints,
+                ko: p.ko,
+                lines: p.board.linesClearedTotal,
+              });
+            };
+            emitSnapFor(M.getPlayer(match, localPlayerId));
+            if (roomCtrl.isHost) {
+              match.players.forEach((p) => {
+                if (p.isBot) emitSnapFor(p);
               });
             }
           }
@@ -314,7 +390,7 @@
         victoryShown = true;
         clearAllRepeats();
         if (roomCtrl && roomCtrl.isHost) {
-          roomCtrl.markMatchFinished({ winnerId: match.winnerId });
+          roomCtrl.markMatchFinished({ winnerId: match.winnerId, finishReason: match.finishReason });
         }
         ui.showVictoryDialog(match, !!(roomCtrl && !roomCtrl.isHost));
       }
@@ -388,7 +464,17 @@
       roomCtrl = Net.joinRoomGuest({
         code: norm.code,
         profile: getLocalProfile(),
-        onState: (st) => { roomState = st; refreshLobby(); },
+        onState: (st) => {
+          const prevPhase = roomState ? roomState.phase : null;
+          roomState = st;
+          if (st && st.phase === 'lobby' && (prevPhase === 'match' || prevPhase === 'summary' || match)) {
+            clearAllRepeats();
+            match = null;
+            isPaused = false;
+            ui.showLobbyView();
+          }
+          refreshLobby();
+        },
         onEvent: handleRoomEvent,
         onError: (msg) => {
           document.getElementById('roomStatusText').textContent = msg;
@@ -498,7 +584,7 @@
         botControllers = match.players.filter((p) => p.isBot).map((p) => Bot.createBotController(p.id, p.difficulty));
         victoryShown = false;
         isPaused = false;
-        lastSeenEventCount = 0;
+        lastSeenEventSeq = 0;
         ui.closeVictoryDialog();
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
@@ -568,15 +654,15 @@
       if (code === 'ArrowLeft' || code === 'KeyA') { e.preventDefault(); performAction('left'); }
       else if (code === 'ArrowRight' || code === 'KeyD') { e.preventDefault(); performAction('right'); }
       else if (code === 'ArrowDown' || code === 'KeyS') { e.preventDefault(); softDropHeld = true; performAction('soft'); }
-      else if (code === 'ArrowUp' || code === 'KeyW' || code === 'KeyX') { e.preventDefault(); performAction('rotCW'); }
-      else if (code === 'KeyZ') { e.preventDefault(); performAction('rotCCW'); }
-      else if (code === 'Space') { e.preventDefault(); performAction('hard'); }
-      else if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') { e.preventDefault(); performAction('hold'); }
-      else if (code === 'KeyQ') { e.preventDefault(); if (M.useSkill(match, localPlayerId, 0).ok) A.playSkill(); }
-      else if (code === 'KeyE') { e.preventDefault(); if (M.useSkill(match, localPlayerId, 1).ok) A.playSkill(); }
-      else if (code === 'Digit1') { e.preventDefault(); if (M.buyTrick(match, localPlayerId, 0).ok) A.playTrick(); }
-      else if (code === 'Digit2') { e.preventDefault(); if (M.buyTrick(match, localPlayerId, 1).ok) A.playTrick(); }
-      else if (code === 'Digit3') { e.preventDefault(); if (M.buyTrick(match, localPlayerId, 2).ok) A.playTrick(); }
+      else if (code === 'ArrowUp' || code === 'KeyW' || code === 'KeyX') { e.preventDefault(); if (!e.repeat) performAction('rotCW'); }
+      else if (code === 'KeyZ') { e.preventDefault(); if (!e.repeat) performAction('rotCCW'); }
+      else if (code === 'Space') { e.preventDefault(); if (!e.repeat) performAction('hard'); }
+      else if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') { e.preventDefault(); if (!e.repeat) performAction('hold'); }
+      else if (code === 'KeyQ') { e.preventDefault(); if (!e.repeat) triggerSkill(0); }
+      else if (code === 'KeyE') { e.preventDefault(); if (!e.repeat) triggerSkill(1); }
+      else if (code === 'Digit1') { e.preventDefault(); if (!e.repeat) triggerTrick(0); }
+      else if (code === 'Digit2') { e.preventDefault(); if (!e.repeat) triggerTrick(1); }
+      else if (code === 'Digit3') { e.preventDefault(); if (!e.repeat) triggerTrick(2); }
     });
 
     window.addEventListener('keyup', (e) => {

@@ -258,21 +258,37 @@
     return false;
   }
 
+  function canSpawnType(board, type, initialRot) {
+    const rot = ((initialRot || 0) % 4 + 4) % 4;
+    const x = 3;
+    const y = C.BUFFER_ROWS - 2;
+    return canPlace(board, { type, rot, x, y }) || canPlace(board, { type, rot, x, y: y - 1 });
+  }
+
+  function nudgeActiveAboveCollisions(board) {
+    while (board.active && !canPlace(board, board.active) && board.active.y > 0) {
+      board.active.y -= 1;
+    }
+  }
+
   function holdPiece(board) {
     if (!board.active || board.holdUsedThisTurn) return false;
     const currentType = board.active.type;
-    board.holdUsedThisTurn = true;
     if (board.holdType) {
+      if (!canSpawnType(board, board.holdType, 0)) return false;
       const swapType = board.holdType;
       board.holdType = currentType;
-      spawnPieceOfType(board, swapType, 0);
-    } else {
-      board.holdType = currentType;
-      const next = spawnNextPiece(board);
       board.holdUsedThisTurn = true;
-      return next.spawned;
+      spawnPieceOfType(board, swapType, 0);
+      return true;
     }
-    return true;
+    ensureNextQueue(board);
+    const nextType = board.nextQueue[0];
+    if (!nextType || !canSpawnType(board, nextType, board.nextInitialRot || 0)) return false;
+    board.holdType = currentType;
+    const next = spawnNextPiece(board);
+    board.holdUsedThisTurn = true;
+    return next.spawned;
   }
 
   function getPendingGarbageTotal(board) {
@@ -561,6 +577,7 @@
         }
       }
     }
+    nudgeActiveAboveCollisions(board);
     board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 2, timer: 0.5, maxTimer: 0.5 });
     return { movedCells };
   }
@@ -582,6 +599,7 @@
         board.grid[y][nx] = row[x];
       }
     }
+    nudgeActiveAboveCollisions(board);
     return { rowsScrambled: count };
   }
 
@@ -637,6 +655,22 @@
     return out;
   }
 
+  function hydrateBoardFromSilhouette(board, sil) {
+    if (!board || !sil || sil.length < C.COLS * C.VISIBLE_ROWS) return false;
+    for (let y = 0; y < C.BUFFER_ROWS; y++) board.grid[y].fill(0);
+    for (let vy = 0; vy < C.VISIBLE_ROWS; vy++) {
+      const gy = vy + C.BUFFER_ROWS;
+      const base = vy * C.COLS;
+      for (let x = 0; x < C.COLS; x++) {
+        board.grid[gy][x] = sil[base + x] || 0;
+      }
+    }
+    if (!board.active || !canPlace(board, board.active)) {
+      spawnNextPiece(board);
+    }
+    return true;
+  }
+
   return {
     createBoard,
     spawnNextPiece,
@@ -661,5 +695,6 @@
     getStackHeight,
     getDangerLevel,
     getSilhouette,
+    hydrateBoardFromSilhouette,
   };
 });

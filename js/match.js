@@ -155,6 +155,7 @@
       players,
       spellArcs: [],
       arcSeq: 0,
+      eventSeq: 0,
       supporterToasts: [],
       eventLog: [],
     };
@@ -211,7 +212,8 @@
   }
 
   function pushEvent(match, ev) {
-    match.eventLog.push(ev);
+    const stamped = Object.assign({ seq: ++match.eventSeq }, ev);
+    match.eventLog.push(stamped);
     if (match.eventLog.length > 40) match.eventLog.shift();
   }
 
@@ -309,6 +311,7 @@
 
   function processLockResult(match, player, res) {
     if (!res || !res.locked) return res;
+    pushEvent(match, { type: 'lock', playerId: player.id, linesCleared: res.linesCleared || 0 });
     if (res.linesCleared > 0) {
       const pet = C.PETS[player.petId];
       if (!match.pureClassic) {
@@ -405,6 +408,47 @@
     if (!sk) return { ok: false, reason: 'unknown_skill' };
     if (p.skillCharges[slotIdx] < sk.chargeLines) return { ok: false, reason: 'not_charged' };
 
+    if (sk.target === 'rival') {
+      const targetId = resolveTargetId(match, p.id);
+      const target = getPlayer(match, targetId);
+      if (!target) return { ok: false, reason: 'no_target' };
+
+      p.skillCharges[slotIdx] = 0;
+      const isKid = target.difficulty === 'kid';
+      triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+
+      if (skillId === 'meteor_bump') {
+        const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour);
+        pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
+        return { ok: true, skillId, targetId: target.id, effect: r };
+      }
+
+      spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName });
+      if (target.board.rescueImmunityTimer > 0) {
+        triggerCheer(target, 'Rescue shield!', { hop: true });
+        pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id, blocked: 'rescue' });
+        return { ok: true, skillId, targetId: target.id, effect: { blocked: 'rescue' } };
+      }
+      if (target.board.bubbleShield) {
+        target.board.bubbleShield = false;
+        target.shieldPopTimer = 0.85;
+        triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+        pushEvent(match, { type: 'shield_block', by: target.id, from: p.id, skillId });
+        return { ok: true, skillId, targetId: target.id, effect: { blocked: true } };
+      }
+
+      if (skillId === 'frost_lock') {
+        target.board.frostLockTimer = isKid ? 2.5 : 4.5;
+        target.board.frostLockKid = isKid;
+      } else if (skillId === 'slime_splat') {
+        target.board.slimeSplatTimer = isKid ? 2.5 : 4.0;
+        target.board.slimeSplatKid = isKid;
+        target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
+      }
+      pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
+      return { ok: true, skillId, targetId: target.id, effect: { applied: true, isKid } };
+    }
+
     p.skillCharges[slotIdx] = 0;
 
     if (skillId === 'star_sweep') {
@@ -425,39 +469,7 @@
       pushEvent(match, { type: 'skill', playerId: p.id, skillId });
       return { ok: true, skillId, effect: { helperQueued: true } };
     }
-
-    // Mischief Skills -> Auto-Leader target
-    const targetId = resolveTargetId(match, p.id);
-    const target = getPlayer(match, targetId);
-    if (!target) return { ok: false, reason: 'no_target' };
-    const isKid = target.difficulty === 'kid';
-    triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
-
-    if (skillId === 'meteor_bump') {
-      const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour);
-      pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
-      return { ok: true, skillId, targetId: target.id, effect: r };
-    }
-
-    spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName });
-    if (target.board.bubbleShield) {
-      target.board.bubbleShield = false;
-      target.shieldPopTimer = 0.85;
-      triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-      pushEvent(match, { type: 'shield_block', by: target.id, from: p.id, skillId });
-      return { ok: true, skillId, targetId: target.id, effect: { blocked: true } };
-    }
-
-    if (skillId === 'frost_lock') {
-      target.board.frostLockTimer = isKid ? 2.5 : 4.5;
-      target.board.frostLockKid = isKid;
-    } else if (skillId === 'slime_splat') {
-      target.board.slimeSplatTimer = isKid ? 2.5 : 4.0;
-      target.board.slimeSplatKid = isKid;
-      target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
-    }
-    pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
-    return { ok: true, skillId, targetId: target.id, effect: { applied: true, isKid } };
+    return { ok: false, reason: 'unknown_skill' };
   }
 
   function buyTrick(match, playerId, slotIdx) {
@@ -473,6 +485,13 @@
     if (p.coins < trick.cost) return { ok: false, reason: 'insufficient_coins' };
 
     const trickId = trick.id;
+    let target = null;
+    if (trickId !== 'magnet_fix') {
+      const targetId = resolveTargetId(match, p.id);
+      target = getPlayer(match, targetId);
+      if (!target) return { ok: false, reason: 'no_target' };
+    }
+
     p.coins -= trick.cost;
     slot.cooldown = C.TRICK_REFRESH_SEC;
     slot.pendingNextId = pickNextTrickForSlot(p.trickSlots, slotIdx, match.rng);
@@ -484,14 +503,15 @@
       return { ok: true, trickId, targetId: p.id, effect: res };
     }
 
-    const targetId = resolveTargetId(match, p.id);
-    const target = getPlayer(match, targetId);
-    if (!target) return { ok: false, reason: 'no_target' };
     const isKid = target.difficulty === 'kid';
-
     triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
     spawnSpellArc(match, p.id, target.id, { icon: trick.icon, colour: trick.colour, label: trick.shortName });
 
+    if (target.board.rescueImmunityTimer > 0) {
+      triggerCheer(target, 'Rescue shield!', { hop: true });
+      pushEvent(match, { type: 'trick', playerId: p.id, trickId, targetId: target.id, blocked: 'rescue' });
+      return { ok: true, trickId, targetId: target.id, effect: { blocked: 'rescue' } };
+    }
     if (target.board.bubbleShield) {
       target.board.bubbleShield = false;
       target.shieldPopTimer = 0.85;
@@ -521,6 +541,68 @@
 
     pushEvent(match, { type: 'trick', playerId: p.id, trickId, targetId: target.id, isKid });
     return { ok: true, trickId, targetId: target.id, effect };
+  }
+
+  function applyIncomingPower(match, payload) {
+    if (!match || !payload || match.status !== 'playing') return { ok: false };
+    const from = getPlayer(match, payload.fromId);
+    const target = getPlayer(match, payload.targetId);
+    if (!target || target.ko) return { ok: false };
+    const isKid = target.difficulty === 'kid';
+
+    if (payload.kind === 'garbage') {
+      if (!from) return { ok: false };
+      return Object.assign({ ok: true }, deliverGarbageAttack(match, from, target.id, payload.rows || 0, `+${payload.rows}`, '✨'));
+    }
+    if (payload.kind === 'skill') {
+      const sk = C.SKILLS[payload.skillId];
+      if (!sk || !from) return { ok: false };
+      if (payload.skillId === 'meteor_bump') {
+        return Object.assign({ ok: true }, deliverGarbageAttack(match, from, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour));
+      }
+      spawnSpellArc(match, from.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName });
+      if (target.board.rescueImmunityTimer > 0) return { ok: true, blocked: 'rescue' };
+      if (target.board.bubbleShield) {
+        target.board.bubbleShield = false;
+        target.shieldPopTimer = 0.85;
+        triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+        pushEvent(match, { type: 'shield_block', by: target.id, from: from.id, skillId: payload.skillId });
+        return { ok: true, blocked: true };
+      }
+      if (payload.skillId === 'frost_lock') {
+        target.board.frostLockTimer = isKid ? 2.5 : 4.5;
+        target.board.frostLockKid = isKid;
+      } else if (payload.skillId === 'slime_splat') {
+        target.board.slimeSplatTimer = isKid ? 2.5 : 4.0;
+        target.board.slimeSplatKid = isKid;
+        target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
+      }
+      return { ok: true };
+    }
+    if (payload.kind === 'trick') {
+      const tr = C.TRICKS[payload.trickId];
+      if (!tr || !from) return { ok: false };
+      spawnSpellArc(match, from.id, target.id, { icon: tr.icon, colour: tr.colour, label: tr.shortName });
+      if (target.board.rescueImmunityTimer > 0) return { ok: true, blocked: 'rescue' };
+      if (target.board.bubbleShield) {
+        target.board.bubbleShield = false;
+        target.shieldPopTimer = 0.85;
+        triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+        pushEvent(match, { type: 'shield_block', by: target.id, from: from.id, trickId: payload.trickId });
+        return { ok: true, blocked: true };
+      }
+      if (payload.trickId === 'giggle_twist') B.applyGiggleTwist(target.board, isKid);
+      else if (payload.trickId === 'mystery_ribbon') {
+        target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
+        target.board.mysteryRibbonKid = isKid;
+      } else if (payload.trickId === 'row_scrambler') B.applyRowScrambler(target.board, isKid);
+      else if (payload.trickId === 'mirror_flip') {
+        if (isKid) target.board.rainbowWaveTimer = 4.0;
+        else target.board.mirrorFlipTimer = 5.0;
+      }
+      return { ok: true };
+    }
+    return { ok: false };
   }
 
   function sendSupporterSticker(match, playerId, stickerId) {
@@ -662,6 +744,7 @@
     applyPlayerAction,
     useSkill,
     buyTrick,
+    applyIncomingPower,
     sendSupporterSticker,
     stepMatch,
     resetForRematch,

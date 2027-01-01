@@ -609,6 +609,196 @@ test('test_guest_disconnect_bot_takeover_and_late_join', () => {
 });
 
 // ============================================================================
+// Final Review Fix Pass — Regression Tests (C1–C3, I1–I7)
+// ============================================================================
+test('test_obstructed_hold_never_softlocks', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const b = B.createBoard({ difficulty: 'family', rng: makeRng(81) });
+  // Fill spawn area rows 2..5 across cols 2..7 so a newly spawned piece cannot fit
+  for (let y = 1; y <= 5; y++) {
+    for (let x = 2; x <= 7; x++) b.grid[y][x] = 9;
+  }
+  b.holdType = 'I';
+  b.active = { type: 'O', rot: 0, x: 0, y: 10 };
+  b.holdUsedThisTurn = false;
+  const ok = B.holdPiece(b);
+  assertEqual(ok, false, 'HOLD safely refuses when spawn zone is obstructed');
+  assert(b.active !== null, 'Active piece must NEVER become null (no soft-lock)');
+  assertEqual(b.active.type, 'O', 'Original active piece remains playable');
+});
+
+test('test_event_seq_past_40_events', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'kid' },
+    ],
+    seed: 82,
+  });
+  for (let i = 0; i < 55; i++) {
+    m.players[0].board.grid[23].fill(2);
+    m.players[0].board.grid[23][0] = 0;
+    m.players[0].board.active = { type: 'H1', rot: 0, x: -1, y: 4 };
+    M.applyPlayerAction(m, 'p1', 'hard');
+  }
+  assert(m.eventLog.length <= 40, 'eventLog remains bounded');
+  const lastEv = m.eventLog[m.eventLog.length - 1];
+  assert(lastEv && typeof lastEv.seq === 'number' && lastEv.seq > 45, `Events must carry monotonic seq > 45 (got ${lastEv && lastEv.seq})`);
+});
+
+test('test_no_target_preserves_coins_and_charge', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family', skills: ['star_sweep', 'frost_lock'] },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family' },
+    ],
+    seed: 83,
+  });
+  m.players[1].ko = true; // No standing rival target
+  m.players[0].coins = 10;
+  m.players[0].skillCharges = [6, 5];
+  m.players[0].trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0 };
+
+  const skRes = M.useSkill(m, 'p1', 1);
+  assertEqual(skRes.ok, false, 'Offensive skill with no target fails');
+  assertEqual(m.players[0].skillCharges[1], 5, 'Skill charge preserved when no target');
+
+  const trRes = M.buyTrick(m, 'p1', 0);
+  assertEqual(trRes.ok, false, 'Offensive trick with no target fails');
+  assertEqual(m.players[0].coins, 10, 'Match Coins preserved when no target');
+  assertEqual(m.players[0].trickSlots[0].cooldown, 0, 'Trick slot not locked on no_target');
+});
+
+test('test_scrambler_and_magnet_nudge_active_piece', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const b = B.createBoard({ difficulty: 'family', rng: makeRng(84) });
+  for (let r = 0; r < C.TOTAL_ROWS; r++) b.grid[r].fill(0);
+  b.grid[C.TOTAL_ROWS - 1][3] = 7;
+  // Place active H1 at col 4 bottom row (right next to col 3 which Row Scrambler shifts +1 to col 4!)
+  b.active = { type: 'H1', rot: 0, x: 3, y: C.TOTAL_ROWS - 2 }; // cell at (4, TOTAL_ROWS-1)
+  B.applyRowScrambler(b, true);
+  assert(B.canPlace(b, b.active), 'Active piece must not overlap locked cells after Row Scrambler');
+
+  // Now place floating cell at (4, TOTAL_ROWS-3) and active H1 below it at (4, TOTAL_ROWS-1)
+  for (let r = 0; r < C.TOTAL_ROWS; r++) b.grid[r].fill(0);
+  b.grid[C.TOTAL_ROWS - 3][4] = 5;
+  b.active = { type: 'H1', rot: 0, x: 3, y: C.TOTAL_ROWS - 2 }; // cell at (4, TOTAL_ROWS-1)
+  B.applyMagnetFix(b);
+  assert(B.canPlace(b, b.active), 'Active piece must not overlap locked cells after Magnet Fix');
+});
+
+test('test_rescue_immunity_blocks_skills_and_tricks', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'pro', skills: ['frost_lock', 'slime_splat'] },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family' },
+    ],
+    seed: 85,
+  });
+  m.players[1].board.rescueImmunityTimer = 2.0;
+  m.players[0].coins = 20;
+  m.players[0].skillCharges = [6, 6];
+  m.players[0].trickSlots[0] = { trickId: 'mirror_flip', cooldown: 0 };
+
+  M.useSkill(m, 'p1', 0);
+  assertEqual(m.players[1].board.frostLockTimer, 0, 'Rescue immunity blocks Frost Lock');
+  M.useSkill(m, 'p1', 1);
+  assertEqual(m.players[1].board.slimeSplatTimer, 0, 'Rescue immunity blocks Slime Splat');
+  M.buyTrick(m, 'p1', 0);
+  assertEqual(m.players[1].board.mirrorFlipTimer, 0, 'Rescue immunity blocks Mirror Flip');
+});
+
+test('test_simultaneous_topout_and_mirror_flip_controls', () => {
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  // Simultaneous final KO: both players have 0 hearts -> match ends cleanly without stalling
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'kid' },
+    ],
+    seed: 86,
+  });
+  m.players[0].hearts = 0;
+  m.players[1].hearts = 0;
+  m.players[0].board.linesClearedTotal = 12;
+  m.players[1].board.linesClearedTotal = 4;
+  m.players[0].ko = true;
+  m.players[1].ko = true;
+  M.handlePlayerTopOut(m, 'p1');
+  // Test direct check when both top out back-to-back
+  const m2 = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'kid' },
+    ],
+    seed: 87,
+  });
+  m2.players[0].hearts = 0;
+  m2.players[1].hearts = 0;
+  M.handlePlayerTopOut(m2, 'p1');
+  assertEqual(m2.status, 'finished', 'Last player standing finishes cleanly');
+  assertEqual(m2.winnerId, 'p2', 'Remaining standing player wins');
+
+  // Mirror Flip horizontal steering & exact ghost alignment
+  const m3 = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family' },
+    ],
+    seed: 88,
+  });
+  const b = m3.players[0].board;
+  b.mirrorFlipTimer = 5.0;
+  b.active = { type: 'T', rot: 0, x: 4, y: 6 };
+  M.applyPlayerAction(m3, 'p1', 'left');
+  assertEqual(b.active.x, 5, 'Under Mirror Flip, visual left moves logical x +1');
+  M.applyPlayerAction(m3, 'p1', 'right');
+  assertEqual(b.active.x, 4, 'Under Mirror Flip, visual right moves logical x -1');
+  const activeCells = B.getActiveCells(b.active);
+  const ghost = B.computeGhostPiece(b);
+  for (let i = 0; i < activeCells.length; i++) {
+    assertEqual(ghost.cells[i].x, activeCells[i].x, 'Mirror Flip ghost x matches active x 1:1');
+  }
+});
+
+test('test_multiplayer_full_sync_and_bot_takeover_hydration', () => {
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'host', name: 'Host', petId: 'sparky', difficulty: 'family' },
+      { id: 'g1', name: 'Guest', petId: 'bloop', difficulty: 'kid', isRemote: true },
+    ],
+    seed: 89,
+  });
+  // Hydrating a disconnected guest's board from their last synced silhouette
+  const sil = new Uint8Array(200);
+  sil[19 * 10 + 3] = 5;
+  sil[18 * 10 + 3] = 2;
+  assert(typeof B.hydrateBoardFromSilhouette === 'function', 'hydrateBoardFromSilhouette must exist');
+  B.hydrateBoardFromSilhouette(m.players[1].board, sil);
+  assertEqual(m.players[1].board.grid[23][3], 5, 'Bottom row hydrated from silhouette');
+  assertEqual(m.players[1].board.grid[22][3], 2, 'Second row hydrated from silhouette');
+
+  // Applying a remote trick/skill/garbage event via Match.applyIncomingPower
+  assert(typeof M.applyIncomingPower === 'function', 'applyIncomingPower must exist');
+  const res = M.applyIncomingPower(m, { kind: 'trick', trickId: 'mirror_flip', fromId: 'host', targetId: 'g1' });
+  assertEqual(res.ok, true, 'Remote trick applies cleanly');
+  assert(m.players[1].board.rainbowWaveTimer > 0, 'Kid target receives Kid variant from remote trick');
+});
+
+test('test_ui_name_xss_safety', () => {
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'js', 'ui.js'), 'utf8');
+  assert(!/innerHTML\s*=.*\$\{[^}]*\.name\b/.test(uiSrc), 'ui.js must never interpolate .name inside innerHTML');
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

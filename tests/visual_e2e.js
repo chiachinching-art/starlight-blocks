@@ -216,6 +216,17 @@ async function checkPortraitGeometry(cdp, label) {
       if (v.hidden) continue;
       if (v.x < -1 || v.y < -1 || v.r > 391 || v.b > 845) clipped.push(k + ':' + JSON.stringify(v));
     }
+    // Verify 🎯 Auto-Leader badge never overlaps Settings button or escapes rivalBand
+    const badge = document.querySelector('.rival-target-badge:not(.hidden)');
+    const settingsBtn = document.getElementById('matchSettingsBtn');
+    if (badge && settingsBtn) {
+      const br = badge.getBoundingClientRect();
+      const sr = settingsBtn.getBoundingClientRect();
+      const ox = Math.min(br.right, sr.right) - Math.max(br.left, sr.left);
+      const oy = Math.min(br.bottom, sr.bottom) - Math.max(br.top, sr.top);
+      if (ox > 0 && oy > 0) overlaps.push('rival-target-badge<->matchSettingsBtn');
+      if (br.top < rects.rivalBand.y - 1) overlaps.push('rival-target-badge-protrudes-above-rivalBand');
+    }
     const minThumbTop = Math.min(...buttons.map(k => rects[k].y));
     const breathingGap = rects.actionStrip.hidden ? 99 : (minThumbTop - rects.actionStrip.b);
     return { rects, overlaps, clipped, breathingGap };
@@ -281,13 +292,15 @@ async function checkPortraitGeometry(cdp, label) {
     await capture(cdp, '02_4p_portrait_midmatch_390x844.png');
     checks.push(`4P Portrait 390x844 clean (breathing gap ${gNormal.breathingGap.toFixed(0)}px, 0 overlaps, 0 clipping)`);
 
-    // Test Flip Left/Right + Wide spacing
-    await evalJs(cdp, `window.__SB_TEST__.setComfort({ flipControls: true, thumbSpacing: 'wide' })`);
-    await wait(120);
-    const gFlipped = await checkPortraitGeometry(cdp, '4P Portrait Flipped Wide');
-    assert(gFlipped.rects.btnRotate.x < gFlipped.rects.btnLeft.x, 'Flip Left/Right moves Rotate to left of Move pads');
-    await evalJs(cdp, `window.__SB_TEST__.setComfort({ flipControls: false, thumbSpacing: 'compact' })`);
-    checks.push('Flip Left/Right + Compact/Wide toggles cleanly verified with 0 clipping/overlap');
+    // Test all 4 Flip x Spacing combinations in 4P Portrait
+    for (const [flip, sp] of [[false, 'wide'], [true, 'compact'], [true, 'wide'], [false, 'compact']]) {
+      await evalJs(cdp, `window.__SB_TEST__.setComfort({ flipControls: ${flip}, thumbSpacing: '${sp}' })`);
+      await wait(80);
+      const gCombo = await checkPortraitGeometry(cdp, `4P Portrait flip=${flip} spacing=${sp}`);
+      if (flip) assert(gCombo.rects.btnRotate.x < gCombo.rects.btnLeft.x, 'Flip Left/Right moves Rotate left of Move');
+      else assert(gCombo.rects.btnLeft.x < gCombo.rects.btnRotate.x, 'Normal puts Move left of Rotate');
+    }
+    checks.push('All 4 Flip Left/Right × Compact/Wide combos verified in 4P with 0 clipping/overlap');
 
     // Test 1-tap Trick Shop buy without pausing/popup + Rematch resets coins to 0
     const beforeCoins = await evalJs(cdp, `window.__SB_TEST__.getState().coins`);
@@ -306,7 +319,12 @@ async function checkPortraitGeometry(cdp, label) {
     const rivalWidth1v1 = await evalJs(cdp, `document.querySelector('#rivalBand .rival-card').getBoundingClientRect().width`);
     assert(rivalWidth1v1 > 160, `1v1 rival card should be larger (got ${rivalWidth1v1}px)`);
     await capture(cdp, '03_1v1_portrait_midmatch_390x844.png');
-    checks.push(`1v1 Portrait 390x844 clean (larger rival board ${Math.round(rivalWidth1v1)}px, breathing gap ${g1v1.breathingGap.toFixed(0)}px)`);
+    for (const [flip, sp] of [[true, 'compact'], [true, 'wide'], [false, 'wide'], [false, 'compact']]) {
+      await evalJs(cdp, `window.__SB_TEST__.setComfort({ flipControls: ${flip}, thumbSpacing: '${sp}' })`);
+      await wait(60);
+      await checkPortraitGeometry(cdp, `1v1 Portrait flip=${flip} spacing=${sp}`);
+    }
+    checks.push(`1v1 Portrait 390x844 clean (larger rival board ${Math.round(rivalWidth1v1)}px, breathing gap ${g1v1.breathingGap.toFixed(0)}px, all 4 Flip×Spacing combos clean)`);
 
     // 4. Pure Classic hides Action Strip cleanly + Room Code flow
     await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 2, pureClassic: true })`);

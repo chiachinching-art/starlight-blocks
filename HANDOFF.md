@@ -4,7 +4,7 @@
 - **Design Document:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md`
 - **Build Plan:** `docs/superpowers/plans/2027-01-01-starlight-blocks-v1.md`
 - **Live Game Brief (Google Doc for Gemini Notebook):** [Starlight Blocks — Live Game Brief](https://docs.google.com/document/d/1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4/edit) (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`, synced `v1`)
-- **Tests:** `18/18` logic & multiplayer unit tests (`node tests/verify_logic.js`) · `7/7` headless Chrome E2E & layout checks (`node tests/visual_e2e.js` across `390×844` Mobile Portrait & `1280×720` Desktop, `0` console errors, `0` broken assets, `0` clipping/overlaps, `17px` breathing gap above Option A thumb arc) · `node --check` clean on all 9 JS modules.
+- **Tests:** `26/26` logic, power, multiplayer sync & XSS regression tests (`node tests/verify_logic.js`) · `7/7` headless Chrome E2E & layout checks (`node tests/visual_e2e.js` across `390×844` Mobile Portrait & `1280×720` Desktop, all 4 Flip × Compact/Wide combinations in 1v1 & 4P, `0` console errors, `0` broken assets, `0` clipping/overlaps, `17px` breathing gap above Option A thumb arc) · `node --check` clean on all 9 JS modules.
 - **Visual Proofs (`testing result/`):**
   - `01_lobby_390x844.png` — Lobby / Difficulty & 2-Skill Pick (`390×844`)
   - `02_4p_portrait_midmatch_390x844.png` — 4-Player Mobile Portrait mid-match with rival mini-boards, Trick Shop, flying Meteor spell arc & Option A controls (`390×844`)

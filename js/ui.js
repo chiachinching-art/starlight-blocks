@@ -128,7 +128,14 @@
         btn.type = 'button';
         btn.className = `pet-choice${prefs.petId === pet.id ? ' selected' : ''}`;
         btn.setAttribute('aria-pressed', String(prefs.petId === pet.id));
-        btn.innerHTML = `<img src="${pet.idleSrc}" alt="${pet.name}"><span class="pet-choice-name">${pet.name}</span>`;
+        const img = document.createElement('img');
+        img.src = pet.idleSrc;
+        img.alt = pet.name;
+        const span = document.createElement('span');
+        span.className = 'pet-choice-name';
+        span.textContent = pet.name;
+        btn.appendChild(img);
+        btn.appendChild(span);
         btn.addEventListener('click', () => handlers.onSelectPet(pet.id));
         petGrid.appendChild(btn);
       });
@@ -182,7 +189,9 @@
         const pet = C.PETS[cfg.petId] || C.PETS.bloop;
         const row = document.createElement('div');
         row.className = 'seat-row';
-        row.innerHTML = `<span>${pet.badge} ${cfg.name} (Bot ${i + 1})</span>`;
+        const lbl = document.createElement('span');
+        lbl.textContent = `${pet.badge} ${cfg.name} (Bot ${i + 1})`;
+        row.appendChild(lbl);
         const sel = document.createElement('select');
         sel.className = 'seat-diff-select';
         sel.setAttribute('aria-label', `Bot ${i + 1} difficulty`);
@@ -211,7 +220,12 @@
           const row = document.createElement('div');
           row.className = 'seat-row';
           const tag = seat.isHost ? 'Host' : (seat.isBot ? 'Bot' : 'Guest');
-          row.innerHTML = `<span>${pet.badge} ${seat.name} (${tag})</span><span>${C.DIFFICULTIES[seat.difficulty].badge} ${C.DIFFICULTIES[seat.difficulty].label}</span>`;
+          const leftSpan = document.createElement('span');
+          leftSpan.textContent = `${pet.badge} ${seat.name} (${tag})`;
+          const rightSpan = document.createElement('span');
+          rightSpan.textContent = `${C.DIFFICULTIES[seat.difficulty].badge} ${C.DIFFICULTIES[seat.difficulty].label}`;
+          row.appendChild(leftSpan);
+          row.appendChild(rightSpan);
           if (roomState.isLocalHost && seat.isBot) {
             const rm = document.createElement('button');
             rm.type = 'button';
@@ -298,7 +312,13 @@
 
         const nameRow = document.createElement('div');
         nameRow.className = 'rival-name-row';
-        nameRow.innerHTML = `<span>${pet.badge}</span><span class="rival-name">${rv.name}</span>`;
+        const badgeEl = document.createElement('span');
+        badgeEl.textContent = pet.badge;
+        const nameEl = document.createElement('span');
+        nameEl.className = 'rival-name';
+        nameEl.textContent = rv.name;
+        nameRow.appendChild(badgeEl);
+        nameRow.appendChild(nameEl);
         meta.appendChild(nameRow);
 
         const diffTag = document.createElement('div');
@@ -534,7 +554,12 @@
         const stat = match.mode === 'knockout_bo3'
           ? `👑 ${p.crowns} · ${p.board.linesClearedTotal} lines`
           : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${p.board.linesClearedTotal}L`;
-        row.innerHTML = `<span>#${idx + 1} ${pet.badge} ${p.name}</span><span>${stat}</span>`;
+        const leftSpan = document.createElement('span');
+        leftSpan.textContent = `#${idx + 1} ${pet.badge} ${p.name}`;
+        const rightSpan = document.createElement('span');
+        rightSpan.textContent = stat;
+        row.appendChild(leftSpan);
+        row.appendChild(rightSpan);
         list.appendChild(row);
       });
 
