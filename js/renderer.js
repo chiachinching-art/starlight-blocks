@@ -691,9 +691,11 @@
       if (!from || !to) continue;
 
       const t = Math.max(0, Math.min(1, arc.timer / arc.duration));
-      // Quadratic Bézier control point arched cheerfully upward
-      const midX = (from.x + to.x) / 2 + (from.x <= to.x ? -32 : 32);
-      const midY = Math.min(from.y, to.y) - 58;
+      // Quadratic Bézier control point curving gracefully across the arena
+      const horizSpan = Math.abs(to.x - from.x);
+      const curveSwing = horizSpan < 80 ? -92 : (from.x <= to.x ? -36 : 36);
+      const midX = (from.x + to.x) / 2 + curveSwing;
+      const midY = Math.min(from.y, to.y) - 52;
 
       const pointAt = (u) => {
         const inv = 1 - u;
