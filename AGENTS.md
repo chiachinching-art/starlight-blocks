@@ -36,3 +36,12 @@ Do not regress or revert these without explicit user approval:
 ## 4. Verification & Git Safety
 - Run `node --check` on all modified JS files, `node tests/verify_logic.js` for game rules/multiplayer logic, and `node tests/visual_e2e.js` (headless Chrome at `390×844` and `1280×720`, zero console errors, zero overlap/clipping, screenshots saved to `testing result/`).
 - Visually inspect exported screenshots before claiming layout or visual polish is complete.
+
+## 5. Phone 60–120 FPS Performance Rules (Never Repeat Pre-v2.4 Slowdowns)
+Follow these rules on every future feature, skill, or visual effect so phones stay silky smooth at 60–120 FPS:
+1. **Cache static artwork once, never repaint from scratch every frame:** Keep the wooden board frame, grid lines, and bevelled block sprites cached offscreen and stamp them in one draw rather than rebuilding bevels, clips, and borders 200+ times per frame.
+2. **Never measure screen layout inside the animation loop:** Cache canvas sizes and spell-target positions on match start, resize, or comfort toggle — never call layout measurements (`getBoundingClientRect` / `offsetWidth`) every frame after updating UI styles.
+3. **Zero heavy canvas blur shadows in per-frame loops:** Avoid `shadowBlur` inside block, ghost, particle, snowflake, firefly, or frame loops; use crisp layered translucent strokes/halos or pre-baked sprites instead.
+4. **Skip unchanged layers & gently pace background/rival redraws:** Do not clear and redraw HOLD, NEXT, Spell overlay, or Cut-In canvases when nothing changed; gently pace rival mini-boards and idle Pet breathing while keeping active gameplay and animations full speed.
+5. **Cap particles & respect the Quality Scaler:** Bound dust, confetti, and splash bursts so big clears never cause stutter, and make new heavy effects scale cleanly across `Auto / High / Medium / Low` quality modes.
+6. **Keep touch instant & buffered:** Fire touch controls on finger touch-down (`pointerdown`), redraw the board immediately so the active piece and landing shadow stay in sync, and keep input buffering working across piece lock, hit-pause, and spawn.
