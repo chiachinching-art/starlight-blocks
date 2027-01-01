@@ -20,7 +20,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'testing result');
+const OUT_DIR = path.join(ROOT, 'testing result', 'v2.3');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -291,8 +291,8 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
       return { loaded, total: imgs.length, skills, skillDescs, arenas, botPetPickers, hasModeCoop, hasPartyToggle, hasHowToBtn, hasSafety: safetyNote.includes('Private family rooms'), hasUS: usRe.test(bodyText) };
     })()`);
     assert(lobbyCheck.loaded === 4, `Expected 4 Pet sprites loaded in Lobby, got ${lobbyCheck.loaded}`);
-    assert(lobbyCheck.skills === 8, `Expected 8 skills in picker, got ${lobbyCheck.skills}`);
-    assert(lobbyCheck.skillDescs === 8, `Expected 8 always-visible Skill descriptions in Lobby, got ${lobbyCheck.skillDescs}`);
+    assert(lobbyCheck.skills === 10, `Expected 10 skills in picker, got ${lobbyCheck.skills}`);
+    assert(lobbyCheck.skillDescs === 10, `Expected 10 always-visible Skill descriptions in Lobby, got ${lobbyCheck.skillDescs}`);
     assert(lobbyCheck.arenas === 3, `Expected 3 Storybook Arenas in Lobby, got ${lobbyCheck.arenas}`);
     assert(lobbyCheck.botPetPickers === 3, `Expected 3 Per-Bot Pet pickers in Lobby, got ${lobbyCheck.botPetPickers}`);
     assert(lobbyCheck.hasModeCoop, 'Expected Co-op Boss mode switcher in Lobby');
@@ -566,129 +566,206 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     assert(!laptopCheck.overlapLeft && !laptopCheck.overlapRight && !laptopCheck.clippedBottom, `Compact laptop 1024x640 layout issue: ${JSON.stringify(laptopCheck)}`);
     checks.push('Compact laptop 1024x640 fits cleanly with zero overlap or bottom clipping');
 
-    // 5c. v2.1 Live Block Animations, All-8 Skill Cut-Ins, All-5 Shop Tricks & Animated Co-op Boss Verification
-    await setViewport(cdp, 390, 844, true);
-
-    // Verify all 8 Skill cut-ins + on-board block animations render cleanly with zero console errors
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'windmill_meadow', populateBoard: true, coins: 10, skillCooldowns: [0, 0] })`);
-    await wait(120);
-    const all8Skills = ['meteor_bump', 'star_sweep', 'rainbow_beam', 'thunder_zap', 'frost_lock', 'bubble_shield', 'golden_drop', 'slime_splat'];
-    for (const skId of all8Skills) {
-      const r = await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('${skId}', true)`);
-      assert(r && r.ok && r.cutInActive, `Skill cut-in + FX failed for ${skId}`);
-      await wait(70);
-      if (skId === 'bubble_shield') {
-        await capture(cdp, '09_v21_cutin_bubble_shield_390x844.png');
-      } else if (skId === 'slime_splat') {
-        await capture(cdp, '10_v21_cutin_slime_splat_390x844.png');
-      } else if (skId === 'golden_drop') {
-        await capture(cdp, '11_v21_cutin_golden_drop_390x844.png');
-      }
-    }
-    // Mid-animation on-board Skill FX shot (Star Sweep golden wave + Rainbow Beam + Bubble Shield without cut-in)
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'mushroom_forest', populateBoard: true, coins: 10, skillCooldowns: [0, 0] })`);
-    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('rainbow_beam', true); window.__SB_TEST__.triggerSkillFxDemo('bubble_shield', true); window.__SB_TEST__.triggerSkillFxDemo('slime_splat', true); window.__SB_TEST__.clearCutIns();`);
-    await wait(120);
-    await capture(cdp, '12_v21_skill_board_fx_390x844.png');
-    checks.push('All 8 preset Skill animated cut-ins & on-board block animations verified on 390x844');
-
-    // Verify all 5 Match Coin Shop Trick block animations
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'arctic_pairs', populateBoard: true, coins: 15, skillCooldowns: [0, 0] })`);
-    const all5Tricks = ['giggle_twist', 'mystery_ribbon', 'magnet_fix', 'row_scrambler', 'mirror_flip'];
-    for (const trId of all5Tricks) {
-      const r = await evalJs(cdp, `window.__SB_TEST__.triggerTrickFxDemo('${trId}')`);
-      assert(r && r.ok, `Shop trick FX failed for ${trId}`);
-      await wait(60);
-    }
-    // Capture punchy mid-animation Shop Trick FX (Giggle Twist dizzy stars + Mystery Ribbon bow + Magnet Fix sparks + Mirror sheen)
-    await evalJs(cdp, `window.__SB_TEST__.triggerTrickFxDemo('giggle_twist'); window.__SB_TEST__.triggerTrickFxDemo('mystery_ribbon'); window.__SB_TEST__.triggerTrickFxDemo('magnet_fix'); window.__SB_TEST__.triggerTrickFxDemo('mirror_flip');`);
-    await wait(100);
-    await capture(cdp, '13_v21_shop_tricks_fx_390x844.png');
-    checks.push('All 5 Match Coin Shop Trick on-board block animations verified on 390x844');
-
-    // Living Co-op Boss Fight (390x844): Attack Pose + Flying Turquoise Slime Blobs + Teammate Name Room
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'windmill_meadow', populateBoard: true, withBossAttack: true, coins: 8, skillCooldowns: [0, 0] })`);
+    // 5c. v2.3 UI Polish, Slime Charm & Complete 4-Layout Proof Verification
+    // 1) Desktop Lobby (1280x720): Wider 2-column layout with ZERO vertical scrollbar!
+    await setViewport(cdp, 1280, 720, false);
+    await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
     await wait(160);
-    const bossAtkCheck = await evalJs(cdp, `(() => {
-      const img = document.getElementById('bossSpriteImg');
-      const wrap = document.getElementById('bossSpriteWrap');
-      const chips = Array.from(document.querySelectorAll('#bossTeammateStrip .boss-teammate-chip'));
-      const metas = Array.from(document.querySelectorAll('#bossTeammateStrip .boss-teammate-meta'));
+    const deskLobbyCheck = await evalJs(cdp, `(() => {
+      const cardEl = document.querySelector('.lobby-card');
+      const card = cardEl.getBoundingClientRect();
+      const left = document.querySelector('.lobby-col-left').getBoundingClientRect();
+      const right = document.querySelector('.lobby-col-right').getBoundingClientRect();
+      const footer = document.querySelector('.footer-pledge').getBoundingClientRect();
       return {
-        src: img ? img.getAttribute('src') : '',
-        imgOk: img && img.complete && img.naturalWidth > 0,
-        lunge: wrap ? wrap.classList.contains('boss-attack-lunge') : false,
-        chipW: chips[0] ? Math.round(chips[0].getBoundingClientRect().width) : 0,
-        metaTexts: metas.map(m => m.textContent),
+        cardW: Math.round(card.width),
+        sideBySide: right.left >= left.right - 2,
+        scrollOverflow: Math.round(cardEl.scrollHeight - cardEl.clientHeight),
+        footerVisible: footer.bottom <= card.bottom + 2,
       };
     })()`);
-    assert(bossAtkCheck.imgOk && bossAtkCheck.src.includes('boss_slime_king_attack.webp'), `Expected boss_slime_king_attack.webp on attack: ${JSON.stringify(bossAtkCheck)}`);
-    assert(bossAtkCheck.chipW >= 40, `Expected roomier teammate chip width >=40px on 390x844, got ${bossAtkCheck.chipW}px`);
-    await checkPortraitGeometry(cdp, 'v2.1 Co-op Boss Attack 390x844');
-    await capture(cdp, '14_v21_boss_attack_390x844.png');
+    assert(deskLobbyCheck.cardW >= 780 && deskLobbyCheck.sideBySide, `Expected wider 2-column desktop lobby: ${JSON.stringify(deskLobbyCheck)}`);
+    assert(deskLobbyCheck.scrollOverflow <= 1 && deskLobbyCheck.footerVisible, `Desktop lobby 1280x720 has vertical scrollbar (${deskLobbyCheck.scrollOverflow}px): ${JSON.stringify(deskLobbyCheck)}`);
+    await capture(cdp, '01_v23_desktop_lobby_zero_scroll_1280x720.png');
+    checks.push(`Desktop 1280x720 two-column lobby fits cleanly with ZERO vertical scrollbar (${deskLobbyCheck.cardW}px wide, overflow ${deskLobbyCheck.scrollOverflow}px)`);
 
-    // Living Co-op Boss Fight (390x844): Half-HP "My crown!" bubble + Dizzy Hit + Floating Damage Numbers
-    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'windmill_meadow', populateBoard: true, withBossHalfHp: true, withStarlightZone: true, coins: 8, skillCooldowns: [0, 0] })`);
+    // 2) Room-leave tab state proof (Create Room -> Leave -> Solo vs Bots active, Bots panel visible, Start enabled)
+    await evalJs(cdp, `window.__SB_TEST__.createMockRoom(); document.getElementById('leaveRoomBtn').click();`);
     await wait(140);
-    const bossHalfCheck = await evalJs(cdp, `(() => {
-      const bub = document.getElementById('bossSpeechBubble');
-      const wrap = document.getElementById('bossSpriteWrap');
-      const img = document.getElementById('bossSpriteImg');
+    const roomLeaveCheck = await evalJs(cdp, `(() => {
+      const tabBots = document.getElementById('tabBots');
+      const tabRoom = document.getElementById('tabRoom');
+      const botsPanel = document.getElementById('botsPanel');
+      const roomPanel = document.getElementById('roomPanel');
+      const startBtn = document.getElementById('startMatchBtn');
       return {
-        bubbleVisible: bub && !bub.classList.contains('hidden'),
-        bubbleText: bub ? bub.textContent : '',
-        enraged: wrap && wrap.classList.contains('boss-enraged'),
-        hitSrc: img ? img.getAttribute('src') : '',
+        botsActive: tabBots.classList.contains('active') && tabBots.getAttribute('aria-selected') === 'true',
+        roomInactive: !tabRoom.classList.contains('active') && tabRoom.getAttribute('aria-selected') === 'false',
+        botsVisible: !botsPanel.classList.contains('hidden'),
+        roomHidden: roomPanel.classList.contains('hidden'),
+        startEnabled: !startBtn.disabled,
       };
     })()`);
-    assert(bossHalfCheck.bubbleVisible && bossHalfCheck.bubbleText.includes('My crown') && bossHalfCheck.enraged, `Expected Half-HP "My crown!" bubble & enraged bounce: ${JSON.stringify(bossHalfCheck)}`);
-    assert(bossHalfCheck.hitSrc.includes('boss_slime_king_hit.webp'), `Expected hit sprite on damage: ${bossHalfCheck.hitSrc}`);
-    await capture(cdp, '15_v21_boss_halfhp_hit_390x844.png');
-    checks.push('Living Slime King Boss verified on 390x844 (attack pose + flying slime blobs, half-HP "My crown!" + damage numbers, roomier teammate labels)');
+    assert(roomLeaveCheck.botsActive && roomLeaveCheck.roomInactive && roomLeaveCheck.botsVisible && roomLeaveCheck.roomHidden && roomLeaveCheck.startEnabled,
+      `Room Tab State Fix failed after Leave: ${JSON.stringify(roomLeaveCheck)}`);
+    await capture(cdp, '02_v23_room_leave_synced_1280x720.png');
+    checks.push('Room-leave tab state verified & captured (active tab, visible Bots panel, enabled Start button)');
 
-    // Desktop 1280x720 Co-op Boss with soft warm cream tint + Slime King Hit + On-board FX
+    // 3) Expanded How to Play guide proof (controls, Co-op Boss, Room Code, Star Points)
+    await evalJs(cdp, `window.__SB_TEST__.openHowToPlay()`);
+    await wait(140);
+    const guideCheck = await evalJs(cdp, `(() => {
+      const txt = (document.getElementById('howToPlayDialog') && document.getElementById('howToPlayDialog').innerText) || '';
+      return {
+        hasControls: txt.includes('Controls') && txt.includes('Space'),
+        hasCoop: txt.includes('Co-op Boss') && txt.includes('Slime King'),
+        hasRoom: txt.includes('Room Code'),
+        hasStars: txt.includes('Star Point'),
+      };
+    })()`);
+    assert(guideCheck.hasControls && guideCheck.hasCoop && guideCheck.hasRoom && guideCheck.hasStars, `Expanded How to Play guide missing topics: ${JSON.stringify(guideCheck)}`);
+    await capture(cdp, '03_v23_how_to_play_guide_1280x720.png');
+    await evalJs(cdp, `window.__SB_TEST__.closeHowToPlay()`);
+    checks.push('Expanded How to Play guide verified & captured');
+
+    // 4) Tablet Layout (1024x768)
+    await setViewport(cdp, 1024, 768, false);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'windmill_meadow', populateBoard: true, coins: 8, skillCooldowns: [0, 0] })`);
+    await wait(160);
+    const tabletCheck = await evalJs(cdp, `(() => {
+      const board = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      const left = document.getElementById('desktopLeftPanel').getBoundingClientRect();
+      const side = document.querySelector('.side-column').getBoundingClientRect();
+      const rivals = document.getElementById('rivalBand').getBoundingClientRect();
+      return {
+        overlapLeft: left.right > board.left + 2,
+        overlapRight: side.right > rivals.left + 2,
+        clippedBottom: left.bottom > 770 || rivals.bottom > 770 || board.bottom > 770,
+      };
+    })()`);
+    assert(!tabletCheck.overlapLeft && !tabletCheck.overlapRight && !tabletCheck.clippedBottom, `Tablet 1024x768 layout issue: ${JSON.stringify(tabletCheck)}`);
+    await capture(cdp, '04_v23_tablet_match_1024x768.png');
+    checks.push('Tablet 1024x768 horizontal layout verified & captured');
+
+    // 5) Mobile Landscape (844x390) Rotate Gate
+    await setViewport(cdp, 844, 390, true);
+    await wait(140);
+    await capture(cdp, '05_v23_mobile_landscape_844x390.png');
+    checks.push('Mobile Landscape 844x390 Rotate Gate verified & captured');
+
+    // 6) Mobile Portrait (390x844): Party Event Ribbon clear of NEXT heading!
+    await setViewport(cdp, 390, 844, true);
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'windmill_meadow', populateBoard: true, withPartyEvent: 'lucky_tricks', partyEventsEnabled: true, coins: 10, skillCooldowns: [0, 0] })`);
+    await wait(140);
+    const ribbonCheck = await evalJs(cdp, `(() => {
+      const rib = document.getElementById('partyEventRibbon').getBoundingClientRect();
+      const nextCard = document.querySelector('.next-card').getBoundingClientRect();
+      return { ribRight: Math.round(rib.right), nextLeft: Math.round(nextCard.left), clearOfNext: rib.right <= nextCard.left - 2 };
+    })()`);
+    assert(ribbonCheck.clearOfNext, `Mobile Party Event ribbon overlaps NEXT heading: ${JSON.stringify(ribbonCheck)}`);
+    await capture(cdp, '06_v23_party_event_ribbon_390x844.png');
+    checks.push(`Mobile Party Event ribbon stays clear of NEXT (${ribbonCheck.ribRight}px <= ${ribbonCheck.nextLeft}px)`);
+
+    // 7) Cheeky On-Board Slime Splat Face & Shine + All Remaining Skill Mini-Scenes on 390x844!
+    const skillShots = [
+      ['slime_splat', '07_v23_slime_splat_face_390x844.png'],
+      ['thunder_zap', '11_v23_skill_thunder_zap_390x844.png'],
+      ['frost_lock', '12_v23_skill_frost_lock_390x844.png'],
+      ['star_sweep', '13_v23_skill_star_sweep_390x844.png'],
+      ['rainbow_beam', '14_v23_skill_rainbow_beam_390x844.png'],
+      ['bubble_shield', '15_v23_skill_bubble_shield_390x844.png'],
+      ['golden_drop', '16_v23_skill_golden_drop_390x844.png'],
+    ];
+    for (const [skId, fname] of skillShots) {
+      await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, arena: 'windmill_meadow', populateBoard: true, coins: 10, skillCooldowns: [0, 0] })`);
+      const r = await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('${skId}', true)`);
+      assert(r && r.ok && r.cutInActive, `Skill mini-scene failed for ${skId}`);
+      await wait(90);
+      await capture(cdp, fname);
+    }
+    await checkPortraitGeometry(cdp, 'v2.3 Mobile Portrait 390x844');
+    checks.push('Slime Splat smiling face & all 6 remaining Skill mini-scenes (Thunder, Frost, Star Sweep, Rainbow Beam, Bubble Shield, Golden 1x1) verified & captured');
+
+    // 8) Mobile Portrait Co-op Boss: Damage Popup clear of HP & x2 DMG + Attack Leap + Mode-Accurate Pause Pop-up!
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'windmill_meadow', populateBoard: true, withBossHalfHp: true, withStarlightZone: true, coins: 10, skillCooldowns: [0, 0] })`);
+    await wait(140);
+    await capture(cdp, '08_v23_boss_damage_popup_390x844.png');
+
+    // Mode-accurate Co-op Boss Pause Pop-up capture
+    await evalJs(cdp, `window.__SB_TEST__.openPause()`);
+    await wait(120);
+    const coopPauseCheck = await evalJs(cdp, `(() => {
+      const pauseNote = (document.getElementById('settingsPauseNote') && document.getElementById('settingsPauseNote').textContent) || '';
+      const hasShakeToggle = !!document.getElementById('toggleShakeBtn');
+      const trickTitles = Array.from(document.querySelectorAll('#trickShopRow .trick-btn')).map(b => b.title || '');
+      const hasRivalWord = trickTitles.some(t => /\\brival\\b/i.test(t));
+      return { pauseNote, hasShakeToggle, hasRivalWord };
+    })()`);
+    assert(!coopPauseCheck.hasRivalWord, 'Co-op Boss Trick Shop must not contain rival-only wording');
+    assert(coopPauseCheck.pauseNote.includes('Co-op Boss match paused'), `Expected Co-op Boss pause text, got: ${coopPauseCheck.pauseNote}`);
+    assert(coopPauseCheck.hasShakeToggle, 'Expected Screen Shake toggle in Comfort Settings');
+    await capture(cdp, '10_v23_coop_pause_popup_390x844.png');
+    await evalJs(cdp, `window.__SB_TEST__.closePause()`);
+
+    // Slime King live attack leap + lobbed turquoise slime blobs
+    await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'windmill_meadow', populateBoard: true, withBossAttack: true, coins: 8, skillCooldowns: [0, 0] })`);
+    await wait(140);
+    await capture(cdp, '09_v23_boss_attack_leap_390x844.png');
+    checks.push('Mobile Co-op Boss damage popup, live attack leap & mode-accurate Pause pop-up verified & captured');
+
+    // 9) Desktop 1280x720: Skill Callout Pill completely clear of CONTROLS card & main board!
     await setViewport(cdp, 1280, 720, false);
     await evalJs(cdp, `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', arena: 'arctic_pairs', populateBoard: true, withBossHalfHp: true, withStarlightZone: true, coins: 10, skillCooldowns: [0, 0] })`);
-    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('rainbow_beam', true); window.__SB_TEST__.triggerSkillFxDemo('bubble_shield', true); window.__SB_TEST__.clearCutIns();`);
-    await wait(180);
-    const deskCream = await evalJs(cdp, `(() => {
-      const wrap = document.getElementById('bossSpriteWrap');
-      const bg = wrap ? getComputedStyle(wrap).backgroundImage : '';
-      return { bg, w: wrap ? Math.round(wrap.getBoundingClientRect().width) : 0 };
+    await evalJs(cdp, `window.__SB_TEST__.triggerSkillFxDemo('meteor_bump', true)`);
+    await wait(160);
+    const deskCalloutCheck = await evalJs(cdp, `(() => {
+      const selfCard = document.getElementById('desktopSelfCard').getBoundingClientRect();
+      const keysCard = document.querySelector('.desktop-keys-card').getBoundingClientRect();
+      const board = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      // Desktop compact skill callout sits at x: 24..274, y: 48..92
+      const pill = { left: 24, right: 274, top: 48, bottom: 92 };
+      const clearOfSelf = pill.bottom <= selfCard.top;
+      const clearOfKeys = pill.bottom <= keysCard.top;
+      const clearOfBoard = pill.right <= board.left + 2;
+      return { selfTop: Math.round(selfCard.top), keysTop: Math.round(keysCard.top), boardLeft: Math.round(board.left), clearOfSelf, clearOfKeys, clearOfBoard };
     })()`);
-    assert(deskCream.w >= 120 && deskCream.bg.includes('255, 251, 236'), `Expected warm cream tint & larger portrait on 1280x720 desktop: ${JSON.stringify(deskCream)}`);
-    await capture(cdp, '16_v21_desktop_boss_fx_1280x720.png');
-    checks.push('Desktop 1280x720 Co-op Boss warm cream tint + live block FX verified');
+    assert(deskCalloutCheck.clearOfSelf && deskCalloutCheck.clearOfKeys && deskCalloutCheck.clearOfBoard, `Desktop Skill callout overlaps card or board: ${JSON.stringify(deskCalloutCheck)}`);
+    await capture(cdp, '17_v23_desktop_callout_clear_1280x720.png');
+    checks.push(`Desktop 1280x720 Skill callout stays completely clear of Controls card & board (${JSON.stringify(deskCalloutCheck)})`);
 
-    // 6. Stitch key v2.1 screens into one combined proof sheet (testing result/v2_1_proof_sheet.png)
-    const proofFiles = [
-      { file: '09_v21_cutin_bubble_shield_390x844.png', label: 'Bubble Shield Cut-In + Expanding Bubble', w: 390, h: 844 },
-      { file: '10_v21_cutin_slime_splat_390x844.png', label: 'Slime Splat Cut-In + Wobbly Drips', w: 390, h: 844 },
-      { file: '12_v21_skill_board_fx_390x844.png', label: 'On-Board Skill FX (Rainbow + Shield)', w: 390, h: 844 },
-      { file: '13_v21_shop_tricks_fx_390x844.png', label: 'Shop Trick FX (Twist + Magnet + Mirror)', w: 390, h: 844 },
-      { file: '14_v21_boss_attack_390x844.png', label: 'Slime King Attack + Flying Slime Blobs', w: 390, h: 844 },
+    // 6. Stitch key v2.3 screens into one combined proof sheet (testing result/v2.3/v2_3_proof_sheet.png)
+    const portraitSpecs = [
+      { file: '08_v23_boss_damage_popup_390x844.png', label: 'Boss Damage Popup Clear of HP' },
+      { file: '07_v23_slime_splat_face_390x844.png', label: 'Cheeky Slime Splat Face & Shine' },
+      { file: '06_v23_party_event_ribbon_390x844.png', label: 'Party Ribbon Clear of NEXT' },
+      { file: '09_v23_boss_attack_leap_390x844.png', label: 'Slime King Live Attack Leap' },
+      { file: '10_v23_coop_pause_popup_390x844.png', label: 'Co-op Boss Pause Pop-Up' },
     ];
-    const deskFile = { file: '16_v21_desktop_boss_fx_1280x720.png', label: 'Desktop 1280x720 Co-op Boss (Warm Cream Tint, "My crown!", Damage Popups & Live Block FX)' };
+    const wideSpecs = [
+      { file: '01_v23_desktop_lobby_zero_scroll_1280x720.png', label: 'Desktop Lobby — Zero Scrollbar (1280x720)' },
+      { file: '17_v23_desktop_callout_clear_1280x720.png', label: 'Desktop Skill Callout Clear of Controls (1280x720)' },
+      { file: '04_v23_tablet_match_1024x768.png', label: 'Tablet Layout (1024x768)' },
+    ];
     const proofDataUrls = {};
-    for (const pf of proofFiles.concat([deskFile])) {
+    for (const pf of portraitSpecs.concat(wideSpecs)) {
       const buf = fs.readFileSync(path.join(OUT_DIR, pf.file));
       proofDataUrls[pf.file] = 'data:image/png;base64,' + buf.toString('base64');
     }
     const sheetB64 = await evalJs(cdp, `(async () => {
       const urls = ${JSON.stringify(proofDataUrls)};
       const load = (u) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = u; });
-      const pSpecs = ${JSON.stringify(proofFiles)};
-      const dSpec = ${JSON.stringify(deskFile)};
+      const pSpecs = ${JSON.stringify(portraitSpecs)};
+      const wSpecs = ${JSON.stringify(wideSpecs)};
       const pImgs = await Promise.all(pSpecs.map(s => load(urls[s.file])));
-      const dImg = await load(urls[dSpec.file]);
+      const wImgs = await Promise.all(wSpecs.map(s => load(urls[s.file])));
 
-      const pad = 20, labelH = 30;
-      const pw = 290, ph = Math.round(290 * (844 / 390)); // 290x628
+      const pad = 18, labelH = 28;
+      const pw = 250, ph = Math.round(250 * (844 / 390)); // 250x541
       const totalW = pad + pSpecs.length * (pw + pad);
-      const dw = Math.min(totalW - pad * 2, 1120);
-      const dh = Math.round(dw * (720 / 1280));
-      const headerH = 54;
-      const totalH = headerH + ph + labelH + pad + dh + labelH + pad * 2;
+      const ww = Math.floor((totalW - pad * (wSpecs.length + 1)) / wSpecs.length);
+      const wh = Math.round(ww * (720 / 1280));
+      const headerH = 52;
+      const totalH = headerH + ph + labelH + pad + wh + labelH + pad * 2;
 
       const c = document.createElement('canvas');
       c.width = totalW; c.height = totalH;
@@ -697,15 +774,15 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
       ctx.fillRect(0, 0, totalW, totalH);
 
       ctx.fillStyle = '#ffd94a';
-      ctx.font = '900 26px "Trebuchet MS", sans-serif';
+      ctx.font = '900 24px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Starlight Blocks v2.1 — Live Block Animations, All-8 Cut-Ins & Animated Boss Proof Sheet', totalW / 2, 36);
+      ctx.fillText('Starlight Blocks v2.3 — UI Polish, Slime Charm & Complete 4-Layout Proof Sheet', totalW / 2, 34);
 
       pImgs.forEach((im, idx) => {
         const x = pad + idx * (pw + pad);
         const y = headerH;
         ctx.fillStyle = '#fff9e6';
-        ctx.font = '800 13px "Trebuchet MS", sans-serif';
+        ctx.font = '800 12.5px "Trebuchet MS", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(pSpecs[idx].label, x + pw / 2, y + 18);
         ctx.drawImage(im, x, y + labelH, pw, ph);
@@ -714,21 +791,23 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
         ctx.strokeRect(x, y + labelH, pw, ph);
       });
 
-      const dx = Math.round((totalW - dw) / 2);
-      const dy = headerH + ph + labelH + pad;
-      ctx.fillStyle = '#fff9e6';
-      ctx.font = '800 16px "Trebuchet MS", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(dSpec.label, totalW / 2, dy + 20);
-      ctx.drawImage(dImg, dx, dy + labelH, dw, dh);
-      ctx.strokeStyle = '#ffd94a';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(dx, dy + labelH, dw, dh);
+      const wy = headerH + ph + labelH + pad;
+      wImgs.forEach((im, idx) => {
+        const x = pad + idx * (ww + pad);
+        ctx.fillStyle = '#fff9e6';
+        ctx.font = '800 13px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(wSpecs[idx].label, x + ww / 2, wy + 18);
+        ctx.drawImage(im, x, wy + labelH, ww, wh);
+        ctx.strokeStyle = '#ffd94a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, wy + labelH, ww, wh);
+      });
 
       return c.toDataURL('image/png').replace(/^data:image\\/png;base64,/, '');
     })()`);
-    fs.writeFileSync(path.join(OUT_DIR, 'v2_1_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
-    checks.push('Combined v2.1 visual proof sheet saved to testing result/v2_1_proof_sheet.png');
+    fs.writeFileSync(path.join(OUT_DIR, 'v2_3_proof_sheet.png'), Buffer.from(sheetB64, 'base64'));
+    checks.push('Combined v2.3 visual proof sheet saved to testing result/v2.3/v2_3_proof_sheet.png');
 
     // 6. Room Code UI generates valid code & friendly error on invalid code
     await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);

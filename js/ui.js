@@ -31,6 +31,7 @@
       arena: 'windmill_meadow',
       partyEventsEnabled: false,
       skillCutIns: 'on',
+      screenShake: true,
     };
     try {
       const raw = localStorage.getItem(PREFS_KEY);
@@ -85,6 +86,15 @@
     function showToast(text) {
       const stack = el('toastStack');
       if (!stack) return;
+      // Prevent duplicate stacked banners (e.g., Starlight Zone! Double Boss Damage!)
+      const existing = Array.from(stack.children).find((node) => node.textContent === text);
+      if (existing) {
+        if (existing._dismissTimer) clearTimeout(existing._dismissTimer);
+        existing._dismissTimer = setTimeout(() => {
+          if (existing.parentNode) existing.parentNode.removeChild(existing);
+        }, 2400);
+        return;
+      }
       const pill = document.createElement('div');
       pill.className = 'toast-pill';
       pill.textContent = text;
@@ -92,6 +102,7 @@
       const t = setTimeout(() => {
         if (pill.parentNode) pill.parentNode.removeChild(pill);
       }, 2400);
+      pill._dismissTimer = t;
       activeToastTimers.push(t);
       while (stack.children.length > 3) stack.removeChild(stack.firstChild);
     }
@@ -118,6 +129,12 @@
         const isFast = prefs.skillCutIns === 'fast';
         cutBtn.textContent = isFast ? 'Fast' : 'On';
         cutBtn.classList.toggle('active', !isFast);
+      }
+      const shakeBtn = el('toggleShakeBtn');
+      if (shakeBtn) {
+        const isOn = prefs.screenShake !== false;
+        shakeBtn.textContent = isOn ? 'On' : 'Off';
+        shakeBtn.classList.toggle('active', isOn);
       }
       const shell = el('appShell');
       if (shell) {
@@ -231,11 +248,14 @@
         cpBtn.classList.toggle('selected', isCoop);
       }
 
-      // Tabs
-      el('tabBots').classList.toggle('active', lobbyMode === 'bots');
-      el('tabRoom').classList.toggle('active', lobbyMode === 'room');
-      el('botsPanel').classList.toggle('hidden', lobbyMode !== 'bots');
-      el('roomPanel').classList.toggle('hidden', lobbyMode !== 'room');
+      // Tabs (always keep active highlight, aria-selected, visible panel, and Start button in sync)
+      const isBots = lobbyMode === 'bots';
+      el('tabBots').classList.toggle('active', isBots);
+      el('tabRoom').classList.toggle('active', !isBots);
+      el('tabBots').setAttribute('aria-selected', String(isBots));
+      el('tabRoom').setAttribute('aria-selected', String(!isBots));
+      el('botsPanel').classList.toggle('hidden', !isBots);
+      el('roomPanel').classList.toggle('hidden', isBots);
 
       // Bot count & seat list
       const countBtns = el('botCountBtns').querySelectorAll('[data-count]');
@@ -706,13 +726,16 @@
           if (!tr) continue;
           const cost = M.getTrickCost(match, tr.id);
           const canBuy = slot.cooldown <= 0 && me.coins >= cost && !me.ko && match.status === 'playing';
+          const dispName = isCoop ? (tr.bossName || tr.name) : tr.name;
+          const dispShort = isCoop ? (tr.bossShortName || tr.shortName) : tr.shortName;
+          const dispDesc = isCoop ? (tr.bossDesc || tr.desc) : tr.desc;
           btn.dataset.trickId = tr.id;
-          btn.title = `${tr.name} (${cost} coins): ${tr.desc}`;
+          btn.title = `${dispName} (${cost} coins): ${dispDesc}`;
           btn.classList.toggle('affordable', canBuy);
           btn.classList.toggle('cooling', slot.cooldown > 0);
           btn.classList.toggle('discounted', cost < tr.cost);
           btn.querySelector('.trick-icon').textContent = tr.icon;
-          btn.querySelector('.trick-name').textContent = tr.shortName;
+          btn.querySelector('.trick-name').textContent = dispShort;
           btn.querySelector('.trick-cost-num').textContent = String(cost);
           const bar = btn.querySelector('.trick-rotate-bar');
           if (bar) {
@@ -753,7 +776,7 @@
 
       // Render animated Storybook Arena backdrop (Windmill Meadow / Arctic Pairs / Mushroom Forest), main board, NEXT, HOLD, Pet
       R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever, match.arena);
-      R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec);
+      R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec, { screenShake: match.screenShake !== false });
       R.renderNextQueue(el('nextQueueCanvas'), me, timeSec);
       R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
@@ -902,7 +925,7 @@
       const bossHpEl = el('bossHpFill') && el('bossHpFill').parentElement;
       if (bossHpEl && !el('bossBanner').classList.contains('hidden')) {
         const r = bossHpEl.getBoundingClientRect();
-        map.bossHp = { x: r.left - base.left + r.width / 2, y: r.top - base.top };
+        map.bossHp = { x: r.left - base.left + r.width / 2, y: r.top - base.top, right: r.right - base.left, w: r.width, h: r.height };
       }
       return map;
     }
@@ -932,7 +955,7 @@
       if (dlg && dlg.open) dlg.close();
     }
 
-    function openSettingsDialog(inMatch, isLiveMultiplayer) {
+    function openSettingsDialog(inMatch, isLiveMultiplayer, matchMode, pureClassic) {
       const dlg = el('settingsDialog');
       if (!dlg) return;
       el('settingsMatchActions').classList.toggle('hidden', !inMatch);
@@ -940,11 +963,21 @@
         el('restartMatchBtn').classList.toggle('hidden', !inMatch || !!isLiveMultiplayer);
       }
       el('settingsDialogTitle').textContent = (inMatch && !isLiveMultiplayer) ? '⏸ Game Paused' : '⚙️ Comfort & Settings';
-      el('settingsPauseNote').textContent = !inMatch
-        ? 'Your comfort controls are saved right on this device.'
-        : (isLiveMultiplayer
-          ? 'Live Room Code match continues smoothly while you adjust comfort toggles.'
-          : 'Solo match paused — take your time!');
+      let pauseNote = 'Your comfort controls are saved right on this device.';
+      if (inMatch) {
+        if (isLiveMultiplayer) {
+          pauseNote = matchMode === 'coop_boss'
+            ? 'Live Co-op Boss room continues smoothly while you adjust comfort toggles.'
+            : 'Live Room Code match continues smoothly while you adjust comfort toggles.';
+        } else if (matchMode === 'coop_boss') {
+          pauseNote = 'Co-op Boss match paused — take your time!';
+        } else if (pureClassic) {
+          pauseNote = 'Pure Classic match paused — take your time!';
+        } else {
+          pauseNote = 'Solo match paused — take your time!';
+        }
+      }
+      el('settingsPauseNote').textContent = pauseNote;
       dlg.classList.toggle('floating-live', !!(inMatch && isLiveMultiplayer));
       if (dlg.open) dlg.close();
       if (inMatch && isLiveMultiplayer) {

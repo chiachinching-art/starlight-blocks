@@ -210,6 +210,7 @@
       partyEventsEnabled: o.partyEventsEnabled != null ? o.partyEventsEnabled : !!prefs.partyEventsEnabled,
       skillCutIns: o.skillCutIns || prefs.skillCutIns || 'on',
     });
+    match.screenShake = prefs.screenShake !== false;
     botControllers = [];
     // In Room Code multiplayer, Host authoritatively simulates bots and broadcasts their snapshots
     if (!isGuestRoom) {
@@ -373,6 +374,7 @@
     roomState = null;
     match = null;
     isPaused = false;
+    lobbyMode = 'bots';
     ui.showLobbyView();
     refreshLobby();
   }
@@ -383,6 +385,7 @@
     if (!res || !res.ok) return;
     if (action === 'left' || action === 'right' || action === 'soft') A.playMove();
     else if (action === 'rotCW' || action === 'rotCCW') A.playRotate();
+    else if (action === 'hard' && A.playHardDrop) A.playHardDrop();
     else if (action === 'hold') A.playButton();
   }
 
@@ -396,7 +399,11 @@
       if (ev.type === 'lock' && ev.playerId === localPlayerId) {
         A.playLock();
       } else if (ev.type === 'clear' && ev.playerId === localPlayerId) {
-        A.playClear(ev.lines);
+        A.playClear(ev.lines, ev.combo);
+      } else if (ev.type === 'bomb_blast' && ev.playerId === localPlayerId) {
+        if (A.playBombBlast) A.playBombBlast();
+      } else if (ev.type === 'paint_chain' && ev.playerId === localPlayerId) {
+        if (A.playChainPop) A.playChainPop();
       } else if (ev.type === 'garbage' && roomCtrl) {
         const src = M.getPlayer(match, ev.from);
         if (src && !src.isRemote && ev.to !== ev.from) {
@@ -698,7 +705,7 @@
       if (!liveMp) isPaused = true;
       clearAllRepeats();
       ui.togglePetStickerPopover(false);
-      ui.openSettingsDialog(true, liveMp);
+      ui.openSettingsDialog(true, liveMp, match ? match.mode : null, match ? !!match.pureClassic : false);
     };
     document.getElementById('matchSettingsBtn').addEventListener('click', openMatchPause);
     document.getElementById('matchPauseBtn').addEventListener('click', openMatchPause);
@@ -748,6 +755,16 @@
       ui.applyComfortClasses(prefs, match ? match.arena : null);
       A.playButton();
     });
+    const shakeBtn = document.getElementById('toggleShakeBtn');
+    if (shakeBtn) {
+      shakeBtn.addEventListener('click', () => {
+        prefs.screenShake = prefs.screenShake === false;
+        if (match) match.screenShake = prefs.screenShake;
+        ui.savePrefs(prefs);
+        ui.applyComfortClasses(prefs, match ? match.arena : null);
+        A.playButton();
+      });
+    }
 
     // Victory dialog buttons (with ~1.5s Space auto-restart guard)
     document.getElementById('rematchBtn').addEventListener('click', () => {
@@ -832,7 +849,7 @@
           if (!roomCtrl) isPaused = true;
           clearAllRepeats();
           ui.togglePetStickerPopover(false);
-          ui.openSettingsDialog(true, !!roomCtrl);
+          ui.openSettingsDialog(true, !!roomCtrl, match ? match.mode : null, match ? !!match.pureClassic : false);
         }
         return;
       }
@@ -870,6 +887,7 @@
         partyEventsEnabled: match ? !!match.partyEventsEnabled : !!prefs.partyEventsEnabled,
         activePartyEvent: match ? match.activePartyEvent : null,
         skillCutIns: match ? match.skillCutIns : prefs.skillCutIns,
+        screenShake: match ? match.screenShake !== false : prefs.screenShake !== false,
         cutInCount: match && match.cutIns ? match.cutIns.length : 0,
         boss: match && match.boss ? { hp: match.boss.hp, maxHp: match.boss.maxHp, hitTimer: match.boss.hitTimer, defeated: match.boss.defeated } : null,
         teamHearts: match ? match.teamHearts : 0,
@@ -1040,7 +1058,7 @@
       const cutIn = M.spawnSkillCutIn(match, me, skillId, onSelf ? me.id : (match.mode === 'coop_boss' ? 'boss' : 'bot3'));
       if (cutIn) cutIn.timer = cutIn.duration * 0.42;
       if (skillId === 'meteor_bump') {
-        me.board.meteorFx = { timer: 0.48, maxTimer: 0.82, targetCol: 5 };
+        me.board.meteorFx = { timer: 0.52, maxTimer: 1.05, targetCol: 5, isDragon: true };
         me.board.garbageRiseTimer = 0.24;
         me.board.garbageRiseMax = 0.36;
         me.board.garbageRiseRows = 2;
@@ -1052,18 +1070,27 @@
       } else if (skillId === 'rainbow_beam') {
         B.applyRainbowBeam(me.board);
         if (me.board.rainbowBeamFx) me.board.rainbowBeamFx.timer = me.board.rainbowBeamFx.maxTimer * 0.55;
+      } else if (skillId === 'spark_bomb') {
+        B.applySparkBomb(me.board);
+        if (me.board.sparkBombLobFx) me.board.sparkBombLobFx.timer = me.board.sparkBombLobFx.maxTimer * 0.52;
+        me.board.activeBombs.push({ x: 5, y: C.TOTAL_ROWS - 3, timer: 0.45, maxTimer: 0.78 });
+        me.board.bombBlastFx.push({ x: 3, row: C.VISIBLE_ROWS - 3, blocks: [], timer: 0.38, maxTimer: 0.62 });
+      } else if (skillId === 'magic_paintbrush') {
+        B.applyMagicPaintbrush(me.board);
+        if (me.board.paintbrushFx) me.board.paintbrushFx.timer = me.board.paintbrushFx.maxTimer * 0.48;
       } else if (skillId === 'thunder_zap') {
         me.board.thunderFlashTimer = 0.65;
-        me.board.thunderFx = { timer: 0.65, maxTimer: 0.88 };
+        me.board.thunderFx = { timer: 0.65, maxTimer: 0.96 };
         me.board.joltTimer = 0.25;
       } else if (skillId === 'frost_lock') {
         me.board.frostLockTimer = 3.2;
         me.board.frostLockMax = 4.5;
         me.board.frostLockKid = false;
+        me.board.frostWindFx = { timer: 0.55, maxTimer: 0.92 };
       } else if (skillId === 'bubble_shield') {
         me.board.bubbleShield = true;
         me.board.bubbleExpandTimer = 0.26;
-        me.board.bubbleExpandMax = 0.52;
+        me.board.bubbleExpandMax = 0.58;
       } else if (skillId === 'golden_drop') {
         B.applyGoldenDrop(me.board);
         if (me.board.goldenDropFx) me.board.goldenDropFx.timer = me.board.goldenDropFx.maxTimer * 0.5;
@@ -1074,6 +1101,8 @@
         me.board.slimeColour = '#6ce058';
         me.board.slimeCorner = 'right';
       }
+      me.petCastTimer = 0.45;
+      me.petAtkTimer = 0.55;
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       return { ok: true, skillId, cutInActive: match.cutIns.length > 0 };
     },
@@ -1126,7 +1155,7 @@
     closeHowToPlay() { ui.closeHowToPlayDialog(); },
     openPause() {
       isPaused = true;
-      ui.openSettingsDialog(true, false);
+      ui.openSettingsDialog(true, false, match ? match.mode : null, match ? !!match.pureClassic : false);
     },
     closePause() {
       ui.closeSettingsDialog();

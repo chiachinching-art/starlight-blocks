@@ -77,7 +77,7 @@
       label: o.label || '',
       kind: o.kind || 'spell',
       isBoomerang: !!o.isBoomerang,
-      timer: 0,
+      timer: -(o.castLead || 0),
       duration: o.duration || 0.62,
       impactSpawned: false,
     });
@@ -125,6 +125,10 @@
     player.trickSlots = buildInitialTrickSlots();
     player.petHopTimer = 0;
     player.petAtkTimer = 0;
+    player.petCastTimer = 0;
+    player.petDanceTimer = 0;
+    player.petRecoilTimer = 0;
+    player.petVictoryTimer = 0;
     player.petBubble = '';
     player.petBubbleTimer = 0;
     player.rescueFlashTimer = 0;
@@ -254,10 +258,7 @@
   }
 
   function isPlayerFrozenByCutIn(match, playerId) {
-    if (!match || !match.cutIns || !match.cutIns.length) return false;
-    for (let i = 0; i < match.cutIns.length; i++) {
-      if (match.cutIns[i].frozenIds.indexOf(playerId) !== -1) return true;
-    }
+    // v2.2: Compact side/bottom callouts keep the board 100% visible & playable with zero input freeze!
     return false;
   }
 
@@ -752,8 +753,17 @@
       }
     }
 
+    if (res.garbageLanded > 0) {
+      player.petRecoilTimer = Math.max(player.petRecoilTimer || 0, 0.55);
+    }
+    if (res.paintChainPopped > 0) {
+      pushEvent(match, { type: 'paint_chain', playerId: player.id, count: res.paintChainPopped });
+    }
     if (res.linesCleared > 0) {
       const pet = C.PETS[player.petId];
+      if (player.board.combo >= 2 || res.linesCleared >= 4) {
+        player.petDanceTimer = Math.max(player.petDanceTimer || 0, res.linesCleared >= 4 ? 1.5 : 1.0);
+      }
       if (res.countered) {
         triggerCheer(player, pick(C.CHEER_BUBBLES.counter, match.rng), { hop: true, attack: true });
       } else {
@@ -767,6 +777,7 @@
         type: 'clear',
         playerId: player.id,
         lines: res.linesCleared,
+        combo: player.board.combo || 1,
         coins: totalCoins,
         countered: !!res.countered,
       });
@@ -872,10 +883,12 @@
     if (!sk) return { ok: false, reason: 'unknown_skill' };
     if (p.skillCooldowns[slotIdx] > 0) return { ok: false, reason: 'cooldown' };
 
+    const castLead = C.CAST_FIRST_SEC || 0.24;
     if (sk.target === 'rival') {
       // Co-op Boss: offensive skills strike Slime King directly!
       if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
         p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+        p.petCastTimer = 0.52;
         triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
         spawnSkillCutIn(match, p, skillId, 'boss');
         const dmg = (skillId === 'meteor_bump' || skillId === 'thunder_zap') ? 12 : 8;
@@ -894,14 +907,16 @@
       if (!target) return { ok: false, reason: 'no_target' };
 
       p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+      p.petCastTimer = 0.52;
       const isKid = target.difficulty === 'kid';
       triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
       spawnSkillCutIn(match, p, skillId, target.id);
 
       if (skillId === 'meteor_bump') {
-        const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour, { style: 'meteor' });
+        const r = deliverGarbageAttack(match, p, target.id, 2, '🐉 Dragon!', sk.icon, sk.colour, { style: 'meteor' });
+        if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
         if (!r.blocked) {
-          target.board.meteorFx = { timer: 0.82, maxTimer: 0.82, targetCol: Math.floor(match.rng() * 6) + 2 };
+          target.board.meteorFx = { timer: 1.05 + castLead, maxTimer: 1.05, targetCol: Math.floor(match.rng() * 6) + 2, isDragon: true };
           target.board.thumpTimer = C.BOARD_THUMP_SEC;
           target.board.joltTimer = 0.36;
           target.board.joltMax = 0.36;
@@ -911,9 +926,10 @@
       }
       if (skillId === 'thunder_zap') {
         const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder' });
+        if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
         if (!r.blocked) {
-          target.board.thunderFlashTimer = 0.88;
-          target.board.thunderFx = { timer: 0.88, maxTimer: 0.88 };
+          target.board.thunderFlashTimer = 0.96 + castLead;
+          target.board.thunderFx = { timer: 0.96 + castLead, maxTimer: 0.96 };
           target.board.joltTimer = 0.40;
           target.board.joltMax = 0.40;
         }
@@ -921,7 +937,7 @@
         return { ok: true, skillId, targetId: target.id, effect: r };
       }
 
-      spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName });
+      spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName, castLead });
       if (target.board.rescueImmunityTimer > 0) {
         triggerCheer(target, 'Rescue shield!', { hop: true });
         pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id, blocked: 'rescue' });
@@ -940,13 +956,14 @@
         target.board.frostLockTimer = dur;
         target.board.frostLockMax = dur;
         target.board.frostLockKid = isKid;
+        target.board.frostWindFx = { timer: 0.92 + castLead, maxTimer: 0.92 };
       } else if (skillId === 'slime_splat') {
         const dur = isKid ? 2.5 : 4.0;
         target.board.slimeSplatTimer = dur;
         target.board.slimeSplatMax = dur;
         target.board.slimeSplatKid = isKid;
         target.board.slimeColour = '#6ce058';
-        target.board.slimeImpactTimer = 0.44;
+        target.board.slimeImpactTimer = 0.65 + castLead;
         target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
       }
       target.lastAttackerId = p.id;
@@ -956,32 +973,47 @@
     }
 
     p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+    p.petCastTimer = 0.52;
+    p.petAtkTimer = Math.max(p.petAtkTimer || 0, 0.72);
     spawnSkillCutIn(match, p, skillId, p.id);
 
     if (skillId === 'star_sweep') {
       const res = B.applyStarSweep(p.board);
-      triggerCheer(p, pick(C.CHEER_BUBBLES.selfSkill, match.rng), { hop: true });
+      triggerCheer(p, pick(C.CHEER_BUBBLES.selfSkill, match.rng), { hop: true, attack: true });
       pushEvent(match, { type: 'skill', playerId: p.id, skillId, clearedRows: res.clearedRows });
       return { ok: true, skillId, effect: res };
     }
     if (skillId === 'bubble_shield') {
       p.board.bubbleShield = true;
-      p.board.bubbleExpandTimer = 0.52;
-      p.board.bubbleExpandMax = 0.52;
-      triggerCheer(p, 'Bubble Shield!', { hop: true });
+      p.board.bubbleExpandTimer = 0.58 + castLead;
+      p.board.bubbleExpandMax = 0.58;
+      p.board.bubbleDomeFx = { timer: 0.85 + castLead, maxTimer: 0.85 };
+      triggerCheer(p, 'Bubble Shield!', { hop: true, attack: true });
       pushEvent(match, { type: 'skill', playerId: p.id, skillId });
       return { ok: true, skillId, effect: { shield: true } };
     }
     if (skillId === 'golden_drop') {
       B.applyGoldenDrop(p.board);
-      triggerCheer(p, 'Golden 1×1!', { hop: true });
+      triggerCheer(p, 'Golden 1×1!', { hop: true, attack: true });
       pushEvent(match, { type: 'skill', playerId: p.id, skillId });
       return { ok: true, skillId, effect: { helperQueued: true } };
     }
     if (skillId === 'rainbow_beam') {
       const res = B.applyRainbowBeam(p.board);
-      triggerCheer(p, 'Rainbow Beam!', { hop: true });
+      triggerCheer(p, 'Rainbow Beam!', { hop: true, attack: true });
       pushEvent(match, { type: 'skill', playerId: p.id, skillId, zapped: res.zapped, col: res.col });
+      return { ok: true, skillId, effect: res };
+    }
+    if (skillId === 'spark_bomb') {
+      const res = B.applySparkBomb(p.board);
+      triggerCheer(p, '💣 Spark Bomb!', { hop: true, attack: true });
+      pushEvent(match, { type: 'skill', playerId: p.id, skillId, bombQueued: true });
+      return { ok: true, skillId, effect: res };
+    }
+    if (skillId === 'magic_paintbrush') {
+      const res = B.applyMagicPaintbrush(p.board);
+      triggerCheer(p, '🖌️ Rainbow Paint!', { hop: true, attack: true });
+      pushEvent(match, { type: 'skill', playerId: p.id, skillId, paintedCount: res.paintedCount });
       return { ok: true, skillId, effect: res };
     }
     return { ok: false, reason: 'unknown_skill' };
@@ -1371,6 +1403,10 @@
       const p = match.players[i];
       if (p.petHopTimer > 0) p.petHopTimer = Math.max(0, p.petHopTimer - safeDt);
       if (p.petAtkTimer > 0) p.petAtkTimer = Math.max(0, p.petAtkTimer - safeDt);
+      if (p.petCastTimer > 0) p.petCastTimer = Math.max(0, p.petCastTimer - safeDt);
+      if (p.petDanceTimer > 0) p.petDanceTimer = Math.max(0, p.petDanceTimer - safeDt);
+      if (p.petRecoilTimer > 0) p.petRecoilTimer = Math.max(0, p.petRecoilTimer - safeDt);
+      if (p.petVictoryTimer > 0) p.petVictoryTimer = Math.max(0, p.petVictoryTimer - safeDt);
       if (p.petBubbleTimer > 0) {
         p.petBubbleTimer = Math.max(0, p.petBubbleTimer - safeDt);
         if (p.petBubbleTimer === 0) p.petBubble = '';
@@ -1416,6 +1452,9 @@
       if (isPlayerFrozenByCutIn(match, p.id)) continue;
       const soft = !!(softDropMap && softDropMap[p.id]);
       const res = B.stepBoard(p.board, safeDt, soft);
+      if (res && res.bombBlasted) {
+        pushEvent(match, { type: 'bomb_blast', playerId: p.id, count: res.bombBlastedCount || 0 });
+      }
       if (res && res.locked) {
         processLockResult(match, p, res);
       }

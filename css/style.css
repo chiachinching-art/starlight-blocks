@@ -276,6 +276,15 @@ input {
   white-space: nowrap;
 }
 
+.lobby-columns,
+.lobby-col-left,
+.lobby-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
 .lobby-section {
   background: rgba(255, 252, 240, 0.78);
   border: 2px solid rgba(76, 43, 26, 0.25);
@@ -740,6 +749,11 @@ input {
 .party-event-ribbon {
   background: linear-gradient(90deg, #7ef08a 0%, #ffe45c 50%, #74d7ff 100%);
   box-shadow: 0 3px 10px rgba(42, 92, 56, 0.42);
+  left: 8px;
+  transform: none;
+  max-inline-size: calc(100% - 148px);
+  padding: 2px 7px;
+  font-size: 9.6px;
 }
 
 .sunset-ribbon:not(.hidden) + .party-event-ribbon:not(.hidden) {
@@ -2137,6 +2151,82 @@ input {
    HORIZONTAL DESKTOP / TABLET LAYOUT (>= 900px, tuned for 1280x720)
    ============================================================================ */
 @media (min-width: 900px) {
+  .lobby-view {
+    padding: 8px;
+  }
+
+  .lobby-card {
+    max-inline-size: min(940px, calc(100% - 28px));
+    max-block-size: calc(100dvh - 14px);
+    padding: 10px 16px;
+    gap: 7px;
+  }
+
+  .lobby-card .brand-title {
+    font-size: 19px;
+  }
+
+  .lobby-card .lobby-section {
+    padding: 6px 9px;
+    gap: 5px;
+  }
+
+  .lobby-card .pet-choice {
+    padding: 3px 4px;
+  }
+
+  .lobby-card .pet-choice img {
+    inline-size: 34px;
+    block-size: 34px;
+  }
+
+  .lobby-columns {
+    display: grid;
+    grid-template-columns: 1.12fr 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+
+  .lobby-col-left,
+  .lobby-col-right {
+    gap: 7px;
+  }
+
+  .lobby-card .skill-picker-grid {
+    gap: 4px;
+  }
+
+  .lobby-card .skill-pick-btn {
+    padding: 4px 6px;
+  }
+
+  .lobby-card .skill-pick-desc {
+    font-size: 9.2px;
+    line-height: 1.15;
+  }
+
+  .lobby-card .lobby-footer {
+    gap: 3px;
+  }
+
+  .lobby-card .lobby-footer .btn-play {
+    padding: 9px;
+    font-size: 15px;
+  }
+
+  .how-to-dialog {
+    max-inline-size: min(640px, calc(100% - 32px));
+  }
+
+  .how-to-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+  }
+
+  .how-to-desc {
+    font-size: 11px;
+  }
+
   .desktop-only {
     display: flex;
   }
@@ -2383,6 +2473,10 @@ input {
   .party-event-ribbon,
   .toast-stack {
     top: 48px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-inline-size: 460px;
+    padding: 3px 12px;
     font-size: 12px;
   }
 

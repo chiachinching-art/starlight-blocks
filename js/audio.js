@@ -61,20 +61,36 @@
       tone(320, 0.045, 'triangle', 0.045, 0, 360);
     },
     playRotate() {
-      tone(460, 0.065, 'sine', 0.06, 0, 620);
+      tone(460, 0.065, 'sine', 0.06, 0, 640);
+    },
+    playHardDrop() {
+      tone(165, 0.095, 'triangle', 0.095, 0, 88);
+      tone(320, 0.05, 'sine', 0.05, 0.01, 220);
     },
     playLock() {
       tone(210, 0.08, 'triangle', 0.075, 0, 145);
     },
-    playClear(lines) {
+    playClear(lines, combo) {
+      const pitchMult = Math.min(1.55, 1 + Math.max(0, (combo || 1) - 1) * 0.085);
       const notes = [523.25, 659.25, 783.99, 1046.5];
       const count = Math.max(1, Math.min(4, lines || 1));
       for (let i = 0; i < count; i++) {
-        tone(notes[i], 0.14, 'triangle', 0.09, i * 0.055, notes[i] * 1.04);
+        const f = notes[i] * pitchMult;
+        tone(f, 0.14, 'triangle', 0.09, i * 0.05, f * 1.04);
       }
       if (count >= 4) {
-        tone(1318.5, 0.24, 'sine', 0.08, 0.22, 1567.98);
+        tone(1318.5 * pitchMult, 0.28, 'sine', 0.09, 0.20, 1567.98 * pitchMult);
+        tone(1567.98 * pitchMult, 0.30, 'triangle', 0.075, 0.26, 2093.0 * Math.min(1.2, pitchMult));
       }
+    },
+    playBombBlast() {
+      tone(140, 0.18, 'sawtooth', 0.085, 0, 58);
+      tone(520, 0.14, 'triangle', 0.08, 0.04, 880);
+    },
+    playChainPop() {
+      [587.33, 739.99, 880, 1174.66].forEach((n, i) => {
+        tone(n, 0.13, 'sine', 0.085, i * 0.045, n * 1.06);
+      });
     },
     playAttack() {
       tone(440, 0.12, 'triangle', 0.07, 0, 690);

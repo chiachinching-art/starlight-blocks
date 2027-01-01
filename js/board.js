@@ -17,6 +17,14 @@
     return g;
   }
 
+  function createEmptyPaintGrid() {
+    const g = new Array(C.TOTAL_ROWS);
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      g[y] = new Array(C.COLS).fill(0);
+    }
+    return g;
+  }
+
   function shuffleBag(rng) {
     const bag = C.BAG_TYPES.slice();
     for (let i = bag.length - 1; i > 0; i--) {
@@ -152,6 +160,7 @@
       pureClassic: !!o.pureClassic,
       rng,
       grid: createEmptyGrid(),
+      paintGrid: createEmptyPaintGrid(),
       bag: [],
       nextQueue: [],
       queuedCounter: 0,
@@ -197,11 +206,30 @@
       giggleTwistFx: null,
       magnetFixFx: null,
       rowScrambleFx: null,
+      sparkBombLobFx: null,
+      activeBombs: [],
+      bombBlastFx: [],
+      paintbrushFx: null,
+      paintChainFx: [],
+      frostWindFx: null,
+      bubbleDomeFx: null,
       mysteryRibbonRemaining: 0,
       mysteryRibbonKid: false,
       mysteryRibbonPopTimer: 0,
       mysteryRibbonPopMax: 0.58,
       nextInitialRot: 0,
+      moveLean: 0,
+      rotSpring: 0,
+      rotSpringDir: 1,
+      lockGlowTimer: 0,
+      lockGlowCells: [],
+      hardDropDust: [],
+      peelingRows: [],
+      rowDropBounce: null,
+      lineConfetti: [],
+      hitPauseTimer: 0,
+      zoomPunchTimer: 0,
+      zoomPunchMax: 0.28,
       squishTimer: 0,
       squishCells: [],
       thumpTimer: 0,
@@ -266,14 +294,17 @@
     };
     if (!canPlace(board, candidate)) return false;
     board.active = candidate;
-    if (dx !== 0) resetLockIfAllowed(board);
+    if (dx !== 0) {
+      resetLockIfAllowed(board);
+      board.moveLean = Math.max(-1, Math.min(1, dx > 0 ? 1 : -1));
+    }
     if (dy > 0) board.gravityTimer = 0;
     return true;
   }
 
   function rotatePiece(board, dir) {
     if (!board.active) return false;
-    if (board.active.type === 'O' || board.active.type === 'H1') return true;
+    if (board.active.type === 'O' || board.active.type === 'H1' || board.active.type === 'BOMB') return true;
     const oldRot = board.active.rot;
     const newRot = ((oldRot + (dir < 0 ? -1 : 1)) % 4 + 4) % 4;
     const key = `${oldRot}>${newRot}`;
@@ -288,6 +319,8 @@
       };
       if (canPlace(board, candidate)) {
         board.active = candidate;
+        board.rotSpring = 1.0;
+        board.rotSpringDir = dir < 0 ? -1 : 1;
         resetLockIfAllowed(board);
         return true;
       }
@@ -407,6 +440,10 @@
         const newRow = new Array(C.COLS).fill(C.GARBAGE_STYLE.code);
         for (let g = 0; g < gapWidth; g++) newRow[gapCol + g] = 0;
         board.grid.push(newRow);
+        if (board.paintGrid) {
+          board.paintGrid.shift();
+          board.paintGrid.push(new Array(C.COLS).fill(0));
+        }
         totalAdded++;
       }
     }
@@ -440,13 +477,23 @@
     }
 
     const def = C.PIECES[board.active.type];
+    const isBombPiece = board.active.type === 'BOMB';
     const cells = getActiveCells(board.active);
     let maxY = 0;
     let allAboveVisible = true;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       if (c.y >= 0 && c.y < C.TOTAL_ROWS && c.x >= 0 && c.x < C.COLS) {
-        board.grid[c.y][c.x] = def.code;
+        if (isBombPiece) {
+          board.activeBombs.push({
+            x: c.x,
+            y: c.y,
+            timer: C.BOMB_FUSE_SEC || 0.78,
+            maxTimer: C.BOMB_FUSE_SEC || 0.78,
+          });
+        } else {
+          board.grid[c.y][c.x] = def.code;
+        }
         if (c.y >= C.BUFFER_ROWS) allAboveVisible = false;
         if (c.y > maxY) maxY = c.y;
       }
@@ -454,6 +501,8 @@
 
     board.squishTimer = C.LAND_SQUISH_SEC;
     board.squishCells = cells.map((c) => ({ x: c.x, y: c.y }));
+    board.lockGlowTimer = 0.22;
+    board.lockGlowCells = cells.map((c) => ({ x: c.x, y: c.y, colour: def ? def.highlight : '#fffbe0' }));
     board.lastLockY = maxY;
     board.active = null;
     board.piecesPlaced = (board.piecesPlaced || 0) + 1;
@@ -477,23 +526,118 @@
     let countered = false;
     let counterTargetId = null;
     let lineCoins = 0;
-    const pieceCoins = (!board.pureClassic && (board.piecesPlaced % (C.PIECES_PER_COIN || 3) === 0)) ? 1 : 0;
+    let paintChainPopped = 0;
+    let garbageLanded = 0;
+    const pieceCoins = (!board.pureClassic && (board.piecesPlaced % (C.PIECES_PER_COIN || 2) === 0)) ? 1 : 0;
 
     if (linesCleared > 0) {
       board.clearFlashTimer = C.CLEAR_FLASH_SEC;
       board.clearFlashRows = fullRows.slice();
+
+      // Check if any cleared line touches (or is adjacent to) a Magic Paintbrush rainbow patch!
+      let touchesPaint = false;
+      if (board.paintGrid) {
+        for (let i = 0; i < fullRows.length && !touchesPaint; i++) {
+          const ry = fullRows[i];
+          for (let dy = -1; dy <= 1 && !touchesPaint; dy++) {
+            const cy = ry + dy;
+            if (cy < 0 || cy >= C.TOTAL_ROWS) continue;
+            for (let x = 0; x < C.COLS; x++) {
+              if (board.paintGrid[cy][x]) { touchesPaint = true; break; }
+            }
+          }
+        }
+      }
+
+      // Capture peeling row blocks BEFORE splicing so they peel left-to-right & tumble into stars!
       for (let i = 0; i < fullRows.length; i++) {
+        const ry = fullRows[i];
+        const visRow = ry - C.BUFFER_ROWS;
+        const blocks = [];
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.grid[ry][x] !== 0) {
+            blocks.push({ x, code: board.grid[ry][x] });
+          }
+        }
+        board.peelingRows.push({ row: visRow, blocks, timer: 0.46, maxTimer: 0.46 });
         board.sparkleBursts.push({
-          row: fullRows[i] - C.BUFFER_ROWS,
+          row: visRow,
           timer: 0.48,
           maxTimer: 0.48,
         });
       }
+      if (board.peelingRows.length > 8) board.peelingRows.splice(0, board.peelingRows.length - 8);
+
       for (let i = fullRows.length - 1; i >= 0; i--) {
         board.grid.splice(fullRows[i], 1);
+        if (board.paintGrid) board.paintGrid.splice(fullRows[i], 1);
       }
       while (board.grid.length < C.TOTAL_ROWS) {
         board.grid.unshift(new Array(C.COLS).fill(0));
+        if (board.paintGrid) board.paintGrid.unshift(new Array(C.COLS).fill(0));
+      }
+
+      // Magic Paintbrush chain-pop: explode every remaining painted block in rainbow confetti!
+      if (touchesPaint && board.paintGrid) {
+        const popped = [];
+        for (let y = 0; y < C.TOTAL_ROWS; y++) {
+          for (let x = 0; x < C.COLS; x++) {
+            if (board.paintGrid[y][x]) {
+              board.paintGrid[y][x] = 0;
+              if (board.grid[y][x] !== 0) {
+                popped.push({ x, row: y - C.BUFFER_ROWS, code: board.grid[y][x] });
+                board.grid[y][x] = 0;
+                paintChainPopped++;
+              }
+            }
+          }
+        }
+        if (popped.length > 0) {
+          board.paintChainFx.push({ timer: 0.65, maxTimer: 0.65, blocks: popped });
+          board.score += popped.length * 40;
+          board.callouts.push({
+            text: 'RAINBOW POP!',
+            colour: '#ff7ad9',
+            accent: '#fffbe0',
+            row: Math.max(4, popped[0].row),
+            timer: C.CALLOUT_SEC,
+            maxTimer: C.CALLOUT_SEC,
+            big: true,
+          });
+        }
+      }
+
+      // Smooth bouncy upper-stack drop
+      const topClearedVis = Math.max(0, fullRows[0] - C.BUFFER_ROWS);
+      board.rowDropBounce = {
+        rowsDropped: linesCleared,
+        cutoffVisRow: topClearedVis,
+        timer: 0.28,
+        maxTimer: 0.28,
+      };
+
+      // 4-line STARLIGHT! celebration: brief hit-pause, zoom punch & confetti
+      if (linesCleared >= 4) {
+        board.hitPauseTimer = C.TETRIS_HITPAUSE_SEC || 0.12;
+        board.zoomPunchTimer = 0.28;
+        board.zoomPunchMax = 0.28;
+        const colours = ['#ffd94a', '#ff7597', '#4fd2ff', '#6ce077', '#c27dff', '#ff9d47'];
+        for (let k = 0; k < 22; k++) {
+          const ang = (k / 22) * Math.PI * 2 + board.rng() * 0.3;
+          const spd = 2.4 + board.rng() * 4.2;
+          board.lineConfetti.push({
+            x: 5 + (board.rng() - 0.5) * 4,
+            y: Math.max(4, fullRows[0] - C.BUFFER_ROWS + 1.5),
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 2.6,
+            rot: board.rng() * Math.PI * 2,
+            vrot: (board.rng() - 0.5) * 12,
+            colour: colours[k % colours.length],
+            isStar: k % 3 === 0,
+            timer: 0.95,
+            maxTimer: 0.95,
+          });
+        }
       }
 
       board.combo++;
@@ -559,6 +703,7 @@
       board.combo = 0;
       // Ready garbage rises on non-clearing lock
       const garb = applyPendingGarbage(board);
+      garbageLanded = garb.addedRows || 0;
       if (garb.toppedOut) allAboveVisible = true;
     }
 
@@ -577,6 +722,9 @@
       lineCoins,
       pieceCoins,
       coinsEarned,
+      paintChainPopped,
+      garbageLanded,
+      isBombArmed: isBombPiece,
       combo: board.combo,
       toppedOut,
     };
@@ -616,6 +764,26 @@
     board.active.y += ghost.dropDistance;
     board.score += ghost.dropDistance * 2;
     board.thumpTimer = C.BOARD_THUMP_SEC;
+    // Kick up a cute dust burst at the landing cells
+    const landCells = getActiveCells(board.active);
+    for (let i = 0; i < landCells.length; i++) {
+      const lc = landCells[i];
+      const vy = lc.y - C.BUFFER_ROWS;
+      if (vy >= 0 && vy < C.VISIBLE_ROWS) {
+        for (let d = 0; d < 2; d++) {
+          board.hardDropDust.push({
+            x: lc.x + 0.5 + (d === 0 ? -0.35 : 0.35),
+            y: vy + 0.95,
+            vx: (d === 0 ? -1 : 1) * (1.2 + board.rng() * 1.4),
+            vy: -(0.7 + board.rng() * 1.2),
+            colour: def ? def.highlight : '#fff9e6',
+            timer: 0.28,
+            maxTimer: 0.28,
+          });
+        }
+      }
+    }
+    if (board.hardDropDust.length > 24) board.hardDropDust.splice(0, board.hardDropDust.length - 24);
     return lockActivePiece(board);
   }
 
@@ -626,9 +794,122 @@
     return base * (board.sunsetSpeedMult || 1.0) * (board.starlightSpeedMult || 1.0);
   }
 
+  function detonateSparkBomb(board, bomb) {
+    let blasted = 0;
+    const blastedBlocks = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = bomb.x + dx;
+        const ty = bomb.y + dy;
+        if (tx < 0 || tx >= C.COLS || ty < 0 || ty >= C.TOTAL_ROWS) continue;
+        if (board.grid[ty][tx] !== 0) {
+          blastedBlocks.push({ x: tx, row: ty - C.BUFFER_ROWS, code: board.grid[ty][tx] });
+          board.grid[ty][tx] = 0;
+          if (board.paintGrid) board.paintGrid[ty][tx] = 0;
+          blasted++;
+        }
+      }
+    }
+    board.bombBlastFx.push({
+      x: bomb.x,
+      row: bomb.y - C.BUFFER_ROWS,
+      blocks: blastedBlocks,
+      timer: 0.62,
+      maxTimer: 0.62,
+    });
+    if (board.bombBlastFx.length > 4) board.bombBlastFx.shift();
+    board.thumpTimer = C.BOARD_THUMP_SEC;
+    board.joltTimer = 0.26;
+    board.joltMax = 0.26;
+    board.score += blasted * 35;
+    board.callouts.push({
+      text: 'BOOM!',
+      colour: '#ffd24a',
+      accent: '#fffbe0',
+      row: Math.max(3, bomb.y - C.BUFFER_ROWS),
+      timer: C.CALLOUT_SEC,
+      maxTimer: C.CALLOUT_SEC,
+      big: true,
+    });
+    return blasted;
+  }
+
   function stepBoard(board, dt, softDropHeld) {
     const safeDt = Math.max(0, Math.min(0.1, dt || 0));
     board.elapsedSec += safeDt;
+
+    // Smoothly decay piece lean & rotation spring
+    if (Math.abs(board.moveLean || 0) > 0.005) {
+      board.moveLean *= Math.max(0, 1 - safeDt * 14);
+      if (Math.abs(board.moveLean) < 0.01) board.moveLean = 0;
+    }
+    if ((board.rotSpring || 0) > 0) {
+      board.rotSpring = Math.max(0, board.rotSpring - safeDt * 6.5);
+    }
+    if ((board.lockGlowTimer || 0) > 0) board.lockGlowTimer = Math.max(0, board.lockGlowTimer - safeDt);
+    if ((board.zoomPunchTimer || 0) > 0) board.zoomPunchTimer = Math.max(0, board.zoomPunchTimer - safeDt);
+    if (board.rowDropBounce) {
+      board.rowDropBounce.timer -= safeDt;
+      if (board.rowDropBounce.timer <= 0) board.rowDropBounce = null;
+    }
+    for (let i = (board.hardDropDust || []).length - 1; i >= 0; i--) {
+      const p = board.hardDropDust[i];
+      p.timer -= safeDt;
+      p.x += p.vx * safeDt;
+      p.y += p.vy * safeDt;
+      p.vy += 4.5 * safeDt;
+      if (p.timer <= 0) board.hardDropDust.splice(i, 1);
+    }
+    for (let i = (board.peelingRows || []).length - 1; i >= 0; i--) {
+      board.peelingRows[i].timer -= safeDt;
+      if (board.peelingRows[i].timer <= 0) board.peelingRows.splice(i, 1);
+    }
+    for (let i = (board.lineConfetti || []).length - 1; i >= 0; i--) {
+      const cf = board.lineConfetti[i];
+      cf.timer -= safeDt;
+      cf.x += cf.vx * safeDt;
+      cf.y += cf.vy * safeDt;
+      cf.vy += 7.5 * safeDt;
+      cf.rot += cf.vrot * safeDt;
+      if (cf.timer <= 0) board.lineConfetti.splice(i, 1);
+    }
+    for (let i = (board.bombBlastFx || []).length - 1; i >= 0; i--) {
+      board.bombBlastFx[i].timer -= safeDt;
+      if (board.bombBlastFx[i].timer <= 0) board.bombBlastFx.splice(i, 1);
+    }
+    for (let i = (board.paintChainFx || []).length - 1; i >= 0; i--) {
+      board.paintChainFx[i].timer -= safeDt;
+      if (board.paintChainFx[i].timer <= 0) board.paintChainFx.splice(i, 1);
+    }
+    if (board.sparkBombLobFx) {
+      board.sparkBombLobFx.timer -= safeDt;
+      if (board.sparkBombLobFx.timer <= 0) board.sparkBombLobFx = null;
+    }
+    if (board.paintbrushFx) {
+      board.paintbrushFx.timer -= safeDt;
+      if (board.paintbrushFx.timer <= 0) board.paintbrushFx = null;
+    }
+    if (board.frostWindFx) {
+      board.frostWindFx.timer -= safeDt;
+      if (board.frostWindFx.timer <= 0) board.frostWindFx = null;
+    }
+    if (board.bubbleDomeFx) {
+      board.bubbleDomeFx.timer -= safeDt;
+      if (board.bubbleDomeFx.timer <= 0) board.bubbleDomeFx = null;
+    }
+
+    // Tick armed Starlight Spark Bombs (3... 2... 1... -> 3x3 crater blast!)
+    let bombBlasted = false;
+    let bombBlastedCount = 0;
+    for (let i = (board.activeBombs || []).length - 1; i >= 0; i--) {
+      const bm = board.activeBombs[i];
+      bm.timer -= safeDt;
+      if (bm.timer <= 0) {
+        bombBlastedCount += detonateSparkBomb(board, bm);
+        bombBlasted = true;
+        board.activeBombs.splice(i, 1);
+      }
+    }
 
     if (board.squishTimer > 0) board.squishTimer = Math.max(0, board.squishTimer - safeDt);
     if (board.thumpTimer > 0) board.thumpTimer = Math.max(0, board.thumpTimer - safeDt);
@@ -697,7 +978,12 @@
       }
     }
 
-    if (!board.active) return { locked: false };
+    if ((board.hitPauseTimer || 0) > 0) {
+      board.hitPauseTimer = Math.max(0, board.hitPauseTimer - safeDt);
+      return { locked: false, bombBlasted, bombBlastedCount };
+    }
+
+    if (!board.active) return { locked: false, bombBlasted, bombBlastedCount };
 
     const baseInterval = getFallInterval(board);
     const interval = softDropHeld ? Math.min(0.055, baseInterval * 0.14) : baseInterval;
@@ -720,7 +1006,7 @@
       }
     }
 
-    return { locked: false };
+    return { locked: false, bombBlasted, bombBlastedCount };
   }
 
   function applyStarSweep(board) {
@@ -737,12 +1023,16 @@
         }
         board.grid.pop();
         board.grid.unshift(new Array(C.COLS).fill(0));
+        if (board.paintGrid) {
+          board.paintGrid.pop();
+          board.paintGrid.unshift(new Array(C.COLS).fill(0));
+        }
         clearedRows++;
       }
     }
     board.starSweepFx = {
-      timer: 0.78,
-      maxTimer: 0.78,
+      timer: 0.92 + (C.CAST_FIRST_SEC || 0.24),
+      maxTimer: 0.92,
       poppedBlocks,
       dropRows: clearedRows,
     };
@@ -757,8 +1047,48 @@
   function applyGoldenDrop(board) {
     ensureNextQueue(board);
     board.nextQueue.unshift('H1');
-    board.goldenDropFx = { timer: 0.82, maxTimer: 0.82 };
+    board.goldenDropFx = { timer: 0.96 + (C.CAST_FIRST_SEC || 0.24), maxTimer: 0.96 };
     return true;
+  }
+
+  function applySparkBomb(board) {
+    ensureNextQueue(board);
+    board.nextQueue.unshift('BOMB');
+    board.sparkBombLobFx = { timer: 0.88 + (C.CAST_FIRST_SEC || 0.24), maxTimer: 0.88 };
+    return { bombQueued: true };
+  }
+
+  function applyMagicPaintbrush(board) {
+    if (!board.paintGrid) board.paintGrid = createEmptyPaintGrid();
+    // Pick a cluster of up to 7 occupied blocks near the top/middle of the stack
+    const occupied = [];
+    for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0) occupied.push({ x, y });
+      }
+    }
+    const painted = [];
+    if (occupied.length > 0) {
+      // Seed near middle of occupied cells so it's easy and fun to clear a touching line!
+      const seed = occupied[Math.min(occupied.length - 1, Math.floor(occupied.length * 0.45))];
+      occupied.sort((a, b) => {
+        const da = Math.abs(a.x - seed.x) + Math.abs(a.y - seed.y);
+        const db = Math.abs(b.x - seed.x) + Math.abs(b.y - seed.y);
+        return da - db;
+      });
+      const count = Math.min(7, occupied.length);
+      for (let i = 0; i < count; i++) {
+        const pt = occupied[i];
+        board.paintGrid[pt.y][pt.x] = 1;
+        painted.push({ x: pt.x, row: pt.y - C.BUFFER_ROWS });
+      }
+    }
+    board.paintbrushFx = {
+      timer: 0.98 + (C.CAST_FIRST_SEC || 0.24),
+      maxTimer: 0.98,
+      targets: painted,
+    };
+    return { paintedCount: painted.length };
   }
 
   function applyRainbowBeam(board) {
@@ -791,7 +1121,7 @@
         zapped++;
       }
     }
-    board.rainbowBeamFx = { col: bestCol, timer: 0.92, maxTimer: 0.92, zappedBlocks };
+    board.rainbowBeamFx = { col: bestCol, timer: 0.96 + (C.CAST_FIRST_SEC || 0.24), maxTimer: 0.96, zappedBlocks };
     if (zappedBlocks.length) {
       board.sparkleBursts.push({ row: zappedBlocks[0].row, timer: 0.55, maxTimer: 0.55 });
     }
@@ -866,6 +1196,10 @@
     for (let i = 0; i < toClear; i++) {
       board.grid.pop();
       board.grid.unshift(new Array(C.COLS).fill(0));
+      if (board.paintGrid) {
+        board.paintGrid.pop();
+        board.paintGrid.unshift(new Array(C.COLS).fill(0));
+      }
     }
     board.pendingGarbage = [];
     board.rescueImmunityTimer = C.RESCUE_IMMUNITY_SEC;
@@ -936,6 +1270,9 @@
     applyStarSweep,
     applyGoldenDrop,
     applyRainbowBeam,
+    applySparkBomb,
+    applyMagicPaintbrush,
+    detonateSparkBomb,
     applyMagnetFix,
     applyRowScrambler,
     applyGiggleTwist,

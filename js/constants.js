@@ -16,7 +16,7 @@
   const KO_WINS_NEEDED = 2;
   const WARNING_DELAY_SEC = 2.0;
   const MAX_PENDING_GARBAGE = 4;
-  const PIECES_PER_COIN = 3;
+  const PIECES_PER_COIN = 2;
   const COUNTDOWN_TOTAL_SEC = 2.4;
   const VICTORY_INPUT_GUARD_MS = 1500;
   const LOCK_DELAY_SEC = 0.5;
@@ -33,8 +33,11 @@
   const CALLOUT_SEC = 1.15;
   const EDGE_FLASH_SEC = 0.55;
   const RIVAL_HIT_SHAKE_SEC = 0.42;
-  const SKILL_CUTIN_SEC = 1.05;
-  const SKILL_CUTIN_FAST_SEC = 0.42;
+  const SKILL_CUTIN_SEC = 0.78;
+  const SKILL_CUTIN_FAST_SEC = 0.36;
+  const CAST_FIRST_SEC = 0.24;
+  const TETRIS_HITPAUSE_SEC = 0.12;
+  const BOMB_FUSE_SEC = 0.78;
   const PARTY_EVENT_INTERVAL_SEC = 30.0;
   const PARTY_EVENT_DURATION_SEC = 12.0;
 
@@ -154,6 +157,21 @@
         [[1, 1]],
       ],
     },
+    BOMB: {
+      id: 'BOMB',
+      code: 10,
+      fill: '#ffd24a',
+      highlight: '#fffbe0',
+      shade: '#9c5618',
+      glow: 'rgba(255, 210, 74, 0.85)',
+      isBomb: true,
+      rotations: [
+        [[1, 1]],
+        [[1, 1]],
+        [[1, 1]],
+        [[1, 1]],
+      ],
+    },
   };
 
   const GARBAGE_STYLE = {
@@ -173,6 +191,7 @@
     7: PIECES.L,
     8: PIECES.H1,
     9: GARBAGE_STYLE,
+    10: PIECES.BOMB,
   };
 
   const BAG_TYPES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
@@ -341,6 +360,32 @@
       bannerText: 'RAINBOW BEAM!',
       desc: 'Fires a rainbow laser down your tallest column, zapping up to 4 blocks.',
     },
+    spark_bomb: {
+      id: 'spark_bomb',
+      name: 'Spark Bomb',
+      shortName: 'Bomb',
+      icon: '💣',
+      category: 'defence',
+      chargeLines: 5,
+      target: 'self',
+      colour: '#ffd24a',
+      fxAsset: 'fx_spark_bomb',
+      bannerText: 'SPARK BOMB!',
+      desc: 'Lobs a star bomb that flashes 3… 2… 1… and blasts a neat 3×3 crater.',
+    },
+    magic_paintbrush: {
+      id: 'magic_paintbrush',
+      name: 'Magic Brush',
+      shortName: 'Brush',
+      icon: '🖌️',
+      category: 'defence',
+      chargeLines: 5,
+      target: 'self',
+      colour: '#ff7ad9',
+      fxAsset: 'fx_magic_paintbrush',
+      bannerText: 'MAGIC BRUSH!',
+      desc: 'Paints a rainbow cluster — clearing any touching line chain-pops it all!',
+    },
     frost_lock: {
       id: 'frost_lock',
       name: 'Frost Lock',
@@ -363,9 +408,9 @@
       chargeLines: 6,
       target: 'rival',
       colour: '#ff8a47',
-      fxAsset: 'fx_meteor_bump',
-      bannerText: 'METEOR BUMP!',
-      desc: 'Sends 2 sparkly messy rows to a rival.',
+      fxAsset: 'fx_fire_dragon',
+      bannerText: 'DRAGON FLAME!',
+      desc: 'Swoops a fiery chibi dragon across a rival to pop 2 sizzling rows (Kid: 1 row).',
     },
     slime_splat: {
       id: 'slime_splat',
@@ -421,6 +466,9 @@
 
   const FX_ASSETS = {
     fx_meteor_bump: 'assets/fx_meteor_bump.webp',
+    fx_fire_dragon: 'assets/fx_fire_dragon.webp',
+    fx_spark_bomb: 'assets/fx_spark_bomb.webp',
+    fx_magic_paintbrush: 'assets/fx_magic_paintbrush.webp',
     fx_frost_lock: 'assets/fx_frost_lock.webp',
     fx_thunder_zap: 'assets/fx_thunder_zap.webp',
     fx_rainbow_wand: 'assets/fx_rainbow_wand.webp',
@@ -479,51 +527,66 @@
       id: 'giggle_twist',
       name: 'Giggle Twist',
       shortName: 'Twist',
+      bossName: 'Slime Spin',
+      bossShortName: 'Spin Zap',
       icon: '🌀',
       cost: 3,
       target: 'rival',
       colour: '#ff8ad4',
       desc: 'Spins rival’s falling piece once (Kid: Next piece).',
+      bossDesc: 'Spins Slime King dizzy for bonus Boss damage!',
     },
     mystery_ribbon: {
       id: 'mystery_ribbon',
       name: 'Mystery Ribbon',
       shortName: 'Ribbon',
+      bossName: 'Gift Pop',
+      bossShortName: 'Gift Zap',
       icon: '🎀',
       cost: 4,
       target: 'rival',
       colour: '#ff7096',
       desc: 'Wraps rival’s next 2 pieces in gift boxes (Kid: 1 with clue).',
+      bossDesc: 'Tosses a cheeky gift box at Slime King for bonus Boss damage!',
     },
     magnet_fix: {
       id: 'magnet_fix',
       name: 'Magnet Fix',
       shortName: 'Magnet',
+      bossName: 'Magnet Fix',
+      bossShortName: 'Magnet',
       icon: '🧲',
       cost: 5,
       target: 'self',
       colour: '#56c2ff',
       desc: 'Smooths jagged gaps on your own board.',
+      bossDesc: 'Smooths jagged gaps on your own board to help the team!',
     },
     row_scrambler: {
       id: 'row_scrambler',
       name: 'Row Scrambler',
       shortName: 'Wave',
+      bossName: 'Wave Bash',
+      bossShortName: 'Wave Zap',
       icon: '🌊',
       cost: 6,
       target: 'rival',
       colour: '#4dd6b8',
       desc: 'Slides rival’s bottom 2–3 rows in a wave (Kid: 1 row).',
+      bossDesc: 'Splashes Slime King with a mighty wave for extra Boss damage!',
     },
     mirror_flip: {
       id: 'mirror_flip',
       name: 'Mirror Flip',
       shortName: 'Mirror',
+      bossName: 'Mirror Blast',
+      bossShortName: 'Mirror',
       icon: '🪞',
       cost: 10,
       target: 'rival',
       colour: '#b882ff',
       desc: 'Flips rival’s board for 5s (Kid: rainbow colour-swap).',
+      bossDesc: 'Dazzles Slime King with a huge rainbow mirror blast!',
     },
   };
 
@@ -571,7 +634,7 @@
   // Lines cleared -> base attack rows sent (before combo bonus & Kid halving)
   const LINE_ATTACK_TABLE = [0, 0, 1, 2, 4];
   // Lines cleared -> Match Coins earned (before combo bonus)
-  const LINE_COIN_TABLE = [0, 1, 2, 4, 6];
+  const LINE_COIN_TABLE = [0, 2, 3, 5, 8];
 
   const BOT_NAMES = ['Pip', 'Bramble', 'Clover', 'Toby', 'Willow', 'Biscuit'];
 
@@ -606,6 +669,9 @@
     RIVAL_HIT_SHAKE_SEC,
     SKILL_CUTIN_SEC,
     SKILL_CUTIN_FAST_SEC,
+    CAST_FIRST_SEC,
+    TETRIS_HITPAUSE_SEC,
+    BOMB_FUSE_SEC,
     PARTY_EVENT_INTERVAL_SEC,
     PARTY_EVENT_DURATION_SEC,
     PIECES,

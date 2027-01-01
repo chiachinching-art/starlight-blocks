@@ -32,109 +32,115 @@
           </div>
         </header>
 
-        <!-- Player Name & Starter Pet -->
-        <section class="lobby-section">
-          <div class="field-row">
-            <label for="playerNameInput" class="section-label">Your Name</label>
-            <input id="playerNameInput" type="text" maxlength="16" value="Star Player" placeholder="Star Player" class="text-input" autocomplete="off">
-          </div>
-
-          <div class="section-label">Pick Your Cheering Pet</div>
-          <div id="petGrid" class="pet-grid" role="radiogroup" aria-label="Starter Pet"></div>
-        </section>
-
-        <!-- Per-Player Difficulty -->
-        <section class="lobby-section">
-          <div class="section-label">Your Difficulty</div>
-          <div id="difficultyRow" class="seg-row" role="radiogroup" aria-label="Player Difficulty"></div>
-          <p id="difficultyHint" class="micro-hint"></p>
-        </section>
-
-        <!-- 2 Pre-Match Skills (Choose 2 of 8) -->
-        <section class="lobby-section" id="skillPickerSection">
-          <div class="section-label-row">
-            <span class="section-label">Pick 2 Match Skills</span>
-            <span id="skillCountBadge" class="count-pill">2 / 2</span>
-          </div>
-          <div id="skillPickerGrid" class="skill-picker-grid"></div>
-        </section>
-
-        <!-- Storybook Arena Selector -->
-        <section class="lobby-section" id="arenaPickerSection">
-          <div class="section-label">Storybook Arena</div>
-          <div id="arenaRow" class="seg-row arena-row" role="radiogroup" aria-label="Storybook Arena"></div>
-        </section>
-
-        <!-- Game Mode Switcher (Versus PvP OR Co-op Boss vs Slime King) & Room/Bots -->
-        <section class="lobby-section">
-          <div class="section-label">Game Mode</div>
-          <div id="gameModeRow" class="seg-row game-mode-row" role="radiogroup" aria-label="Game Mode">
-            <button type="button" id="modeVersusBtn" class="seg-btn selected" data-gmode="versus">⚔️ Versus (2–4P)</button>
-            <button type="button" id="modeCoopBtn" class="seg-btn" data-gmode="coop_boss">👑 Co-op Boss (Slime King)</button>
-          </div>
-
-          <div class="mode-tabs" role="tablist">
-            <button type="button" id="tabBots" class="mode-tab active" role="tab" aria-selected="true">🤖 Solo vs Bots</button>
-            <button type="button" id="tabRoom" class="mode-tab" role="tab" aria-selected="false">🔗 Room Code (2–4P)</button>
-          </div>
-
-          <!-- Bots Panel -->
-          <div id="botsPanel" class="mode-panel">
-            <div class="bot-count-row">
-              <span class="mini-label">Friendly Bots</span>
-              <div class="bot-count-btns" id="botCountBtns">
-                <button type="button" class="mini-pill" data-count="1">1 Bot (1v1)</button>
-                <button type="button" class="mini-pill" data-count="2">2 Bots (3P)</button>
-                <button type="button" class="mini-pill active" data-count="3">3 Bots (4P)</button>
+        <div class="lobby-columns">
+          <div class="lobby-col-left">
+            <!-- Player Name & Starter Pet -->
+            <section class="lobby-section">
+              <div class="field-row">
+                <label for="playerNameInput" class="section-label">Your Name</label>
+                <input id="playerNameInput" type="text" maxlength="16" value="Star Player" placeholder="Star Player" class="text-input" autocomplete="off">
               </div>
-            </div>
-            <div id="botSeatList" class="bot-seat-list"></div>
+
+              <div class="section-label">Pick Your Cheering Pet</div>
+              <div id="petGrid" class="pet-grid" role="radiogroup" aria-label="Starter Pet"></div>
+            </section>
+
+            <!-- Per-Player Difficulty -->
+            <section class="lobby-section">
+              <div class="section-label">Your Difficulty</div>
+              <div id="difficultyRow" class="seg-row" role="radiogroup" aria-label="Player Difficulty"></div>
+              <p id="difficultyHint" class="micro-hint"></p>
+            </section>
+
+            <!-- 2 Pre-Match Skills (Choose 2 of 10) -->
+            <section class="lobby-section" id="skillPickerSection">
+              <div class="section-label-row">
+                <span class="section-label">Pick 2 Match Skills</span>
+                <span id="skillCountBadge" class="count-pill">2 / 2</span>
+              </div>
+              <div id="skillPickerGrid" class="skill-picker-grid"></div>
+            </section>
           </div>
 
-          <!-- Room Code Panel -->
-          <div id="roomPanel" class="mode-panel hidden">
-            <div id="roomEntryBox" class="room-entry-box">
-              <button type="button" id="createRoomBtn" class="glossy-btn btn-gold">✨ Create Room Code</button>
-              <div class="room-join-row">
-                <input id="roomCodeInput" type="text" maxlength="4" placeholder="Code e.g. K7M9" class="text-input code-input" autocomplete="off">
-                <button type="button" id="joinRoomBtn" class="glossy-btn btn-sky">Join</button>
+          <div class="lobby-col-right">
+            <!-- Storybook Arena Selector -->
+            <section class="lobby-section" id="arenaPickerSection">
+              <div class="section-label">Storybook Arena</div>
+              <div id="arenaRow" class="seg-row arena-row" role="radiogroup" aria-label="Storybook Arena"></div>
+            </section>
+
+            <!-- Game Mode Switcher (Versus PvP OR Co-op Boss vs Slime King) & Room/Bots -->
+            <section class="lobby-section">
+              <div class="section-label">Game Mode</div>
+              <div id="gameModeRow" class="seg-row game-mode-row" role="radiogroup" aria-label="Game Mode">
+                <button type="button" id="modeVersusBtn" class="seg-btn selected" data-gmode="versus">⚔️ Versus (2–4P)</button>
+                <button type="button" id="modeCoopBtn" class="seg-btn" data-gmode="coop_boss">👑 Co-op Boss (Slime King)</button>
               </div>
-              <p id="roomStatusText" class="micro-hint">Zero accounts, zero servers — share a 4-character Room Code on any phone or computer.</p>
-              <p class="room-safety-note">🔒 Private family rooms — share your code only with people you know, and use a fun nickname.</p>
-            </div>
-            <div id="roomLobbyBox" class="room-lobby-box hidden">
-              <div class="room-code-banner">
-                <div>
-                  <div class="mini-label">Room Code</div>
-                  <div id="roomCodeDisplay" class="room-code-big">----</div>
+
+              <div class="mode-tabs" role="tablist">
+                <button type="button" id="tabBots" class="mode-tab active" role="tab" aria-selected="true">🤖 Solo vs Bots</button>
+                <button type="button" id="tabRoom" class="mode-tab" role="tab" aria-selected="false">🔗 Room Code (2–4P)</button>
+              </div>
+
+              <!-- Bots Panel -->
+              <div id="botsPanel" class="mode-panel">
+                <div class="bot-count-row">
+                  <span class="mini-label">Friendly Bots</span>
+                  <div class="bot-count-btns" id="botCountBtns">
+                    <button type="button" class="mini-pill" data-count="1">1 Bot (1v1)</button>
+                    <button type="button" class="mini-pill" data-count="2">2 Bots (3P)</button>
+                    <button type="button" class="mini-pill active" data-count="3">3 Bots (4P)</button>
+                  </div>
                 </div>
-                <div class="room-banner-btns">
-                  <button type="button" id="copyRoomLinkBtn" class="mini-pill">📋 Copy Link</button>
-                  <button type="button" id="leaveRoomBtn" class="mini-pill btn-soft-red">Leave</button>
+                <div id="botSeatList" class="bot-seat-list"></div>
+              </div>
+
+              <!-- Room Code Panel -->
+              <div id="roomPanel" class="mode-panel hidden">
+                <div id="roomEntryBox" class="room-entry-box">
+                  <button type="button" id="createRoomBtn" class="glossy-btn btn-gold">✨ Create Room Code</button>
+                  <div class="room-join-row">
+                    <input id="roomCodeInput" type="text" maxlength="4" placeholder="Code e.g. K7M9" class="text-input code-input" autocomplete="off">
+                    <button type="button" id="joinRoomBtn" class="glossy-btn btn-sky">Join</button>
+                  </div>
+                  <p id="roomStatusText" class="micro-hint">Zero accounts, zero servers — share a 4-character Room Code on any phone or computer.</p>
+                  <p class="room-safety-note">🔒 Private family rooms — share your code only with people you know, and use a fun nickname.</p>
+                </div>
+                <div id="roomLobbyBox" class="room-lobby-box hidden">
+                  <div class="room-code-banner">
+                    <div>
+                      <div class="mini-label">Room Code</div>
+                      <div id="roomCodeDisplay" class="room-code-big">----</div>
+                    </div>
+                    <div class="room-banner-btns">
+                      <button type="button" id="copyRoomLinkBtn" class="mini-pill">📋 Copy Link</button>
+                      <button type="button" id="leaveRoomBtn" class="mini-pill btn-soft-red">Leave</button>
+                    </div>
+                  </div>
+                  <div id="roomSeatList" class="bot-seat-list"></div>
+                  <div id="hostBotControls" class="host-bot-controls">
+                    <button type="button" id="roomAddBotBtn" class="mini-pill">+ Add Friendly Bot</button>
+                  </div>
                 </div>
               </div>
-              <div id="roomSeatList" class="bot-seat-list"></div>
-              <div id="hostBotControls" class="host-bot-controls">
-                <button type="button" id="roomAddBotBtn" class="mini-pill">+ Add Friendly Bot</button>
-              </div>
-            </div>
-          </div>
 
-          <!-- Pure Classic, Party Events & Auto Mode Preview -->
-          <div class="classic-row" id="versusOptionsRow">
-            <div class="lobby-toggles-col">
-              <label class="toggle-label">
-                <input type="checkbox" id="pureClassicToggle">
-                <span>Pure Classic (No Tricks)</span>
-              </label>
-              <label class="toggle-label" id="partyEventsLabel">
-                <input type="checkbox" id="partyEventsToggle">
-                <span>🎉 Party Events (30s)</span>
-              </label>
-            </div>
-            <span id="autoModePreview" class="mode-badge">💛 Heart Rescue</span>
+              <!-- Pure Classic, Party Events & Auto Mode Preview -->
+              <div class="classic-row" id="versusOptionsRow">
+                <div class="lobby-toggles-col">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="pureClassicToggle">
+                    <span>Pure Classic (No Tricks)</span>
+                  </label>
+                  <label class="toggle-label" id="partyEventsLabel">
+                    <input type="checkbox" id="partyEventsToggle">
+                    <span>🎉 Party Events (30s)</span>
+                  </label>
+                </div>
+                <span id="autoModePreview" class="mode-badge">💛 Heart Rescue</span>
+              </div>
+            </section>
           </div>
-        </section>
+        </div>
 
         <footer class="lobby-footer">
           <button type="button" id="startMatchBtn" class="glossy-btn btn-play">▶ Start Match!</button>
@@ -355,9 +361,17 @@
         <div class="setting-item">
           <div>
             <div class="setting-name">Skill Cut-Ins</div>
-            <div class="setting-desc">Fancy 1s spell animation or quick flash</div>
+            <div class="setting-desc">Compact callout duration (On or Fast)</div>
           </div>
           <button type="button" id="toggleCutInBtn" class="mini-pill active">On</button>
+        </div>
+
+        <div class="setting-item">
+          <div>
+            <div class="setting-name">Screen Shake</div>
+            <div class="setting-desc">Gentle board thump on Hard Drop &amp; hits</div>
+          </div>
+          <button type="button" id="toggleShakeBtn" class="mini-pill active">On</button>
         </div>
 
         <div class="setting-item">
@@ -387,34 +401,34 @@
         </div>
         <div class="how-to-grid">
           <div class="how-to-tile">
-            <div class="how-to-icon">🏆</div>
-            <div class="how-to-name">How to Win</div>
-            <div class="how-to-desc">Clear lines to send messy rows. Last star standing — or most Stars at 3:00 — wins!</div>
+            <div class="how-to-icon">🎮</div>
+            <div class="how-to-name">Controls</div>
+            <div class="how-to-desc">Phones: Jumbo thumb pads. Keyboard: Arrows/WASD move &amp; spin, Space hard drop, C hold, Q/E Skills, 1/2 Tricks.</div>
+          </div>
+          <div class="how-to-tile">
+            <div class="how-to-icon">⭐</div>
+            <div class="how-to-name">Star Points &amp; Win</div>
+            <div class="how-to-desc">Rivals earn +1 Star Point whenever someone uses a Heart or gets KO’d. Last standing — or most Stars at 3:00 — wins!</div>
           </div>
           <div class="how-to-tile">
             <div class="how-to-icon">💛</div>
-            <div class="how-to-name">Golden Hearts</div>
-            <div class="how-to-desc">Top out with Hearts left? Your Pet sweeps half your board for a Fresh start!</div>
+            <div class="how-to-name">Hearts &amp; Counter</div>
+            <div class="how-to-desc">Top out with Hearts left? Your Pet sweeps half your board! Clear a line while the side bar glows to bounce rows back.</div>
           </div>
           <div class="how-to-tile">
-            <div class="how-to-icon">🪃</div>
-            <div class="how-to-name">Counter the Bar</div>
-            <div class="how-to-desc">Watch the side warning bar (grey → yellow → red). Clear a line to bounce rows back!</div>
+            <div class="how-to-icon">👑</div>
+            <div class="how-to-name">Co-op Boss Mode</div>
+            <div class="how-to-desc">Team up (2–4P) against Slime King! Clear lines during warnings to counter moves and charge double-damage Starlight Zone.</div>
           </div>
           <div class="how-to-tile">
-            <div class="how-to-icon">🪙</div>
-            <div class="how-to-name">Match Coins</div>
-            <div class="how-to-desc">Earn coins on line clears and every 3 pieces placed. Resets to 0 each match!</div>
+            <div class="how-to-icon">🔗</div>
+            <div class="how-to-name">Room Code Play</div>
+            <div class="how-to-desc">Zero accounts! Tap Room Code to create a 4-character code and share it with family on any phone or computer.</div>
           </div>
           <div class="how-to-tile">
             <div class="how-to-icon">✨</div>
-            <div class="how-to-name">Quick Tricks</div>
-            <div class="how-to-desc">Spend 3–10 coins on 1-tap Tricks, or tick Pure Classic for classic play.</div>
-          </div>
-          <div class="how-to-tile">
-            <div class="how-to-icon">🟨</div>
-            <div class="how-to-name">1×1 Helper Cubes</div>
-            <div class="how-to-desc">Kid mode and the Golden 1×1 Skill drop single cubes to plug tricky gaps!</div>
+            <div class="how-to-name">Coins, Tricks &amp; Skills</div>
+            <div class="how-to-desc">Earn Coins on clears &amp; every 2 pieces (resets to 0 each match). Pick 2 of 10 Skills, or tick Pure Classic for classic play!</div>
           </div>
         </div>
         <div class="dialog-actions">

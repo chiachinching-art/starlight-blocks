@@ -42,6 +42,9 @@ const EXPECTED_ASSETS = [
   'boss_slime_king_hit.webp',
   'boss_slime_king_attack.webp',
   'fx_meteor_bump.webp',
+  'fx_fire_dragon.webp',
+  'fx_spark_bomb.webp',
+  'fx_magic_paintbrush.webp',
   'fx_frost_lock.webp',
   'fx_thunder_zap.webp',
   'fx_rainbow_wand.webp',
@@ -85,12 +88,12 @@ test('test_constants_spec_values', () => {
   assertEqual(C.MAX_PENDING_GARBAGE, 4, 'Global breathing room cap');
   assertEqual(C.WARNING_DELAY_SEC, 2.0, '2s warning bar delay');
   assertEqual(C.SUNSET_FEVER_SEC, 45, '45s Sunset Fever');
-  assertEqual(C.PIECES_PER_COIN, 3, '3 pieces per beginner coin');
+  assertEqual(C.PIECES_PER_COIN, 2, '2 pieces per beginner coin (faster early coins)');
   assertEqual(C.PET_STICKERS.length, 4, '4 pet stickers');
 
   const skills = Object.values(C.SKILLS);
-  assertEqual(skills.length, 8, '8 skills');
-  assertEqual(skills.filter((s) => s.category === 'defence').length, 4, '4 defence skills');
+  assertEqual(skills.length, 10, '10 skills');
+  assertEqual(skills.filter((s) => s.category === 'defence').length, 6, '6 defence skills');
   assertEqual(skills.filter((s) => s.category === 'mischief').length, 4, '4 mischief skills');
   assertEqual(Object.keys(C.ARENAS).length, 3, '3 storybook arenas');
   assertEqual(Object.keys(C.PARTY_EVENTS).length, 3, '3 party events');
@@ -946,7 +949,7 @@ test('test_v12_pvp_targeting_crown_sunset_and_stickers', () => {
   for (let x = 1; x < C.COLS; x++) m.players[0].board.grid[C.TOTAL_ROWS - 1][x] = 2;
   m.players[0].board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
   M.applyPlayerAction(m, 'p1', 'hard');
-  assertEqual(m.players[0].coins, 2, 'Sunset Fever awards double Match Coins on line clears');
+  assertEqual(m.players[0].coins, 4, 'Sunset Fever awards double Match Coins on line clears (2x2=4)');
 
   // 1-Tap Pet Stickers
   const st = M.sendPetSticker(m, 'p1', 'woohoo');
@@ -1020,31 +1023,32 @@ test('test_v20_rainbow_beam_thunder_zap_and_cutins', () => {
   assertEqual(rb.ok, true, 'Rainbow Beam fires');
   assertEqual(rb.effect.col, 4, 'Rainbow Beam targets tallest column');
   assertEqual(rb.effect.zapped, 4, 'Rainbow Beam zaps up to 4 blocks');
-  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), true, 'Caster frozen during ~1s skill cut-in');
-  assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), false, 'Other players NOT frozen by self skill cut-in');
-  assertEqual(M.applyPlayerAction(m, 'p1', 'left').ok, false, 'Frozen caster cannot move pieces during cut-in');
+  // v2.2: Compact side/bottom callouts NEVER freeze player input or obscure the board!
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), false, 'Compact callout never freezes caster');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), false, 'Other players NOT frozen by self skill callout');
+  assert(m.cutIns.length >= 1, 'Compact callout spawns for Rainbow Beam');
+  assert(m.players[0].petCastTimer > 0, 'Pet strikes cast-first pose before spell launches');
 
-  // Step past ~1.05s cut-in duration -> unfreezes cleanly
+  // Step past callout duration -> clears cleanly
   for (let i = 0; i < 25; i++) M.stepMatch(m, 0.05);
-  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), false, 'Caster unfreezes cleanly after cut-in');
+  assertEqual(m.cutIns.length, 0, 'Compact callout clears cleanly');
 
-  // Thunder Zap on Kid rival p2 -> 1 gentle sparkly row + freezes ONLY caster p1 & target p2 (not p3!)
+  // Thunder Zap on Kid rival p2 -> 1 gentle sparkly row + non-blocking callout
   M.setManualTarget(m, 'p1', 'p2');
   const tz = M.useSkill(m, 'p1', 1);
   assertEqual(tz.ok, true, 'Thunder Zap fires');
   assertEqual(tz.targetId, 'p2', 'Thunder Zap hits targeted Kid rival');
   assertEqual(B.getPendingGarbageTotal(m.players[1].board), 1, 'Kid rival receives 1 gentle sparkly row from Thunder Zap');
   assert(m.players[1].board.thunderFlashTimer > 0, 'Target board flashes golden lightning');
-  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), true, 'Caster frozen by offensive cut-in');
-  assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), true, 'Target frozen by offensive cut-in');
-  assertEqual(M.isPlayerFrozenByCutIn(m, 'p3'), false, '3rd player in 3-4P match is NOT frozen');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), false, 'Compact callout never freezes caster on offensive skill');
+  assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), false, 'Compact callout never freezes target on offensive skill');
 
-  // Fast cut-in toggle finishes in ~0.42s
+  // Fast cut-in toggle finishes in ~0.36s
   m.skillCutIns = 'fast';
   m.cutIns = [];
   m.players[0].skillCooldowns = [0, 0];
   M.useSkill(m, 'p1', 0);
-  assert(m.cutIns[0].duration < 0.5, 'Fast cut-in duration is snappy (< 0.5s)');
+  assert(m.cutIns[0].duration < 0.5, 'Fast callout duration is snappy (< 0.5s)');
 });
 
 test('test_v20_coop_boss_mode_full_flow', () => {
@@ -1165,7 +1169,7 @@ test('test_v21_all_8_skills_have_fx_art_and_board_animations', () => {
   const M = require(path.join(ROOT, 'js', 'match.js'));
 
   const allSkillIds = Object.keys(C.SKILLS);
-  assertEqual(allSkillIds.length, 8, 'Exactly 8 preset Skills');
+  assertEqual(allSkillIds.length, 10, 'Exactly 10 preset Skills (6 Defence, 4 Mischief)');
   for (const id of allSkillIds) {
     const sk = C.SKILLS[id];
     assert(sk.fxAsset && C.FX_ASSETS[sk.fxAsset], `Skill ${id} must have a painted fxAsset wired`);
@@ -1287,6 +1291,98 @@ test('test_v21_animated_coop_boss_lifecycle', () => {
   assertEqual(m.boss.defeated, true, 'Boss defeated');
   assert(m.victoryConfetti.length >= 20, 'Victory spawns stars & confetti burst');
   assertEqual(m.players[0].petBubble, 'We did it!', 'Team Pets cheer on victory');
+});
+
+// ============================================================================
+// v2.2 Spark Bomb 3x3 Blast, Magic Paintbrush Chain-Pop, Piece Juice & Co-op Tricks
+// ============================================================================
+test('test_v22_spark_bomb_3x3_and_magic_paintbrush_chain_pop', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['spark_bomb', 'magic_paintbrush'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2201,
+  });
+  const p1 = m.players[0];
+  // Build a 3x3 messy cluster around col 4..6, bottom 3 rows
+  for (let y = C.TOTAL_ROWS - 3; y < C.TOTAL_ROWS; y++) {
+    for (let x = 3; x <= 6; x++) p1.board.grid[y][x] = 2;
+  }
+
+  // 1. Starlight Spark Bomb queues BOMB piece, arms on drop, and blasts 3x3 crater!
+  const sb = M.useSkill(m, 'p1', 0);
+  assertEqual(sb.ok, true, 'Spark Bomb skill fires');
+  assertEqual(p1.board.nextQueue[0], 'BOMB', 'Spark Bomb queues BOMB piece next');
+  assert(p1.petCastTimer > 0, 'Pet strikes cast-first pose before bomb lobs');
+  p1.board.active = { type: 'BOMB', rot: 0, x: 4, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(m, 'p1', 'hard');
+  assert(p1.board.activeBombs.length === 1, 'Dropping BOMB arms 3..2..1 countdown bomb');
+  // Step past fuse timer -> detonates 3x3 crater!
+  for (let i = 0; i < 20; i++) M.stepMatch(m, 0.05);
+  assertEqual(p1.board.activeBombs.length, 0, 'Bomb detonates cleanly');
+  assert(p1.board.bombBlastFx.length >= 1, 'Bomb spawns 3x3 star crater FX');
+
+  // 2. Magic Paintbrush paints rainbow cluster & chain-pops entire patch when touching line clears!
+  for (let x = 0; x < C.COLS; x++) {
+    p1.board.grid[C.TOTAL_ROWS - 1][x] = x === 0 ? 0 : 4;
+  }
+  for (let x = 2; x <= 6; x++) {
+    p1.board.grid[C.TOTAL_ROWS - 2][x] = 5;
+  }
+  const mp = M.useSkill(m, 'p1', 1);
+  assertEqual(mp.ok, true, 'Magic Paintbrush skill fires');
+  assert(mp.effect.paintedCount >= 4, 'Magic Paintbrush paints a rainbow cluster');
+  assert(p1.board.paintbrushFx && p1.board.paintbrushFx.timer > 0, 'Magic Paintbrush triggers sweep FX');
+  // Clear bottom row -> touches painted cluster -> chain-explodes painted blocks!
+  p1.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
+  const dropRes = M.applyPlayerAction(m, 'p1', 'hard');
+  assertEqual(dropRes.lockResult.linesCleared, 1, 'Cleared touching line');
+  assert(dropRes.lockResult.paintChainPopped > 0, 'Magic Paintbrush chain-popped painted patch');
+  assert(p1.board.paintChainFx.length >= 1, 'Magic Paintbrush spawns rainbow confetti chain FX');
+});
+
+test('test_v22_piece_juice_4line_celebration_and_coop_tricks', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2202,
+  });
+  const b = m.players[0].board;
+  b.active = { type: 'T', rot: 0, x: 4, y: C.BUFFER_ROWS + 2 };
+  M.applyPlayerAction(m, 'p1', 'right');
+  assert(b.moveLean > 0, 'Moving right sets positive piece lean');
+  M.applyPlayerAction(m, 'p1', 'rotCW');
+  assert(b.rotSpring > 0, 'Rotating triggers springy overshoot');
+
+  // Set up a 4-line STARLIGHT! clear
+  for (let y = C.TOTAL_ROWS - 4; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) b.grid[y][x] = x === 0 ? 0 : 1;
+  }
+  b.active = { type: 'I', rot: 1, x: -2, y: C.BUFFER_ROWS + 4 };
+  const res = M.applyPlayerAction(m, 'p1', 'hard');
+  assertEqual(res.lockResult.linesCleared, 4, '4-line STARLIGHT! clear');
+  assert(b.peelingRows.length >= 4, '4-line clear creates peeling left-to-right row FX');
+  assert(b.rowDropBounce && b.rowDropBounce.rowsDropped === 4, 'Upper rows slide & bounce smoothly');
+  assert(b.hitPauseTimer > 0, '4-line clear triggers brief hit-pause');
+  assert(b.lineConfetti.length >= 16, '4-line clear bursts confetti');
+  assert(b.hardDropDust.length > 0, 'Hard drop kicks up dust burst');
+  assert(m.players[0].petDanceTimer > 0, 'Pet dances on 4-line celebration');
+
+  // Every Trick has Co-op Boss wording with zero "rival" references
+  for (const tr of Object.values(C.TRICKS)) {
+    assert(tr.bossName && tr.bossShortName && tr.bossDesc, `Trick ${tr.id} has Co-op Boss labels`);
+    assert(!/\brival\b/i.test(tr.bossDesc), `Trick ${tr.id} bossDesc must not mention rival: "${tr.bossDesc}"`);
+  }
 });
 
 // ============================================================================
