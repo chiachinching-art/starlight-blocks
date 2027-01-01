@@ -171,22 +171,46 @@
       score: 0,
       pendingGarbage: [],
       bubbleShield: false,
+      bubbleExpandTimer: 0,
+      bubbleExpandMax: 0.52,
       rescueImmunityTimer: 0,
       frostLockTimer: 0,
+      frostLockMax: 0,
       frostLockKid: false,
       slimeSplatTimer: 0,
+      slimeSplatMax: 0,
       slimeSplatKid: false,
       slimeCorner: 'right',
+      slimeColour: '#6ce058',
+      slimeImpactTimer: 0,
       mirrorFlipTimer: 0,
+      mirrorSheenTimer: 0,
+      mirrorSheenMax: 0.65,
+      mirrorSheenKid: false,
       rainbowWaveTimer: 0,
       thunderFlashTimer: 0,
+      thunderFx: null,
+      meteorFx: null,
+      starSweepFx: null,
+      goldenDropFx: null,
       rainbowBeamFx: null,
+      giggleTwistFx: null,
+      magnetFixFx: null,
+      rowScrambleFx: null,
       mysteryRibbonRemaining: 0,
       mysteryRibbonKid: false,
+      mysteryRibbonPopTimer: 0,
+      mysteryRibbonPopMax: 0.58,
       nextInitialRot: 0,
       squishTimer: 0,
       squishCells: [],
       thumpTimer: 0,
+      joltTimer: 0,
+      joltMax: 0.34,
+      garbageRiseTimer: 0,
+      garbageRiseMax: 0.36,
+      garbageRiseRows: 0,
+      garbageRiseStyle: 'normal',
       dropStreaks: [],
       callouts: [],
       clearFlashTimer: 0,
@@ -343,6 +367,7 @@
       maxTimer: delay,
       gapWidth: diff.easyGapWidth || 1,
       fromId: o.fromId || null,
+      style: o.style || 'normal',
     });
     return { queued: amount, blockedByShield: false };
   }
@@ -368,8 +393,10 @@
   function applyPendingGarbage(board) {
     let totalAdded = 0;
     let toppedOut = false;
+    let riseStyle = 'normal';
     while (board.pendingGarbage.length > 0 && board.pendingGarbage[0].timer <= 0) {
       const item = board.pendingGarbage.shift();
+      if (item.style && item.style !== 'normal') riseStyle = item.style;
       const gapWidth = Math.max(1, Math.min(2, item.gapWidth || 1));
       const maxStart = C.COLS - gapWidth;
       const gapCol = Math.floor(board.rng() * (maxStart + 1));
@@ -382,6 +409,18 @@
         board.grid.push(newRow);
         totalAdded++;
       }
+    }
+    if (totalAdded > 0) {
+      board.garbageRiseTimer = 0.36;
+      board.garbageRiseMax = 0.36;
+      board.garbageRiseRows = totalAdded;
+      board.garbageRiseStyle = riseStyle;
+      board.thumpTimer = C.BOARD_THUMP_SEC;
+      if (riseStyle === 'thunder' || riseStyle === 'meteor' || riseStyle === 'slime') {
+        board.joltTimer = 0.34;
+        board.joltMax = 0.34;
+      }
+      nudgeActiveAboveCollisions(board);
     }
     return { addedRows: totalAdded, toppedOut };
   }
@@ -593,16 +632,50 @@
 
     if (board.squishTimer > 0) board.squishTimer = Math.max(0, board.squishTimer - safeDt);
     if (board.thumpTimer > 0) board.thumpTimer = Math.max(0, board.thumpTimer - safeDt);
+    if (board.joltTimer > 0) board.joltTimer = Math.max(0, board.joltTimer - safeDt);
+    if (board.garbageRiseTimer > 0) board.garbageRiseTimer = Math.max(0, board.garbageRiseTimer - safeDt);
     if (board.clearFlashTimer > 0) board.clearFlashTimer = Math.max(0, board.clearFlashTimer - safeDt);
     if (board.rescueImmunityTimer > 0) board.rescueImmunityTimer = Math.max(0, board.rescueImmunityTimer - safeDt);
+    if (board.bubbleExpandTimer > 0) board.bubbleExpandTimer = Math.max(0, board.bubbleExpandTimer - safeDt);
     if (board.frostLockTimer > 0) board.frostLockTimer = Math.max(0, board.frostLockTimer - safeDt);
     if (board.slimeSplatTimer > 0) board.slimeSplatTimer = Math.max(0, board.slimeSplatTimer - safeDt);
+    if (board.slimeImpactTimer > 0) board.slimeImpactTimer = Math.max(0, board.slimeImpactTimer - safeDt);
     if (board.mirrorFlipTimer > 0) board.mirrorFlipTimer = Math.max(0, board.mirrorFlipTimer - safeDt);
+    if (board.mirrorSheenTimer > 0) board.mirrorSheenTimer = Math.max(0, board.mirrorSheenTimer - safeDt);
     if (board.rainbowWaveTimer > 0) board.rainbowWaveTimer = Math.max(0, board.rainbowWaveTimer - safeDt);
     if (board.thunderFlashTimer > 0) board.thunderFlashTimer = Math.max(0, board.thunderFlashTimer - safeDt);
+    if (board.mysteryRibbonPopTimer > 0) board.mysteryRibbonPopTimer = Math.max(0, board.mysteryRibbonPopTimer - safeDt);
     if (board.rainbowBeamFx) {
       board.rainbowBeamFx.timer -= safeDt;
       if (board.rainbowBeamFx.timer <= 0) board.rainbowBeamFx = null;
+    }
+    if (board.meteorFx) {
+      board.meteorFx.timer -= safeDt;
+      if (board.meteorFx.timer <= 0) board.meteorFx = null;
+    }
+    if (board.starSweepFx) {
+      board.starSweepFx.timer -= safeDt;
+      if (board.starSweepFx.timer <= 0) board.starSweepFx = null;
+    }
+    if (board.goldenDropFx) {
+      board.goldenDropFx.timer -= safeDt;
+      if (board.goldenDropFx.timer <= 0) board.goldenDropFx = null;
+    }
+    if (board.thunderFx) {
+      board.thunderFx.timer -= safeDt;
+      if (board.thunderFx.timer <= 0) board.thunderFx = null;
+    }
+    if (board.giggleTwistFx) {
+      board.giggleTwistFx.timer -= safeDt;
+      if (board.giggleTwistFx.timer <= 0) board.giggleTwistFx = null;
+    }
+    if (board.magnetFixFx) {
+      board.magnetFixFx.timer -= safeDt;
+      if (board.magnetFixFx.timer <= 0) board.magnetFixFx = null;
+    }
+    if (board.rowScrambleFx) {
+      board.rowScrambleFx.timer -= safeDt;
+      if (board.rowScrambleFx.timer <= 0) board.rowScrambleFx = null;
     }
 
     for (let i = board.dropStreaks.length - 1; i >= 0; i--) {
@@ -652,15 +725,29 @@
 
   function applyStarSweep(board) {
     let clearedRows = 0;
+    const poppedBlocks = [];
     for (let i = 0; i < 2; i++) {
       const bottom = board.grid[C.TOTAL_ROWS - 1];
       if (bottom.some((v) => v !== 0)) {
+        const visRow = C.VISIBLE_ROWS - 1 - i;
+        for (let x = 0; x < C.COLS; x++) {
+          if (bottom[x] !== 0) {
+            poppedBlocks.push({ x, row: visRow, code: bottom[x] });
+          }
+        }
         board.grid.pop();
         board.grid.unshift(new Array(C.COLS).fill(0));
         clearedRows++;
       }
     }
+    board.starSweepFx = {
+      timer: 0.78,
+      maxTimer: 0.78,
+      poppedBlocks,
+      dropRows: clearedRows,
+    };
     if (clearedRows > 0) {
+      board.thumpTimer = C.BOARD_THUMP_SEC;
       board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 1, timer: 0.55, maxTimer: 0.55 });
       board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 2, timer: 0.55, maxTimer: 0.55 });
     }
@@ -670,6 +757,7 @@
   function applyGoldenDrop(board) {
     ensureNextQueue(board);
     board.nextQueue.unshift('H1');
+    board.goldenDropFx = { timer: 0.82, maxTimer: 0.82 };
     return true;
   }
 
@@ -690,27 +778,29 @@
     }
     if (bestCol === -1) {
       const col = Math.floor(C.COLS / 2);
-      board.rainbowBeamFx = { col, timer: 0.75, maxTimer: 0.75 };
+      board.rainbowBeamFx = { col, timer: 0.85, maxTimer: 0.85, zappedBlocks: [] };
       return { zapped: 0, col };
     }
     let zapped = 0;
-    const zappedRows = [];
+    const zappedBlocks = [];
     for (let y = bestTopY; y < C.TOTAL_ROWS && zapped < 4; y++) {
       if (board.grid[y][bestCol] !== 0) {
+        const prevCode = board.grid[y][bestCol];
         board.grid[y][bestCol] = 0;
+        zappedBlocks.push({ col: bestCol, row: y - C.BUFFER_ROWS, code: prevCode, order: zapped });
         zapped++;
-        zappedRows.push(y - C.BUFFER_ROWS);
       }
     }
-    board.rainbowBeamFx = { col: bestCol, timer: 0.78, maxTimer: 0.78 };
-    if (zappedRows.length) {
-      board.sparkleBursts.push({ row: zappedRows[0], timer: 0.55, maxTimer: 0.55 });
+    board.rainbowBeamFx = { col: bestCol, timer: 0.92, maxTimer: 0.92, zappedBlocks };
+    if (zappedBlocks.length) {
+      board.sparkleBursts.push({ row: zappedBlocks[0].row, timer: 0.55, maxTimer: 0.55 });
     }
     return { zapped, col: bestCol };
   }
 
   function applyMagnetFix(board) {
     let movedCells = 0;
+    const moves = [];
     const topY = Math.max(C.BUFFER_ROWS, C.TOTAL_ROWS - 6);
     for (let x = 0; x < C.COLS; x++) {
       // Compact occupied cells downward within the bottom 6 rows
@@ -721,6 +811,7 @@
           if (y !== writeY) {
             board.grid[writeY][x] = val;
             board.grid[y][x] = 0;
+            moves.push({ x, fromRow: y - C.BUFFER_ROWS, toRow: writeY - C.BUFFER_ROWS, code: val });
             movedCells++;
           }
           writeY--;
@@ -728,6 +819,7 @@
       }
     }
     nudgeActiveAboveCollisions(board);
+    board.magnetFixFx = { timer: 0.68, maxTimer: 0.68, moves };
     board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 2, timer: 0.5, maxTimer: 0.5 });
     return { movedCells };
   }
@@ -740,6 +832,7 @@
     }
     if (!occupiedRows.length) return { rowsScrambled: 0 };
     const count = isKid ? 1 : Math.min(occupiedRows.length, occupiedRows.length >= 3 ? 3 : 2);
+    const fxRows = [];
     for (let i = 0; i < count; i++) {
       const y = occupiedRows[i];
       const shift = i % 2 === 0 ? 1 : -1;
@@ -748,7 +841,9 @@
         const nx = (x + shift + C.COLS) % C.COLS;
         board.grid[y][nx] = row[x];
       }
+      fxRows.push({ row: y - C.BUFFER_ROWS, shift });
     }
+    board.rowScrambleFx = { timer: 0.64, maxTimer: 0.64, rows: fxRows };
     nudgeActiveAboveCollisions(board);
     return { rowsScrambled: count };
   }
@@ -756,10 +851,12 @@
   function applyGiggleTwist(board, isKid) {
     if (isKid) {
       board.nextInitialRot = ((board.nextInitialRot || 0) + 1) % 4;
+      board.giggleTwistFx = { timer: 0.72, maxTimer: 0.72, mode: 'next' };
       return { twisted: true, mode: 'next' };
     }
     if (!board.active) return { twisted: false, mode: 'active' };
     const ok = rotatePiece(board, 1);
+    board.giggleTwistFx = { timer: 0.72, maxTimer: 0.72, mode: 'active' };
     return { twisted: ok, mode: 'active' };
   }
 

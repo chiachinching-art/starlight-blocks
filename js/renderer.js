@@ -416,8 +416,15 @@
     const thumpOffset = board.thumpTimer > 0
       ? Math.sin((board.thumpTimer / C.BOARD_THUMP_SEC) * Math.PI) * 3.6
       : 0;
-    const gx = Math.round((w - gridW + warnBarSpace) / 2);
-    const gy = Math.round((h - gridH) / 2 + thumpOffset);
+    let joltX = 0;
+    let joltY = 0;
+    if (board.joltTimer > 0) {
+      const jt = board.joltTimer / (board.joltMax || 0.34);
+      joltX = Math.sin(jt * Math.PI * 6) * 5.2 * jt;
+      joltY = Math.cos(jt * Math.PI * 5) * 3.2 * jt;
+    }
+    const gx = Math.round((w - gridW + warnBarSpace) / 2 + joltX);
+    const gy = Math.round((h - gridH) / 2 + thumpOffset + joltY);
     const fx = gx - frameW;
     const fy = gy - frameW;
     const fw = gridW + frameW * 2;
@@ -490,10 +497,55 @@
       }
     }
 
-    // Locked blocks
+    // Locked blocks (with live Star Sweep drop, Row Scrambler wave, Magnet Fix slide & Rising Garbage shove)
+    let sweepDropPx = 0;
+    if (board.starSweepFx && board.starSweepFx.dropRows > 0) {
+      const sf = board.starSweepFx;
+      const p = 1 - sf.timer / sf.maxTimer; // 0 -> 1
+      if (p < 0.55) {
+        const u = Math.max(0, (p - 0.18) / 0.37);
+        const eased = u < 0 ? 0 : (1 - Math.pow(1 - Math.min(1, u), 2.5));
+        sweepDropPx = -(1 - eased) * sf.dropRows * cell;
+      }
+    }
+    let garbageRisePx = 0;
+    if (board.garbageRiseTimer > 0 && board.garbageRiseRows > 0) {
+      const gp = board.garbageRiseTimer / (board.garbageRiseMax || 0.36);
+      garbageRisePx = Math.pow(gp, 1.6) * Math.min(3, board.garbageRiseRows) * cell;
+    }
+    const scrambleMap = {};
+    if (board.rowScrambleFx && board.rowScrambleFx.rows) {
+      const rf = board.rowScrambleFx;
+      const rp = 1 - rf.timer / rf.maxTimer; // 0 -> 1
+      const easeOut = 1 - Math.pow(1 - rp, 2.4);
+      for (let i = 0; i < rf.rows.length; i++) {
+        const item = rf.rows[i];
+        const waveDelay = i * 0.1;
+        const localP = Math.max(0, Math.min(1, (rp - waveDelay) / 0.7));
+        const slideX = -(1 - easeOut) * item.shift * cell * 1.15;
+        const rippleY = Math.sin(localP * Math.PI * 2) * 2.6 * (1 - localP);
+        scrambleMap[item.row] = { slideX, rippleY, alpha: 1 - rp, shift: item.shift };
+      }
+    }
+    const magnetMap = {};
+    if (board.magnetFixFx && board.magnetFixFx.moves && board.magnetFixFx.moves.length) {
+      const mf = board.magnetFixFx;
+      const mp = 1 - mf.timer / mf.maxTimer; // 0 -> 1
+      const easeMag = 1 - Math.pow(1 - mp, 3);
+      for (let i = 0; i < mf.moves.length; i++) {
+        const mv = mf.moves[i];
+        magnetMap[`${mv.x},${mv.toRow}`] = {
+          dy: (mv.fromRow - mv.toRow) * cell * (1 - easeMag),
+          dx: Math.sin(mp * Math.PI * 2 + mv.x) * 3.5 * (1 - mp),
+          mp,
+        };
+      }
+    }
+
     for (let vy = 0; vy < C.VISIBLE_ROWS; vy++) {
       const gyIdx = vy + C.BUFFER_ROWS;
       const row = board.grid[gyIdx];
+      const sc = scrambleMap[vy];
       for (let x = 0; x < C.COLS; x++) {
         const code = row[x];
         if (!code) continue;
@@ -501,10 +553,27 @@
         const rainbowFill = rainbowActive
           ? RAINBOW_PALETTE[(x + vy + Math.floor(timeSec * 8)) % RAINBOW_PALETTE.length]
           : null;
-        drawBlock(ctx, gx + x * cell, gy + vy * cell, cell, style, {
+        const mag = magnetMap[`${x},${vy}`];
+        const bx = gx + x * cell + (sc ? sc.slideX : 0) + (mag ? mag.dx : 0);
+        const by = gy + vy * cell + sweepDropPx + garbageRisePx + (sc ? sc.rippleY : 0) + (mag ? mag.dy : 0);
+        drawBlock(ctx, bx, by, cell, style, {
           squish: squishSet.has(`${x},${gyIdx}`) ? squishProgress : 0,
           rainbowFill,
         });
+        // Highlight freshly shoved-up garbage rows with Meteor / Thunder / Slime rim
+        if (board.garbageRiseTimer > 0 && vy >= C.VISIBLE_ROWS - board.garbageRiseRows) {
+          const ga = Math.min(0.85, (board.garbageRiseTimer / (board.garbageRiseMax || 0.36)) * 1.1);
+          const rimCol = board.garbageRiseStyle === 'meteor' ? '#ff8a47'
+            : (board.garbageRiseStyle === 'thunder' ? '#ffe45c'
+              : (board.garbageRiseStyle === 'slime' ? '#4de6c8' : '#fff5c8'));
+          ctx.save();
+          ctx.globalAlpha = ga;
+          ctx.strokeStyle = rimCol;
+          ctx.lineWidth = 2.2;
+          roundRectPath(ctx, bx + 1, by + 1, cell - 2, cell - 2, 4);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
@@ -521,6 +590,7 @@
 
       // Active falling piece
       const activeCells = B.getActiveCells(board.active);
+      let avgAx = 0, avgAy = 0, aCount = 0;
       for (let i = 0; i < activeCells.length; i++) {
         const vy = activeCells[i].y - C.BUFFER_ROWS;
         if (vy >= 0 && vy < C.VISIBLE_ROWS) {
@@ -528,8 +598,228 @@
             ? RAINBOW_PALETTE[(activeCells[i].x + vy + Math.floor(timeSec * 10)) % RAINBOW_PALETTE.length]
             : null;
           drawBlock(ctx, gx + activeCells[i].x * cell, gy + vy * cell, cell, def, { rainbowFill });
+          avgAx += gx + (activeCells[i].x + 0.5) * cell;
+          avgAy += gy + (vy + 0.5) * cell;
+          aCount++;
         }
       }
+
+      // Giggle Twist: cheeky dizzy stars swirling around the rival's falling piece as it spins
+      if (board.giggleTwistFx && board.giggleTwistFx.mode === 'active' && aCount > 0) {
+        const gf = board.giggleTwistFx;
+        const gp = 1 - gf.timer / gf.maxTimer;
+        const cx0 = avgAx / aCount;
+        const cy0 = avgAy / aCount;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - Math.max(0, (gp - 0.65) / 0.35));
+        ctx.strokeStyle = 'rgba(255, 138, 212, 0.85)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(cx0, cy0 - cell * 0.25, cell * 1.45, cell * 0.65, -0.2, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let s = 0; s < 5; s++) {
+          const a = gp * Math.PI * 4.5 + (s * Math.PI * 2) / 5;
+          const sx = cx0 + Math.cos(a) * cell * 1.45;
+          const sy = cy0 - cell * 0.25 + Math.sin(a) * cell * 0.65;
+          drawStar(ctx, sx, sy, 6.5, 2.8, 4);
+          ctx.fillStyle = s % 2 === 0 ? '#ffe45c' : '#ff8ad4';
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Star Sweep: golden star wave sweeping across bottom 2 rows & popping blocks into spinning stars
+    if (board.starSweepFx && board.starSweepFx.timer > 0) {
+      const sf = board.starSweepFx;
+      const p = 1 - sf.timer / sf.maxTimer; // 0 -> 1
+      const waveX = gx + p * (gridW + cell * 2) - cell;
+      const waveTop = gy + (C.VISIBLE_ROWS - 2) * cell;
+      const waveH = cell * 2;
+      ctx.save();
+      // Luminous golden wave curtain
+      const wGrad = ctx.createLinearGradient(waveX - cell * 2.4, 0, waveX + cell * 0.6, 0);
+      wGrad.addColorStop(0, 'rgba(255, 217, 74, 0)');
+      wGrad.addColorStop(0.65, 'rgba(255, 217, 74, 0.72)');
+      wGrad.addColorStop(1, 'rgba(255, 255, 224, 0.95)');
+      ctx.fillStyle = wGrad;
+      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, (p - 0.72) / 0.28));
+      ctx.fillRect(Math.max(gx, waveX - cell * 2.4), waveTop, cell * 3.0, waveH);
+      // Popped blocks turning into spinning golden stars
+      for (let i = 0; i < sf.poppedBlocks.length; i++) {
+        const pb = sf.poppedBlocks[i];
+        const triggerP = (pb.x / C.COLS) * 0.52;
+        const localP = (p - triggerP) / 0.48;
+        if (localP <= 0 || localP >= 1) continue;
+        const bx = gx + (pb.x + 0.5) * cell;
+        const by = gy + (pb.row + 0.5) * cell - localP * cell * 1.4;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - localP);
+        ctx.translate(bx, by);
+        ctx.rotate(localP * Math.PI * 3.5);
+        const r = cell * 0.46 * (1 - localP * 0.45);
+        drawStar(ctx, 0, 0, r, r * 0.42, 5);
+        ctx.fillStyle = i % 2 === 0 ? '#ffe45c' : '#fffbe0';
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Magnet Fix: glowing blue magnetic spark lines pulling blocks together
+    if (board.magnetFixFx && board.magnetFixFx.timer > 0) {
+      const mf = board.magnetFixFx;
+      const mp = 1 - mf.timer / mf.maxTimer;
+      const alpha = Math.max(0, 1 - mp);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#56c2ff';
+      ctx.shadowColor = '#4fd2ff';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.4;
+      const botY = gy + (C.VISIBLE_ROWS - 2.5) * cell;
+      for (let a = 0; a < 3; a++) {
+        const arcR = cell * (1.2 + a * 0.9) * (1 - mp * 0.45);
+        ctx.beginPath();
+        ctx.arc(gx + gridW / 2, botY, arcR, Math.PI * 0.12, Math.PI * 0.88);
+        ctx.stroke();
+      }
+      if (mf.moves && mf.moves.length) {
+        for (let i = 0; i < mf.moves.length; i++) {
+          const mv = mf.moves[i];
+          const sx = gx + (mv.x + 0.5) * cell;
+          const y0 = gy + (mv.fromRow + 0.5) * cell;
+          const y1 = gy + (mv.toRow + 0.5) * cell;
+          ctx.beginPath();
+          ctx.moveTo(sx, y0);
+          ctx.lineTo(sx + Math.sin(mp * 16 + i) * 4, (y0 + y1) / 2);
+          ctx.lineTo(sx, y1);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Row Scrambler: aqua wave sheen across scrambled rows
+    if (board.rowScrambleFx && board.rowScrambleFx.timer > 0) {
+      const rf = board.rowScrambleFx;
+      const rp = 1 - rf.timer / rf.maxTimer;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (1 - rp) * 0.72);
+      for (let i = 0; i < rf.rows.length; i++) {
+        const item = rf.rows[i];
+        const ry = gy + item.row * cell;
+        const grad = ctx.createLinearGradient(gx, ry, gx + gridW, ry);
+        grad.addColorStop(0, 'rgba(77, 214, 184, 0.15)');
+        grad.addColorStop(0.5, 'rgba(130, 255, 224, 0.75)');
+        grad.addColorStop(1, 'rgba(77, 214, 184, 0.15)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(gx, ry, gridW, cell);
+      }
+      ctx.restore();
+    }
+
+    // Meteor Bump: fiery meteor streaking down onto stack + ember burst
+    if (board.meteorFx && board.meteorFx.timer > 0) {
+      const mfx = board.meteorFx;
+      const mp = 1 - mfx.timer / mfx.maxTimer; // 0 -> 1
+      const impactX = gx + ((mfx.targetCol != null ? mfx.targetCol : 5) + 0.5) * cell;
+      const stackH = B.getStackHeight(board);
+      const impactY = gy + Math.max(4, C.VISIBLE_ROWS - Math.max(2, stackH)) * cell;
+      ctx.save();
+      if (mp < 0.46) {
+        const fp = mp / 0.46;
+        const startX = gx - cell * 1.5;
+        const startY = gy - cell * 1.5;
+        const mx = startX + (impactX - startX) * fp;
+        const my = startY + (impactY - startY) * fp;
+        // Fiery tail
+        const tGrad = ctx.createLinearGradient(startX, startY, mx, my);
+        tGrad.addColorStop(0, 'rgba(255, 138, 71, 0)');
+        tGrad.addColorStop(0.6, 'rgba(255, 110, 40, 0.78)');
+        tGrad.addColorStop(1, '#fff6a8');
+        ctx.strokeStyle = tGrad;
+        ctx.lineWidth = cell * 0.72;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx - (impactX - startX) * 0.35, my - (impactY - startY) * 0.35);
+        ctx.lineTo(mx, my);
+        ctx.stroke();
+        // Meteor sprite or blazing rock
+        const mImg = assets && assets.fx_meteor_bump;
+        if (mImg) {
+          const ms = cell * 2.2;
+          ctx.drawImage(mImg, mx - ms / 2, my - ms / 2, ms, ms);
+        } else {
+          ctx.beginPath();
+          ctx.arc(mx, my, cell * 0.65, 0, Math.PI * 2);
+          ctx.fillStyle = '#ff7b33';
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+        }
+      } else {
+        const bp = (mp - 0.46) / 0.54;
+        ctx.globalAlpha = Math.max(0, 1 - bp);
+        // Shockwave ring
+        ctx.beginPath();
+        ctx.arc(impactX, impactY, cell * (0.6 + bp * 2.8), 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1.5, 5 * (1 - bp));
+        ctx.strokeStyle = '#ff9d47';
+        ctx.stroke();
+        // Flying embers
+        for (let e = 0; e < 10; e++) {
+          const a = (e / 10) * Math.PI * 2 + 0.3;
+          const dist = cell * (0.5 + bp * 3.1);
+          const ex = impactX + Math.cos(a) * dist;
+          const ey = impactY + Math.sin(a) * dist - bp * 12;
+          drawStar(ctx, ex, ey, 5.5 * (1 - bp * 0.4), 2.2, 4);
+          ctx.fillStyle = e % 2 === 0 ? '#ffe45c' : '#ff6a33';
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Golden 1x1 Drop: glowing golden star cube swooping onto your board with sparkle trail
+    if (board.goldenDropFx && board.goldenDropFx.timer > 0) {
+      const gf = board.goldenDropFx;
+      const gp = 1 - gf.timer / gf.maxTimer; // 0 -> 1
+      const ease = 1 - Math.pow(1 - gp, 2.2);
+      const sx = gx + gridW * (0.15 + ease * 0.72);
+      const sy = gy + cell * (2.6 - Math.sin(ease * Math.PI) * 1.8);
+      ctx.save();
+      ctx.globalAlpha = gp > 0.78 ? Math.max(0, 1 - (gp - 0.78) / 0.22) : 1;
+      // Sparkle trail
+      for (let k = 1; k <= 5; k++) {
+        const tp = Math.max(0, ease - k * 0.08);
+        const tx = gx + gridW * (0.15 + tp * 0.72);
+        const ty = gy + cell * (2.6 - Math.sin(tp * Math.PI) * 1.8);
+        drawStar(ctx, tx, ty, 6.5 - k * 0.8, 2.4, 4);
+        ctx.fillStyle = k % 2 === 0 ? '#ffe45c' : '#ffffff';
+        ctx.fill();
+      }
+      // Expanding chime ring
+      ctx.beginPath();
+      ctx.arc(sx, sy, cell * (0.7 + gp * 1.6), 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(1.2, 3.2 * (1 - gp));
+      ctx.strokeStyle = '#ffe45c';
+      ctx.stroke();
+      const gImg = assets && assets.fx_golden_drop;
+      if (gImg) {
+        const gs = cell * 2.1;
+        ctx.drawImage(gImg, sx - gs / 2, sy - gs / 2, gs, gs);
+      } else {
+        drawBlock(ctx, sx - cell * 0.7, sy - cell * 0.7, cell * 1.4, C.PIECES.H1, {});
+      }
+      ctx.restore();
     }
 
     // Sparkly line-clear bursts
@@ -551,14 +841,16 @@
       ctx.restore();
     }
 
-    // Rainbow Beam vertical laser down zapped column + shower of stars
+    // Rainbow Beam vertical laser down tallest column, zapping up to 4 blocks one by one into rainbow sparkles
     if (board.rainbowBeamFx && board.rainbowBeamFx.timer > 0) {
       const fx = board.rainbowBeamFx;
       const life = fx.timer / fx.maxTimer; // 1 -> 0
+      const prog = 1 - life; // 0 -> 1
       const bx = gx + fx.col * cell;
       const bw = cell;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, life * 1.35);
+      ctx.globalAlpha = Math.min(1, life * 1.4);
+      const beamH = Math.min(gridH, gridH * Math.min(1, prog * 3.2));
       const rGrad = ctx.createLinearGradient(bx, gy, bx + bw, gy);
       rGrad.addColorStop(0, '#ff6b9d');
       rGrad.addColorStop(0.25, '#ffd94a');
@@ -567,12 +859,43 @@
       rGrad.addColorStop(1, '#c27dff');
       ctx.fillStyle = rGrad;
       ctx.shadowColor = '#fff6b8';
-      ctx.shadowBlur = 14;
-      ctx.fillRect(bx + 1, gy, bw - 2, gridH);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.fillRect(bx + bw * 0.35, gy, bw * 0.3, gridH);
+      ctx.shadowBlur = 16;
+      ctx.fillRect(bx + 1, gy, bw - 2, beamH);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.fillRect(bx + bw * 0.34, gy, bw * 0.32, beamH);
+      // Sequential one-by-one block zaps
+      const zb = fx.zappedBlocks || [];
+      for (let i = 0; i < zb.length; i++) {
+        const item = zb[i];
+        const startP = 0.08 + i * 0.16;
+        const localP = (prog - startP) / 0.32;
+        const cx0 = bx + bw * 0.5;
+        const cy0 = gy + (item.row + 0.5) * cell;
+        if (localP < 0) {
+          // Still awaiting zap: flicker brightly
+          const st = C.CODE_TO_STYLE[item.code] || C.GARBAGE_STYLE;
+          drawBlock(ctx, bx, gy + item.row * cell, cell, st, {});
+        } else if (localP < 1) {
+          // Popping into rainbow sparkles!
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - localP);
+          ctx.beginPath();
+          ctx.arc(cx0, cy0, cell * (0.3 + localP * 1.15), 0, Math.PI * 2);
+          ctx.strokeStyle = RAINBOW_PALETTE[i % RAINBOW_PALETTE.length];
+          ctx.lineWidth = 3 * (1 - localP * 0.5);
+          ctx.stroke();
+          for (let s = 0; s < 5; s++) {
+            const a = (s * Math.PI * 2) / 5 + localP * 2.4;
+            const d = cell * (0.2 + localP * 1.25);
+            drawStar(ctx, cx0 + Math.cos(a) * d, cy0 + Math.sin(a) * d, 5.5 * (1 - localP * 0.3), 2.1, 4);
+            ctx.fillStyle = RAINBOW_PALETTE[(i + s) % RAINBOW_PALETTE.length];
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
       for (let s = 0; s < 6; s++) {
-        const sy = gy + ((s + 0.5) / 6) * gridH + Math.sin(timeSec * 14 + s) * 8;
+        const sy = gy + ((s + 0.5) / 6) * beamH + Math.sin(timeSec * 14 + s) * 8;
         drawStar(ctx, bx + bw * 0.5 + Math.cos(s * 2 + timeSec * 10) * (bw * 0.5), sy, 6 * life + 2, 2.2, 4);
         ctx.fillStyle = '#fffbe0';
         ctx.fill();
@@ -580,51 +903,117 @@
       ctx.restore();
     }
 
-    // Thunder Zap cartoon golden lightning flash across target board
-    if (board.thunderFlashTimer > 0) {
-      const alpha = Math.min(0.85, board.thunderFlashTimer * 1.1);
+    // Thunder Zap cartoon golden lightning bolts crackling down onto stack
+    if (board.thunderFlashTimer > 0 || (board.thunderFx && board.thunderFx.timer > 0)) {
+      const tRem = Math.max(board.thunderFlashTimer || 0, board.thunderFx ? board.thunderFx.timer : 0);
+      const alpha = Math.min(0.92, tRem * 1.15);
+      const flicker = 0.72 + 0.28 * Math.sin(timeSec * 55);
       ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(255, 232, 92, 0.25)';
+      ctx.globalAlpha = alpha * flicker;
+      ctx.fillStyle = 'rgba(255, 232, 92, 0.22)';
       ctx.fillRect(gx, gy, gridW, gridH);
-      ctx.strokeStyle = '#ffe45c';
-      ctx.lineWidth = 4;
-      ctx.shadowColor = '#ffae00';
-      ctx.shadowBlur = 14;
+      const boltCols = [0.28, 0.56, 0.78];
+      for (let b = 0; b < boltCols.length; b++) {
+        const bx0 = gx + gridW * boltCols[b];
+        const jit = Math.sin(timeSec * 40 + b * 3.1) * 6;
+        ctx.strokeStyle = '#ffae00';
+        ctx.lineWidth = b === 1 ? 6 : 4;
+        ctx.shadowColor = '#ffe45c';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.moveTo(bx0, gy);
+        ctx.lineTo(bx0 - 16 + jit, gy + gridH * 0.26);
+        ctx.lineTo(bx0 + 12 - jit, gy + gridH * 0.34);
+        ctx.lineTo(bx0 - 14 + jit, gy + gridH * 0.66);
+        ctx.lineTo(bx0 + 10, gy + gridH * 0.88);
+        ctx.stroke();
+        ctx.strokeStyle = '#fffbe0';
+        ctx.lineWidth = b === 1 ? 2.6 : 1.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Mirror Flip / Rainbow Colour-Swap sparkling sheen sweeping across board
+    if (board.mirrorSheenTimer > 0) {
+      const mp = 1 - board.mirrorSheenTimer / (board.mirrorSheenMax || 0.65);
+      const sweepX = gx - gridW * 0.35 + mp * (gridW * 1.7);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - Math.abs(mp - 0.5) * 1.6);
+      const mGrad = ctx.createLinearGradient(sweepX - 36, gy, sweepX + 36, gy + gridH * 0.45);
+      if (board.mirrorSheenKid) {
+        mGrad.addColorStop(0, 'rgba(255, 117, 151, 0)');
+        mGrad.addColorStop(0.28, 'rgba(255, 217, 74, 0.72)');
+        mGrad.addColorStop(0.5, 'rgba(108, 224, 119, 0.82)');
+        mGrad.addColorStop(0.72, 'rgba(79, 210, 255, 0.72)');
+        mGrad.addColorStop(1, 'rgba(194, 125, 255, 0)');
+      } else {
+        mGrad.addColorStop(0, 'rgba(211, 155, 255, 0)');
+        mGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.88)');
+        mGrad.addColorStop(0.65, 'rgba(211, 155, 255, 0.75)');
+        mGrad.addColorStop(1, 'rgba(211, 155, 255, 0)');
+      }
+      ctx.fillStyle = mGrad;
       ctx.beginPath();
-      ctx.moveTo(gx + gridW * 0.55, gy);
-      ctx.lineTo(gx + gridW * 0.36, gy + gridH * 0.35);
-      ctx.lineTo(gx + gridW * 0.58, gy + gridH * 0.42);
-      ctx.lineTo(gx + gridW * 0.32, gy + gridH * 0.85);
-      ctx.stroke();
+      ctx.moveTo(sweepX - 28, gy);
+      ctx.lineTo(sweepX + 28, gy);
+      ctx.lineTo(sweepX - 18, gy + gridH);
+      ctx.lineTo(sweepX - 74, gy + gridH);
+      ctx.closePath();
+      ctx.fill();
+      for (let s = 0; s < 5; s++) {
+        const sy = gy + ((s + 0.5) / 5) * gridH;
+        const sx = sweepX - (s / 5) * 44;
+        drawStar(ctx, sx, sy, 7, 2.5, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }
       ctx.restore();
     }
 
     ctx.restore(); // End inner grid clip (and mirror transform)
 
-    // Slime Splat wobbly patch over small corner (Kid: smaller & translucent!)
+    // Slime Splat wobbly patch over corner blocks with impact squash & animated jelly drips
     if (board.slimeSplatTimer > 0) {
       const isKid = board.slimeSplatKid;
-      const sw = cell * (isKid ? 3.1 : 4.2);
-      const sh = cell * (isKid ? 3.1 : 5.0);
-      const sx = board.slimeCorner === 'left' ? gx + cell * 0.4 : gx + gridW - sw - cell * 0.4;
+      const maxT = board.slimeSplatMax || 3.5;
+      const elapsed = Math.max(0, maxT - board.slimeSplatTimer);
+      const sw = cell * (isKid ? 3.2 : 4.4);
+      const sh = cell * (isKid ? 3.2 : 5.1);
+      const sx = board.slimeCorner === 'left' ? gx + cell * 0.35 : gx + gridW - sw - cell * 0.35;
       const sy = gy + cell * 2.0;
-      const wob = Math.sin(timeSec * 6.5) * 2.5;
+      const wob = Math.sin(timeSec * 6.8) * 2.6;
+      const imp = board.slimeImpactTimer > 0 ? board.slimeImpactTimer / 0.44 : 0;
+      const scaleX = 1 + Math.sin(imp * Math.PI) * 0.28;
+      const scaleY = 1 - Math.sin(imp * Math.PI) * 0.22;
+      const dripLen = Math.min(cell * 1.45, elapsed * cell * 0.42);
+      const fadeOut = board.slimeSplatTimer < 0.45 ? board.slimeSplatTimer / 0.45 : 1;
+      const slimeCol = board.slimeColour || '#6ce058';
+
       ctx.save();
-      ctx.globalAlpha = isKid ? 0.52 : 0.84;
+      ctx.globalAlpha = (isKid ? 0.56 : 0.88) * fadeOut;
+      ctx.translate(sx + sw * 0.5, sy + sh * 0.45);
+      ctx.scale(scaleX, scaleY);
+      ctx.translate(-(sx + sw * 0.5), -(sy + sh * 0.45));
+
       ctx.beginPath();
-      ctx.ellipse(sx + sw * 0.5, sy + sh * 0.44, sw * 0.48 + wob, sh * 0.42 - wob * 0.5, 0, 0, Math.PI * 2);
-      ctx.ellipse(sx + sw * 0.25, sy + sh * 0.72, sw * 0.22, sh * 0.24, 0, 0, Math.PI * 2);
-      ctx.ellipse(sx + sw * 0.72, sy + sh * 0.76, sw * 0.18, sh * 0.22, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#6ce058';
+      ctx.ellipse(sx + sw * 0.5, sy + sh * 0.42, sw * 0.49 + wob, sh * 0.41 - wob * 0.45, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + sw * 0.24, sy + sh * 0.70 + dripLen * 0.35, sw * 0.19, sh * 0.22 + dripLen * 0.28, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + sw * 0.54, sy + sh * 0.76 + dripLen * 0.55, sw * 0.16, sh * 0.20 + dripLen * 0.35, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx + sw * 0.78, sy + sh * 0.68 + dripLen * 0.25, sw * 0.15, sh * 0.19 + dripLen * 0.22, 0, 0, Math.PI * 2);
+      ctx.fillStyle = slimeCol;
       ctx.fill();
       ctx.lineWidth = 2.2;
       ctx.strokeStyle = OUTLINE;
       ctx.stroke();
-      // Cute glossy shine
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+
+      // Glossy cartoon jelly shine
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
       ctx.beginPath();
-      ctx.ellipse(sx + sw * 0.36, sy + sh * 0.28, sw * 0.14, sh * 0.08, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(sx + sw * 0.35, sy + sh * 0.26, sw * 0.15, sh * 0.08, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx + sw * 0.24, sy + sh * 0.74 + dripLen * 0.42, 2.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -641,16 +1030,61 @@
       ctx.restore();
     }
 
-    // Bubble Shield shimmering rim
+    // Bubble Shield: glossy rainbow soap bubble expanding around wooden board + sparkle pop on block
     if (board.bubbleShield || player.shieldPopTimer > 0) {
       const pop = player.shieldPopTimer > 0;
+      const cx0 = fx + fw / 2;
+      const cy0 = fy + fh / 2;
       ctx.save();
-      roundRectPath(ctx, fx - 2, fy - 2, fw + 4, fh + 4, 15);
-      ctx.lineWidth = pop ? 5 : 3.5;
-      ctx.strokeStyle = pop ? 'rgba(255, 255, 255, 0.9)' : 'rgba(116, 228, 255, 0.9)';
-      ctx.shadowColor = '#5cd6ff';
-      ctx.shadowBlur = 12;
-      ctx.stroke();
+      if (pop) {
+        const pp = 1 - player.shieldPopTimer / 0.85;
+        ctx.globalAlpha = Math.max(0, 1 - pp);
+        roundRectPath(ctx, fx - 4 - pp * 16, fy - 4 - pp * 16, fw + 8 + pp * 32, fh + 8 + pp * 32, 20);
+        ctx.lineWidth = Math.max(1.5, 6 * (1 - pp));
+        ctx.strokeStyle = '#fffbe0';
+        ctx.shadowColor = '#5cd6ff';
+        ctx.shadowBlur = 18;
+        ctx.stroke();
+        // Rainbow sparkle burst ring
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 + pp * 1.1;
+          const rx = (fw * 0.52 + pp * 24) * Math.cos(a);
+          const ry = (fh * 0.52 + pp * 24) * Math.sin(a);
+          drawStar(ctx, cx0 + rx, cy0 + ry, 7 * (1 - pp * 0.4), 2.8, 4);
+          ctx.fillStyle = RAINBOW_PALETTE[k % RAINBOW_PALETTE.length];
+          ctx.fill();
+        }
+      } else {
+        const exp = board.bubbleExpandTimer > 0
+          ? 1 - board.bubbleExpandTimer / (board.bubbleExpandMax || 0.52)
+          : 1;
+        const scale = exp < 1 ? (0.45 + Math.sin(exp * Math.PI * 0.62) * 0.62) : (1 + Math.sin(timeSec * 3.2) * 0.008);
+        ctx.translate(cx0, cy0);
+        ctx.scale(scale, scale);
+        ctx.translate(-cx0, -cy0);
+        const bGrad = ctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
+        bGrad.addColorStop(0, 'rgba(130, 234, 255, 0.92)');
+        bGrad.addColorStop(0.35, 'rgba(255, 180, 238, 0.92)');
+        bGrad.addColorStop(0.7, 'rgba(255, 238, 152, 0.92)');
+        bGrad.addColorStop(1, 'rgba(116, 228, 255, 0.95)');
+        roundRectPath(ctx, fx - 3, fy - 3, fw + 6, fh + 6, 16);
+        ctx.fillStyle = 'rgba(165, 238, 255, 0.09)';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = bGrad;
+        ctx.shadowColor = '#5cd6ff';
+        ctx.shadowBlur = 14;
+        ctx.stroke();
+        // Specular soap-bubble sheen arc at top-left
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(fx + 10, fy + 2);
+        ctx.quadraticCurveTo(fx + fw * 0.25, fy - 2, fx + fw * 0.44, fy + 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -808,24 +1242,41 @@
     return maxX - minX + 1;
   }
 
-  function drawGiftBox(ctx, cx, cy, size, widthClue) {
-    const bx = cx - size / 2;
-    const by = cy - size / 2;
+  function drawGiftBox(ctx, cx, cy, size, widthClue, popScale) {
+    const sc = popScale || 1;
+    const bx = -size / 2;
+    const by = -size / 2;
     ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sc, sc);
     roundRectPath(ctx, bx, by, size, size, 6);
     ctx.fillStyle = '#ffd1e8';
     ctx.fill();
     ctx.fillStyle = '#ff6b9d';
-    ctx.fillRect(cx - size * 0.11, by, size * 0.22, size);
-    ctx.fillRect(bx, cy - size * 0.11, size, size * 0.22);
+    ctx.fillRect(-size * 0.11, by, size * 0.22, size);
+    ctx.fillRect(bx, -size * 0.11, size, size * 0.22);
     ctx.lineWidth = 1.8;
     ctx.strokeStyle = OUTLINE;
     roundRectPath(ctx, bx, by, size, size, 6);
     ctx.stroke();
 
+    // Cute pink ribbon bow perched on top
+    ctx.fillStyle = '#ff7096';
+    ctx.beginPath();
+    ctx.ellipse(-size * 0.18, by - 1, size * 0.18, size * 0.11, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(size * 0.18, by - 1, size * 0.18, size * 0.11, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, by, size * 0.08, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffe052';
+    ctx.fill();
+    ctx.stroke();
+
     if (widthClue > 0) {
       for (let i = 0; i < widthClue; i++) {
-        const dx = cx + (i - (widthClue - 1) / 2) * 8;
+        const dx = (i - (widthClue - 1) / 2) * 8;
         drawStar(ctx, dx, by + size + 7, 3.8, 1.6, 4);
         ctx.fillStyle = '#ffe052';
         ctx.fill();
@@ -846,6 +1297,12 @@
 
     const slotH = h / 3;
     const cell = Math.max(8, Math.min(13, Math.floor(Math.min(w * 0.22, slotH * 0.26))));
+    const ribPopT = board.mysteryRibbonPopTimer > 0
+      ? 1 - board.mysteryRibbonPopTimer / (board.mysteryRibbonPopMax || 0.58)
+      : 1;
+    const ribScale = ribPopT < 1
+      ? (ribPopT < 0.35 ? 0.55 + (ribPopT / 0.35) * 0.65 : 1.2 - ((ribPopT - 0.35) / 0.65) * 0.2)
+      : 1;
 
     for (let i = 0; i < 3; i++) {
       const type = board.nextQueue[i];
@@ -854,29 +1311,103 @@
       const wrapped = i < (board.mysteryRibbonRemaining || 0);
       if (wrapped) {
         const clue = board.mysteryRibbonKid ? getPieceWidth(type) : 0;
-        drawGiftBox(ctx, w / 2, cy - (clue ? 3 : 0), Math.min(w * 0.62, slotH * 0.62), clue);
+        drawGiftBox(ctx, w / 2, cy - (clue ? 3 : 0), Math.min(w * 0.62, slotH * 0.62), clue, ribScale);
+        if (ribPopT < 0.85) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - ribPopT / 0.85);
+          for (let s = 0; s < 4; s++) {
+            const a = (s * Math.PI) / 2 + ribPopT * 2.5;
+            drawStar(ctx, w / 2 + Math.cos(a) * (12 + ribPopT * 14), cy + Math.sin(a) * (10 + ribPopT * 12), 4.5, 1.8, 4);
+            ctx.fillStyle = s % 2 === 0 ? '#ff7096' : '#ffe45c';
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       } else {
         const rot = i === 0 ? (board.nextInitialRot || 0) : 0;
         drawMiniPiece(ctx, type, w / 2, cy, cell, rot);
       }
     }
 
-    // Frost Lock icy overlay
+    // Giggle Twist (Kid mode): cheeky dizzy stars swirling around top NEXT piece
+    if (board.giggleTwistFx && board.giggleTwistFx.mode === 'next') {
+      const gp = 1 - board.giggleTwistFx.timer / board.giggleTwistFx.maxTimer;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - gp * 0.8);
+      for (let s = 0; s < 4; s++) {
+        const a = gp * Math.PI * 4.5 + (s * Math.PI) / 2;
+        drawStar(ctx, w / 2 + Math.cos(a) * 18, slotH * 0.5 + Math.sin(a) * 10, 5, 2, 4);
+        ctx.fillStyle = s % 2 === 0 ? '#ffe45c' : '#ff8ad4';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Frost Lock: shimmering blue frost creeping across NEXT box with glossy ice crystals & drifting snowflakes
     if (board.frostLockTimer > 0) {
+      const maxT = board.frostLockMax || 4.0;
+      const elapsed = Math.max(0, maxT - board.frostLockTimer);
+      const creepIn = Math.min(1, elapsed / 0.42);
+      const meltOut = board.frostLockTimer < 0.45 ? board.frostLockTimer / 0.45 : 1;
+      const cover = creepIn * meltOut;
+
       ctx.save();
       roundRectPath(ctx, 2, 2, w - 4, h - 4, 9);
-      ctx.fillStyle = board.frostLockKid
-        ? 'rgba(155, 232, 255, 0.42)'
-        : 'rgba(128, 222, 255, 0.84)';
-      ctx.fill();
+      ctx.clip();
+      const iceGrad = ctx.createLinearGradient(0, 0, w, h);
+      iceGrad.addColorStop(0, board.frostLockKid ? 'rgba(175, 240, 255, 0.54)' : 'rgba(155, 234, 255, 0.88)');
+      iceGrad.addColorStop(0.5, board.frostLockKid ? 'rgba(128, 222, 255, 0.44)' : 'rgba(104, 208, 255, 0.82)');
+      iceGrad.addColorStop(1, board.frostLockKid ? 'rgba(195, 245, 255, 0.56)' : 'rgba(170, 238, 255, 0.9)');
+      ctx.globalAlpha = cover;
+      ctx.fillStyle = iceGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Creeping glossy ice crystal facets & top icicles
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+      const icicles = 5;
+      for (let k = 0; k < icicles; k++) {
+        const ix = 6 + (k / icicles) * (w - 12);
+        const ih = (10 + (k % 3) * 6) * cover;
+        ctx.beginPath();
+        ctx.moveTo(ix, 2);
+        ctx.lineTo(ix + 8, 2);
+        ctx.lineTo(ix + 4, 2 + ih);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Diagonal ice sheen lines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.lineWidth = 2;
-      ctx.strokeStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.15, h * 0.12);
+      ctx.lineTo(w * 0.62, h * 0.34);
+      ctx.moveTo(w * 0.28, h * 0.68);
+      ctx.lineTo(w * 0.82, h * 0.86);
       ctx.stroke();
+
+      // Drifting snowflakes inside the ice
+      for (let f = 0; f < 5; f++) {
+        const fx = ((f * 23 + Math.sin(timeSec * 2.4 + f) * 8) % (w - 10)) + 5;
+        const fy = ((f * 29 + timeSec * 18) % (h - 10)) + 5;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.2 + (f % 2), 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }
+
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 18px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('❄️', w / 2, h / 2 + Math.sin(timeSec * 5) * 3);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = cover;
+      roundRectPath(ctx, 2, 2, w - 4, h - 4, 9);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -1031,6 +1562,65 @@
       }
     }
 
+    const board = player.board;
+    if (board.meteorFx && board.meteorFx.timer > 0) {
+      const mp = 1 - board.meteorFx.timer / board.meteorFx.maxTimer;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - mp);
+      ctx.fillStyle = 'rgba(255, 138, 71, 0.45)';
+      ctx.fillRect(ox, oy, gw, gh);
+      ctx.beginPath();
+      ctx.arc(ox + gw * 0.5, oy + gh * 0.55, gw * (0.2 + mp * 0.5), 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffe45c';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (board.thunderFlashTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.85, board.thunderFlashTimer * 1.2);
+      ctx.strokeStyle = '#ffe45c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ox + gw * 0.55, oy);
+      ctx.lineTo(ox + gw * 0.35, oy + gh * 0.45);
+      ctx.lineTo(ox + gw * 0.65, oy + gh * 0.52);
+      ctx.lineTo(ox + gw * 0.42, oy + gh);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (board.slimeSplatTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = board.slimeColour || '#6ce058';
+      ctx.beginPath();
+      ctx.arc(ox + gw * (board.slimeCorner === 'left' ? 0.3 : 0.7), oy + gh * 0.32, gw * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (board.frostLockTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#8ce2ff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ox, oy, gw, gh);
+      ctx.restore();
+    }
+    if (board.mirrorFlipTimer > 0 || board.mirrorSheenTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#d39bff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ox, oy, gw, gh);
+      ctx.restore();
+    }
+    if (board.bubbleShield) {
+      ctx.save();
+      ctx.strokeStyle = '#74e4ff';
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, ox - 1, oy - 1, gw + 2, gh + 2, 4);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (player.ko) {
       ctx.fillStyle = 'rgba(30, 18, 36, 0.62)';
       ctx.fillRect(ox, oy, gw, gh);
@@ -1045,14 +1635,14 @@
     }
   }
 
-  function renderSpellArcs(canvas, spellArcs, impactBursts, flyingCoins, anchors, timeSec) {
+  function renderSpellArcs(canvas, spellArcs, impactBursts, flyingCoins, anchors, timeSec, extraFx) {
     const info = prepCanvas(canvas);
     if (!info) return;
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
     if (!anchors) return;
 
-    // 1. Brighter curved flying spell arcs
+    // 1. Brighter curved flying spell arcs & Slime King lobbed turquoise slime blobs
     if (spellArcs && spellArcs.length) {
       for (let i = 0; i < spellArcs.length; i++) {
         const arc = spellArcs[i];
@@ -1061,12 +1651,13 @@
         if (!from || !to) continue;
 
         const t = Math.max(0, Math.min(1, arc.timer / arc.duration));
+        const isSlimeBlob = arc.kind === 'slime_blob';
         const horizSpan = Math.abs(to.x - from.x);
         const curveSwing = arc.isBoomerang
           ? (from.x <= to.x ? -118 : 118)
-          : (horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42));
+          : (isSlimeBlob ? (from.x <= to.x ? 26 : -26) : (horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42)));
         const midX = (from.x + to.x) / 2 + curveSwing;
-        const midY = Math.min(from.y, to.y) - (arc.isBoomerang ? 84 : 58);
+        const midY = isSlimeBlob ? (Math.min(from.y, to.y) - 24) : (Math.min(from.y, to.y) - (arc.isBoomerang ? 84 : 58));
 
         const pointAt = (u) => {
           const inv = 1 - u;
@@ -1076,8 +1667,37 @@
           };
         };
 
-        // Bright double-core glowing trail segments
         ctx.save();
+        if (isSlimeBlob) {
+          // Glowing turquoise slime blob lobbed straight down from Slime King!
+          const cur = pointAt(t);
+          for (let d = 1; d <= 5; d++) {
+            const dp = pointAt(Math.max(0, t - d * 0.065));
+            ctx.beginPath();
+            ctx.arc(dp.x + Math.sin(timeSec * 14 + d) * 4, dp.y, Math.max(2.5, 9 - d * 1.4), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(77, 230, 200, 0.72)';
+            ctx.fill();
+          }
+          const wob = Math.sin(timeSec * 18 + i) * 2.4;
+          ctx.shadowColor = '#4de6c8';
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.ellipse(cur.x, cur.y, 16 + wob, 13.5 - wob * 0.6, 0, 0, Math.PI * 2);
+          ctx.fillStyle = '#4de6c8';
+          ctx.fill();
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+          ctx.beginPath();
+          ctx.ellipse(cur.x - 5, cur.y - 4, 4.5, 2.4, -0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+
+        // Bright double-core glowing trail segments
         ctx.lineCap = 'round';
         for (let s = 0; s < 8; s++) {
           const u0 = Math.max(0, t - (s + 1) * 0.048);
@@ -1204,6 +1824,81 @@
         ctx.restore();
       }
     }
+
+    // 4. Slime King turquoise jelly splash droplets on hit
+    const bossPt = anchors.boss;
+    if (extraFx && extraFx.bossSplashParticles && extraFx.bossSplashParticles.length && bossPt) {
+      for (let i = 0; i < extraFx.bossSplashParticles.length; i++) {
+        const sp = extraFx.bossSplashParticles[i];
+        const t = Math.max(0, Math.min(1, sp.timer / sp.duration));
+        const px = bossPt.x + sp.vx * sp.timer;
+        const py = bossPt.y + sp.vy * sp.timer + 120 * sp.timer * sp.timer;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - t);
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(1.8, sp.r * (1 - t * 0.35)), 0, Math.PI * 2);
+        ctx.fillStyle = sp.colour || '#4de6c8';
+        ctx.fill();
+        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 5. Chunky floating Boss damage numbers ("-10!", "-25!") above Slime King's HP bar
+    const hpPt = anchors.bossHp || bossPt;
+    if (extraFx && extraFx.bossDamagePopups && extraFx.bossDamagePopups.length && hpPt) {
+      for (let i = 0; i < extraFx.bossDamagePopups.length; i++) {
+        const dp = extraFx.bossDamagePopups[i];
+        const t = Math.max(0, Math.min(1, dp.timer / dp.duration));
+        const popScale = t < 0.16 ? 0.55 + (t / 0.16) * 0.65 : (t < 0.32 ? 1.2 - ((t - 0.16) / 0.16) * 0.2 : 1.0);
+        const alpha = t > 0.7 ? Math.max(0, 1 - (t - 0.7) / 0.3) : 1;
+        const px = hpPt.x + (dp.dx || 0);
+        const py = Math.max(22, hpPt.y - 6 - t * 34);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(px, py);
+        ctx.scale(popScale, popScale);
+        const fSize = dp.big ? 24 : 19;
+        ctx.font = `900 ${fSize}px "Trebuchet MS", "Nunito", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = OUTLINE;
+        ctx.strokeText(dp.text, 0, 0);
+        ctx.fillStyle = dp.colour || '#ffe45c';
+        ctx.fillText(dp.text, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // 6. Victory Pop stars & colourful confetti burst when Slime King is defeated
+    if (extraFx && extraFx.victoryConfetti && extraFx.victoryConfetti.length) {
+      const origin = bossPt || { x: w / 2, y: h * 0.22 };
+      for (let i = 0; i < extraFx.victoryConfetti.length; i++) {
+        const cf = extraFx.victoryConfetti[i];
+        const t = Math.max(0, Math.min(1, cf.timer / cf.duration));
+        const px = origin.x + cf.vx * cf.timer;
+        const py = origin.y + cf.vy * cf.timer + 110 * cf.timer * cf.timer;
+        ctx.save();
+        ctx.globalAlpha = t > 0.75 ? Math.max(0, 1 - (t - 0.75) / 0.25) : 1;
+        ctx.translate(px, py);
+        ctx.rotate(cf.rot + cf.vrot * cf.timer);
+        ctx.fillStyle = cf.colour;
+        if (cf.isStar) {
+          drawStar(ctx, 0, 0, cf.size, cf.size * 0.45, 5);
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+        } else {
+          ctx.fillRect(-cf.size * 0.5, -cf.size * 0.3, cf.size, cf.size * 0.6);
+        }
+        ctx.restore();
+      }
+    }
   }
 
   function renderSkillCutIn(canvas, match, localId, assets, timeSec) {
@@ -1239,11 +1934,11 @@
     ctx.fillStyle = 'rgba(28, 15, 42, 0.42)';
     ctx.fillRect(0, 0, w, h);
 
-    // Dynamic diagonal comic speed ribbon behind the cut-in
+    // Dynamic diagonal comic speed ribbon with streaming motion lines
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-0.07);
-    const stripH = isDesktop ? 154 : 132;
+    const stripH = isDesktop ? 158 : 136;
     const stripGrad = ctx.createLinearGradient(-w * 0.6, 0, w * 0.6, 0);
     stripGrad.addColorStop(0, 'rgba(255, 249, 230, 0.15)');
     stripGrad.addColorStop(0.25, cutIn.colour || '#ffd94a');
@@ -1251,6 +1946,18 @@
     stripGrad.addColorStop(1, 'rgba(255, 249, 230, 0.15)');
     ctx.fillStyle = stripGrad;
     ctx.fillRect(-w * 0.65, -stripH / 2, w * 1.3, stripH);
+    // Streaming white speed lines so the cut-in is always alive and kinetic!
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.lineCap = 'round';
+    for (let l = 0; l < 9; l++) {
+      const ly = -stripH * 0.42 + (l / 8) * stripH * 0.84;
+      const speedOffset = ((t * 520 + l * 97) % (w * 1.2)) - w * 0.6;
+      ctx.lineWidth = l % 2 === 0 ? 3 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(speedOffset, ly);
+      ctx.lineTo(speedOffset + (isDesktop ? 95 : 64), ly);
+      ctx.stroke();
+    }
     ctx.lineWidth = 4;
     ctx.strokeStyle = OUTLINE;
     ctx.beginPath();
@@ -1261,102 +1968,52 @@
     ctx.stroke();
     ctx.restore();
 
-    // Caster's Pet zooming up large & swooping
+    // Lively animated Pet swoop-in with squash-and-stretch bounce + zooming painted spell art for ALL 8 skills!
     const petImg = assets && (assets[`${cutIn.petId}_atk`] || assets[`${cutIn.petId}_idle`]);
     const propImg = cutIn.fxAsset && assets ? assets[cutIn.fxAsset] : null;
-    const spriteSize = isDesktop ? 168 : 132;
+    const spriteSize = isDesktop ? 172 : 134;
 
-    if (cutIn.isOffensive) {
-      // Phase 1 (0..0.52): Pet zooms in from left & swoops right; Phase 2 (0.35..1): Spell prop bursts large!
-      const petPhase = Math.min(1, t / 0.55);
-      const petX = cx - (isDesktop ? 140 : 88) + petPhase * (isDesktop ? 64 : 34);
-      const petY = cy + 8 + Math.sin(t * 14) * 5;
-      const petScale = 0.72 + Math.sin(petPhase * Math.PI * 0.65) * 0.36;
-      if (petImg) {
-        ctx.save();
-        ctx.translate(petX, petY);
-        ctx.scale(petScale, petScale);
-        ctx.shadowColor = 'rgba(255, 240, 160, 0.85)';
-        ctx.shadowBlur = 16;
-        ctx.drawImage(petImg, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
-        ctx.restore();
-      }
+    const enterT = Math.min(1, t / 0.28);
+    const enterEase = 1 - Math.pow(1 - enterT, 3);
+    const exitT = t > 0.78 ? (t - 0.78) / 0.22 : 0;
+    const petBounce = Math.sin(t * Math.PI * 3.5);
+    const petX = cx - (isDesktop ? 155 : 102) + enterEase * (isDesktop ? 76 : 44) + exitT * (isDesktop ? 36 : 20);
+    const petY = cy + 6 - Math.abs(petBounce) * 10;
+    const petScaleX = (0.72 + enterEase * 0.34) * (1 + petBounce * 0.055);
+    const petScaleY = (0.72 + enterEase * 0.34) * (1 - petBounce * 0.055);
+    const petTilt = (1 - enterEase) * -0.24 + Math.sin(t * 14) * 0.06;
 
-      const propT = Math.max(0, Math.min(1, (t - 0.16) / 0.45));
-      const propScale = propT > 0 ? (0.45 + Math.sin(propT * Math.PI * 0.65) * 0.72) : 0;
-      const propX = cx + (isDesktop ? 105 : 68);
-      const propY = cy - 4 + Math.cos(t * 18) * 4;
-      if (propImg && propScale > 0.05) {
-        ctx.save();
-        ctx.translate(propX, propY);
-        ctx.scale(propScale, propScale);
-        ctx.shadowColor = cutIn.colour || '#ffd94a';
-        ctx.shadowBlur = 22;
-        ctx.drawImage(propImg, -spriteSize * 0.55, -spriteSize * 0.55, spriteSize * 1.1, spriteSize * 1.1);
-        ctx.restore();
-      } else if (cutIn.skillId === 'slime_splat' && propScale > 0.05) {
-        // Bouncy cartoon green slime splash
-        ctx.save();
-        ctx.translate(propX, propY);
-        ctx.scale(propScale, propScale);
-        ctx.fillStyle = '#6ce058';
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 44, 36, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        for (let d = 0; d < 5; d++) {
-          const a = (d * Math.PI * 2) / 5 + t * 2;
-          ctx.beginPath();
-          ctx.arc(Math.cos(a) * 52, Math.sin(a) * 44, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-    } else {
-      // Defensive Skills: Pet swoops across with Rainbow Wand, Bubble Shield, or Golden 1x1!
-      const petX = cx - (isDesktop ? 76 : 54) + Math.sin(t * Math.PI) * 26;
-      const petY = cy + 6;
-      if (petImg) {
-        ctx.save();
-        ctx.translate(petX, petY);
-        ctx.scale(1.04, 1.04);
-        ctx.shadowColor = '#fff6b8';
-        ctx.shadowBlur = 16;
-        ctx.drawImage(petImg, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
-        ctx.restore();
-      }
-      const propX = cx + (isDesktop ? 88 : 58);
-      const propY = cy - 4;
-      if (propImg) {
-        ctx.save();
-        ctx.translate(propX, propY);
-        ctx.rotate(Math.sin(t * 10) * 0.16);
-        ctx.shadowColor = '#fff4a8';
-        ctx.shadowBlur = 20;
-        ctx.drawImage(propImg, -spriteSize * 0.52, -spriteSize * 0.52, spriteSize * 1.04, spriteSize * 1.04);
-        ctx.restore();
-      } else if (cutIn.skillId === 'bubble_shield') {
-        ctx.save();
-        ctx.translate(propX, propY);
-        ctx.beginPath();
-        ctx.arc(0, 0, 48 + Math.sin(t * 10) * 4, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(116, 228, 255, 0.45)';
-        ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = '#ffffff';
-        ctx.shadowColor = '#5cd6ff';
-        ctx.shadowBlur = 18;
-        ctx.stroke();
-        ctx.restore();
-      } else if (cutIn.skillId === 'golden_drop') {
-        ctx.save();
-        ctx.translate(propX - 32, propY - 32);
-        drawBlock(ctx, 0, 0, 64, C.PIECES.H1, {});
-        ctx.restore();
-      }
+    if (petImg) {
+      ctx.save();
+      ctx.translate(petX, petY);
+      ctx.rotate(petTilt);
+      ctx.scale(petScaleX, petScaleY);
+      ctx.shadowColor = 'rgba(255, 240, 160, 0.88)';
+      ctx.shadowBlur = 18;
+      ctx.drawImage(petImg, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
+      ctx.restore();
+    }
+
+    // Painted spell art zooms in with energetic sparkle sweep across the banner!
+    const propT = Math.max(0, Math.min(1, (t - 0.1) / 0.38));
+    const propElastic = propT < 1 ? (1 - Math.pow(1 - propT, 3)) * (1 + Math.sin(propT * Math.PI) * 0.22) : 1;
+    const propPulse = 1 + Math.sin(t * 16) * 0.05;
+    const propScale = propT > 0 ? Math.max(0.05, propElastic * propPulse * (1 + exitT * 0.18)) : 0;
+    const propX = cx + (isDesktop ? 55 : 32) + propT * (isDesktop ? 62 : 40) + exitT * (isDesktop ? 42 : 26);
+    const propY = cy - 4 + Math.cos(t * 15) * 6;
+    const propRot = cutIn.skillId === 'bubble_shield'
+      ? Math.sin(t * 10) * 0.08
+      : (cutIn.skillId === 'golden_drop' ? Math.sin(t * 12) * 0.14 : Math.sin(t * 14) * 0.12 - (1 - propT) * 0.25);
+
+    if (propImg && propScale > 0.05) {
+      ctx.save();
+      ctx.translate(propX, propY);
+      ctx.rotate(propRot);
+      ctx.scale(propScale, propScale);
+      ctx.shadowColor = cutIn.colour || '#ffd94a';
+      ctx.shadowBlur = 24;
+      ctx.drawImage(propImg, -spriteSize * 0.56, -spriteSize * 0.56, spriteSize * 1.12, spriteSize * 1.12);
+      ctx.restore();
     }
 
     // Sparkling stars around the cut-in

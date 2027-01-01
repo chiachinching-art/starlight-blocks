@@ -854,7 +854,7 @@ input {
 /* TOP ~12%: Co-op Boss Banner (Slime King + HP + Team Hearts + Starlight Zone + Teammates) */
 .boss-banner {
   order: 1;
-  flex: 0 0 clamp(76px, 11.5dvh, 98px);
+  flex: 0 0 clamp(78px, 11.8dvh, 100px);
   display: flex;
   align-items: stretch;
   gap: 5px;
@@ -864,7 +864,7 @@ input {
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(255, 250, 232, 0.96) 0%, rgba(235, 248, 238, 0.95) 100%);
   box-shadow: 0 3px 0 rgba(76, 43, 26, 0.48);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .boss-top-main {
@@ -872,37 +872,115 @@ input {
   min-inline-size: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .boss-sprite-wrap {
-  flex: 0 0 54px;
-  inline-size: 54px;
-  block-size: 54px;
+  position: relative;
+  flex: 0 0 60px;
+  inline-size: 60px;
+  block-size: 60px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
-  background: radial-gradient(circle, rgba(162, 244, 212, 0.55) 0%, rgba(76, 178, 162, 0.16) 100%);
+  border-radius: 13px;
+  background: radial-gradient(circle, rgba(255, 250, 232, 0.92) 0%, rgba(162, 244, 212, 0.32) 100%);
+  transition: box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .boss-sprite-img {
-  inline-size: 50px;
-  block-size: 50px;
+  inline-size: 56px;
+  block-size: 56px;
   object-fit: contain;
+  transform-origin: center bottom;
+}
+
+.boss-speech-bubble {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border: 2px solid var(--outline);
+  border-radius: 99px;
+  background: #fff9e6;
+  color: var(--outline);
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(76, 43, 26, 0.35);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.boss-sprite-wrap.boss-telegraphing {
+  background: radial-gradient(circle, rgba(255, 230, 128, 0.9) 0%, rgba(255, 168, 56, 0.45) 100%);
+  box-shadow: 0 0 14px rgba(255, 178, 56, 0.85);
+}
+
+.boss-sprite-wrap.boss-enraged {
+  box-shadow: 0 0 12px rgba(255, 196, 68, 0.78);
+}
+
+.boss-sprite-wrap.boss-defeated .boss-sprite-img {
+  opacity: 0.25;
+  transform: scale(1.25);
+  transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .boss-sprite-img {
+    animation: bossIdleBounce 1.45s ease-in-out infinite;
+  }
+  .boss-sprite-wrap.boss-enraged .boss-sprite-img {
+    animation: bossEnragedBounce 0.78s ease-in-out infinite;
+  }
+  .boss-sprite-wrap.boss-telegraphing .boss-sprite-img {
+    animation: bossTelegraphShake 0.36s ease-in-out infinite;
+  }
+  .boss-sprite-wrap.boss-attack-lunge .boss-sprite-img {
+    animation: bossAttackLunge 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
   .boss-sprite-wrap.boss-hit-wobble {
     animation: bossHitWobble 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
   }
+  .boss-speech-bubble:not(.hidden) {
+    animation: bossBubblePop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+}
+
+@keyframes bossIdleBounce {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.03, 0.97); }
+  45% { transform: translate3d(0, -4px, 0) scale(0.96, 1.05); }
+  75% { transform: translate3d(0, 1px, 0) scale(1.04, 0.95); }
+}
+
+@keyframes bossEnragedBounce {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.07, 0.93); }
+  45% { transform: translate3d(0, -6px, 0) scale(0.93, 1.09); }
+}
+
+@keyframes bossTelegraphShake {
+  0%, 100% { transform: translate3d(0, -2px, 0) scale(1.12, 1.06) rotate(-3deg); }
+  50% { transform: translate3d(2px, -3px, 0) scale(1.15, 1.03) rotate(3deg); }
+}
+
+@keyframes bossAttackLunge {
+  0% { transform: translate3d(0, -5px, 0) scale(1.15, 0.92); }
+  45% { transform: translate3d(0, 5px, 0) scale(0.94, 1.14); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+
+@keyframes bossBubblePop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.5); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1); }
 }
 
 @keyframes bossHitWobble {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
-  20% { transform: translate3d(-5px, -3px, 0) scale(1.12, 0.9) rotate(-8deg); }
-  50% { transform: translate3d(5px, 2px, 0) scale(0.92, 1.08) rotate(7deg); }
-  75% { transform: translate3d(-3px, 0, 0) scale(1.04, 0.96) rotate(-4deg); }
+  20% { transform: translate3d(-5px, -3px, 0) scale(1.14, 0.88) rotate(-9deg); }
+  50% { transform: translate3d(5px, 2px, 0) scale(0.9, 1.1) rotate(8deg); }
+  75% { transform: translate3d(-3px, 0, 0) scale(1.05, 0.95) rotate(-4deg); }
 }
 
 .boss-info-col {
@@ -1027,11 +1105,11 @@ input {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  padding: 2px 2px;
+  padding: 2px 3px;
   border: 1.8px solid var(--outline);
   border-radius: 9px;
-  background: rgba(255, 250, 232, 0.92);
-  inline-size: 34px;
+  background: rgba(255, 250, 232, 0.94);
+  inline-size: 42px;
 }
 
 .boss-teammate-chip.is-ko {
@@ -1046,12 +1124,16 @@ input {
 }
 
 .boss-teammate-meta {
-  font-size: 7.5px;
+  font-size: 8.5px;
   font-weight: 900;
   white-space: nowrap;
-  max-inline-size: 31px;
+  max-inline-size: 40px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.boss-tm-badge {
+  display: none;
 }
 
 /* TOP ~12%: Roomier 4P Rival Mini-Boards */
@@ -2326,14 +2408,22 @@ input {
   }
 
   .boss-sprite-wrap {
-    flex: 0 0 116px;
-    inline-size: 116px;
-    block-size: 116px;
+    flex: 0 0 128px;
+    inline-size: 128px;
+    block-size: 128px;
+    border-radius: 20px;
+    background: radial-gradient(circle, rgba(255, 251, 236, 0.98) 0%, rgba(255, 243, 212, 0.72) 66%, rgba(244, 235, 206, 0.28) 100%);
   }
 
   .boss-sprite-img {
-    inline-size: 110px;
-    block-size: 110px;
+    inline-size: 122px;
+    block-size: 122px;
+  }
+
+  .boss-speech-bubble {
+    top: -12px;
+    font-size: 12px;
+    padding: 3px 10px;
   }
 
   .boss-info-col {
@@ -2371,6 +2461,10 @@ input {
   .boss-teammate-meta {
     font-size: 11px;
     max-inline-size: 80px;
+  }
+
+  .boss-tm-badge {
+    display: inline;
   }
 }
 

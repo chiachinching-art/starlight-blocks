@@ -457,7 +457,11 @@
             chip.appendChild(cvs);
             const lbl = document.createElement('div');
             lbl.className = 'boss-teammate-meta';
-            lbl.textContent = `${pet.badge} ${tm.name}`;
+            const badgeSpan = document.createElement('span');
+            badgeSpan.className = 'boss-tm-badge';
+            badgeSpan.textContent = `${pet.badge} `;
+            lbl.appendChild(badgeSpan);
+            lbl.appendChild(document.createTextNode(tm.name));
             chip.appendChild(lbl);
             strip.appendChild(chip);
             rivalCanvases.set(tm.id, { card: chip, canvas: cvs, isTeammate: true });
@@ -760,14 +764,32 @@
         const boss = match.boss;
         const spriteImg = el('bossSpriteImg');
         const spriteWrap = el('bossSpriteWrap');
+        const speechEl = el('bossSpeechBubble');
         const isHit = (boss.hitTimer || 0) > 0;
+        const isAttacking = !isHit && (boss.attackPoseTimer || 0) > 0;
+        const isTelegraphing = !isHit && !isAttacking && (boss.telegraphTimer || 0) > 0;
         if (spriteImg) {
-          const wantSrc = isHit ? C.BOSS_CONFIG.slime_king.hitSrc : C.BOSS_CONFIG.slime_king.idleSrc;
+          const wantSrc = isHit
+            ? C.BOSS_CONFIG.slime_king.hitSrc
+            : (isAttacking
+              ? (C.BOSS_CONFIG.slime_king.attackSrc || C.BOSS_CONFIG.slime_king.idleSrc)
+              : C.BOSS_CONFIG.slime_king.idleSrc);
           if (!spriteImg.getAttribute('src') || !spriteImg.getAttribute('src').endsWith(wantSrc)) {
             spriteImg.setAttribute('src', wantSrc);
           }
         }
-        if (spriteWrap) spriteWrap.classList.toggle('boss-hit-wobble', isHit);
+        if (spriteWrap) {
+          spriteWrap.classList.toggle('boss-hit-wobble', isHit);
+          spriteWrap.classList.toggle('boss-attack-lunge', isAttacking);
+          spriteWrap.classList.toggle('boss-telegraphing', isTelegraphing);
+          spriteWrap.classList.toggle('boss-enraged', !!boss.enraged && !boss.defeated);
+          spriteWrap.classList.toggle('boss-defeated', !!boss.defeated);
+        }
+        if (speechEl) {
+          const showBubble = (boss.bubbleTimer || 0) > 0 && !!boss.bubbleText && !boss.defeated;
+          speechEl.classList.toggle('hidden', !showBubble);
+          if (showBubble) speechEl.textContent = boss.bubbleText;
+        }
         const hpPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
         if (el('bossHpFill')) el('bossHpFill').style.width = `${hpPct.toFixed(1)}%`;
         if (el('bossHpText')) el('bossHpText').textContent = `HP ${boss.hp} / ${boss.maxHp}`;
@@ -838,9 +860,13 @@
         });
       }
 
-      // Render curved flying spell arcs, impact bursts & flying gold coins across arena overlay
+      // Render curved flying spell arcs, impact bursts, flying gold coins & Boss FX across arena overlay
       const anchors = computeSpellAnchors(localId);
-      R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, match.impactBursts, match.flyingCoins, anchors, timeSec);
+      R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, match.impactBursts, match.flyingCoins, anchors, timeSec, {
+        bossDamagePopups: match.bossDamagePopups,
+        bossSplashParticles: match.bossSplashParticles,
+        victoryConfetti: match.victoryConfetti,
+      });
       R.renderSkillCutIn(el('cutInCanvas'), match, localId, assets, timeSec);
     }
 
@@ -872,6 +898,11 @@
       if (bossWrap && !el('bossBanner').classList.contains('hidden')) {
         const r = bossWrap.getBoundingClientRect();
         map.boss = { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2 };
+      }
+      const bossHpEl = el('bossHpFill') && el('bossHpFill').parentElement;
+      if (bossHpEl && !el('bossBanner').classList.contains('hidden')) {
+        const r = bossHpEl.getBoundingClientRect();
+        map.bossHp = { x: r.left - base.left + r.width / 2, y: r.top - base.top };
       }
       return map;
     }

@@ -1008,11 +1008,111 @@
           M.dealBossDamage(match, me, 28, { icon: '⭐', colour: '#ff9642' });
           match.boss.hitTimer = 0.7;
         }
+        if (o.withBossHalfHp && match.boss) {
+          const halfNeed = Math.ceil(match.boss.hp - match.boss.maxHp * 0.45);
+          if (halfNeed > 0) M.dealBossDamage(match, me, halfNeed, { icon: '⭐', colour: '#ff9642' });
+          match.boss.hitTimer = 0.7;
+        }
+        if (o.withBossTelegraph && match.boss) {
+          match.boss.telegraphTimer = 2.4;
+          match.boss.attackCounterNeed = 2;
+          match.boss.attackCounterProgress = 0;
+        }
+        if (o.withBossAttack && match.boss) {
+          match.boss.telegraphTimer = 0.04;
+          M.stepMatch(match, 0.08);
+          match.boss.attackPoseTimer = 0.85;
+          if (match.spellArcs.length) {
+            match.spellArcs.forEach((a) => { a.timer = a.duration * 0.52; });
+          }
+        }
         if (o.withStarlightZone && match.mode === 'coop_boss') {
           M.advanceStarlightMeter(match, 100);
         }
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
+    },
+    triggerSkillFxDemo(skillId, onSelf) {
+      if (!match) return { ok: false };
+      const me = M.getPlayer(match, localPlayerId);
+      const sk = C.SKILLS[skillId];
+      if (!me || !sk) return { ok: false };
+      const cutIn = M.spawnSkillCutIn(match, me, skillId, onSelf ? me.id : (match.mode === 'coop_boss' ? 'boss' : 'bot3'));
+      if (cutIn) cutIn.timer = cutIn.duration * 0.42;
+      if (skillId === 'meteor_bump') {
+        me.board.meteorFx = { timer: 0.48, maxTimer: 0.82, targetCol: 5 };
+        me.board.garbageRiseTimer = 0.24;
+        me.board.garbageRiseMax = 0.36;
+        me.board.garbageRiseRows = 2;
+        me.board.garbageRiseStyle = 'meteor';
+        me.board.joltTimer = 0.24;
+      } else if (skillId === 'star_sweep') {
+        B.applyStarSweep(me.board);
+        if (me.board.starSweepFx) me.board.starSweepFx.timer = me.board.starSweepFx.maxTimer * 0.52;
+      } else if (skillId === 'rainbow_beam') {
+        B.applyRainbowBeam(me.board);
+        if (me.board.rainbowBeamFx) me.board.rainbowBeamFx.timer = me.board.rainbowBeamFx.maxTimer * 0.55;
+      } else if (skillId === 'thunder_zap') {
+        me.board.thunderFlashTimer = 0.65;
+        me.board.thunderFx = { timer: 0.65, maxTimer: 0.88 };
+        me.board.joltTimer = 0.25;
+      } else if (skillId === 'frost_lock') {
+        me.board.frostLockTimer = 3.2;
+        me.board.frostLockMax = 4.5;
+        me.board.frostLockKid = false;
+      } else if (skillId === 'bubble_shield') {
+        me.board.bubbleShield = true;
+        me.board.bubbleExpandTimer = 0.26;
+        me.board.bubbleExpandMax = 0.52;
+      } else if (skillId === 'golden_drop') {
+        B.applyGoldenDrop(me.board);
+        if (me.board.goldenDropFx) me.board.goldenDropFx.timer = me.board.goldenDropFx.maxTimer * 0.5;
+      } else if (skillId === 'slime_splat') {
+        me.board.slimeSplatTimer = 3.1;
+        me.board.slimeSplatMax = 4.0;
+        me.board.slimeImpactTimer = 0.22;
+        me.board.slimeColour = '#6ce058';
+        me.board.slimeCorner = 'right';
+      }
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return { ok: true, skillId, cutInActive: match.cutIns.length > 0 };
+    },
+    triggerTrickFxDemo(trickId) {
+      if (!match) return { ok: false };
+      const me = M.getPlayer(match, localPlayerId);
+      if (!me) return { ok: false };
+      match.cutIns = [];
+      if (trickId === 'giggle_twist') {
+        B.applyGiggleTwist(me.board, false);
+        if (me.board.giggleTwistFx) me.board.giggleTwistFx.timer = me.board.giggleTwistFx.maxTimer * 0.55;
+      } else if (trickId === 'mystery_ribbon') {
+        me.board.mysteryRibbonRemaining = 2;
+        me.board.mysteryRibbonKid = false;
+        me.board.mysteryRibbonPopTimer = 0.35;
+        me.board.mysteryRibbonPopMax = 0.58;
+      } else if (trickId === 'magnet_fix') {
+        // Ensure a visible gap so magnet moves blocks
+        me.board.grid[C.TOTAL_ROWS - 1][4] = 0;
+        me.board.grid[C.TOTAL_ROWS - 2][4] = 3;
+        me.board.grid[C.TOTAL_ROWS - 3][4] = 5;
+        B.applyMagnetFix(me.board);
+        if (me.board.magnetFixFx) me.board.magnetFixFx.timer = me.board.magnetFixFx.maxTimer * 0.55;
+      } else if (trickId === 'row_scrambler') {
+        B.applyRowScrambler(me.board, false);
+        if (me.board.rowScrambleFx) me.board.rowScrambleFx.timer = me.board.rowScrambleFx.maxTimer * 0.55;
+      } else if (trickId === 'mirror_flip') {
+        me.board.mirrorFlipTimer = 4.6;
+        me.board.mirrorSheenTimer = 0.34;
+        me.board.mirrorSheenMax = 0.65;
+        me.board.mirrorSheenKid = false;
+      }
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return { ok: true, trickId };
+    },
+    clearCutIns() {
+      if (!match) return;
+      match.cutIns = [];
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
     },
     triggerBossVictory() {
       if (!match || !match.boss) return;

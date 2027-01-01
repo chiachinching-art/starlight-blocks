@@ -40,10 +40,14 @@ const EXPECTED_ASSETS = [
   'arena_mushroom_forest_portrait.webp',
   'boss_slime_king_idle.webp',
   'boss_slime_king_hit.webp',
+  'boss_slime_king_attack.webp',
   'fx_meteor_bump.webp',
   'fx_frost_lock.webp',
   'fx_thunder_zap.webp',
   'fx_rainbow_wand.webp',
+  'fx_bubble_shield.webp',
+  'fx_golden_drop.webp',
+  'fx_slime_splat.webp',
   'pet_dragon.webp',
   'pet_dragon_atk.webp',
   'pet_slime_pup.webp',
@@ -1150,6 +1154,139 @@ test('test_v20_party_events_and_room_sync', () => {
   assertEqual(guestState.gameMode, 'coop_boss', 'Room syncs Co-op Boss mode');
   assertEqual(guestState.arena, 'arctic_pairs', 'Room syncs Arena');
   host.leave();
+});
+
+// ============================================================================
+// v2.1 Live Block Animations, All-8 Skill Cut-Ins & Animated Co-op Boss Fight
+// ============================================================================
+test('test_v21_all_8_skills_have_fx_art_and_board_animations', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const allSkillIds = Object.keys(C.SKILLS);
+  assertEqual(allSkillIds.length, 8, 'Exactly 8 preset Skills');
+  for (const id of allSkillIds) {
+    const sk = C.SKILLS[id];
+    assert(sk.fxAsset && C.FX_ASSETS[sk.fxAsset], `Skill ${id} must have a painted fxAsset wired`);
+    const assetPath = path.join(ROOT, C.FX_ASSETS[sk.fxAsset]);
+    assert(fs.existsSync(assetPath), `Missing FX asset file for ${id}: ${C.FX_ASSETS[sk.fxAsset]}`);
+    assert(fs.statSync(assetPath).size < 82 * 1024, `FX asset ${C.FX_ASSETS[sk.fxAsset]} should be compressed (<80KB)`);
+  }
+
+  // Verify on-board FX triggers for all 8 skills
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['meteor_bump', 'star_sweep'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', skills: ['rainbow_beam', 'thunder_zap'], isBot: true },
+    ],
+    seed: 2101,
+  });
+  const p1 = m.players[0];
+  const p2 = m.players[1];
+  for (let x = 0; x < 9; x++) {
+    p1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+    p1.board.grid[C.TOTAL_ROWS - 2][x] = 3;
+    p2.board.grid[C.TOTAL_ROWS - 1][x] = 4;
+    p2.board.grid[C.TOTAL_ROWS - 2][x] = 5;
+  }
+
+  M.useSkill(m, 'p1', 0); // meteor_bump -> p2
+  assert(p2.board.meteorFx && p2.board.meteorFx.timer > 0, 'Meteor Bump triggers on-board meteorFx');
+  M.useSkill(m, 'p1', 1); // star_sweep -> p1
+  assert(p1.board.starSweepFx && p1.board.starSweepFx.poppedBlocks.length > 0, 'Star Sweep records poppedBlocks');
+  M.useSkill(m, 'p2', 0); // rainbow_beam -> p2
+  assert(p2.board.rainbowBeamFx && p2.board.rainbowBeamFx.zappedBlocks.length > 0, 'Rainbow Beam records sequential zappedBlocks');
+  M.useSkill(m, 'p2', 1); // thunder_zap -> p1
+  assert(p1.board.thunderFx && p1.board.thunderFx.timer > 0, 'Thunder Zap triggers thunderFx');
+
+  // Test remaining 4 skills (frost_lock, bubble_shield, golden_drop, slime_splat)
+  const m2 = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['frost_lock', 'bubble_shield'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', skills: ['golden_drop', 'slime_splat'], isBot: true },
+    ],
+    seed: 2102,
+  });
+  M.useSkill(m2, 'p1', 0); // frost_lock -> p2
+  assert(m2.players[1].board.frostLockTimer > 0 && m2.players[1].board.frostLockMax > 0, 'Frost Lock sets frostLockMax for creep');
+  M.useSkill(m2, 'p1', 1); // bubble_shield -> p1
+  assert(m2.players[0].board.bubbleShield && m2.players[0].board.bubbleExpandTimer > 0, 'Bubble Shield sets expand animation');
+  M.useSkill(m2, 'p2', 0); // golden_drop -> p2
+  assert(m2.players[1].board.goldenDropFx && m2.players[1].board.goldenDropFx.timer > 0, 'Golden 1x1 triggers swoop FX');
+  // Clear p1's bubble shield first so slime_splat lands
+  m2.players[0].board.bubbleShield = false;
+  M.useSkill(m2, 'p2', 1); // slime_splat -> p1
+  assert(m2.players[0].board.slimeSplatTimer > 0 && m2.players[0].board.slimeImpactTimer > 0, 'Slime Splat sets impact squash + drips');
+});
+
+test('test_v21_all_5_shop_tricks_trigger_board_animations', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2103,
+  });
+  const p1 = m.players[0];
+  const p2 = m.players[1];
+  p1.coins = 50;
+  for (let x = 0; x < 8; x++) p2.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  p1.board.grid[C.TOTAL_ROWS - 3][2] = 6; // floating block for magnet_fix
+
+  const tricks = ['giggle_twist', 'mystery_ribbon', 'magnet_fix', 'row_scrambler', 'mirror_flip'];
+  for (const tid of tricks) {
+    p1.trickSlots[0].trickId = tid;
+    p1.trickSlots[0].cooldown = 0;
+    const res = M.buyTrick(m, 'p1', 0);
+    assert(res.ok, `Trick ${tid} purchase must succeed`);
+  }
+  assert(p2.board.giggleTwistFx && p2.board.giggleTwistFx.timer > 0, 'Giggle Twist sets dizzy star orbit FX');
+  assert(p2.board.mysteryRibbonPopTimer > 0, 'Mystery Ribbon sets bow pop FX');
+  assert(p1.board.magnetFixFx && p1.board.magnetFixFx.moves.length > 0, 'Magnet Fix records sliding block moves');
+  assert(p2.board.rowScrambleFx && p2.board.rowScrambleFx.rows.length > 0, 'Row Scrambler records wavy row shifts');
+  assert(p2.board.mirrorSheenTimer > 0, 'Mirror Flip sets sparkling mirror sheen FX');
+});
+
+test('test_v21_animated_coop_boss_lifecycle', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  assert(C.BOSS_CONFIG.slime_king.attackSrc === 'assets/boss_slime_king_attack.webp', 'Boss attack sprite wired');
+  const m = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Clover', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2104,
+  });
+
+  // Hit spawns damage popup & jelly splash
+  M.dealBossDamage(m, m.players[0], 15);
+  assert(m.bossDamagePopups.length >= 1 && m.bossDamagePopups[0].text === '-15!', 'Boss hit spawns chunky damage number');
+  assert(m.bossSplashParticles.length >= 6, 'Boss hit spawns turquoise jelly splash droplets');
+
+  // Crossing 50% HP triggers "My crown!" bubble & enraged bounce
+  M.dealBossDamage(m, m.players[0], Math.ceil(m.boss.maxHp * 0.45));
+  assertEqual(m.boss.enraged, true, 'Below 50% HP sets enraged state');
+  assertEqual(m.boss.bubbleText, 'My crown!', 'Below 50% HP pops "My crown!" bubble');
+
+  // Uncountered telegraph fires attackPoseTimer & turquoise slime_blob projectiles
+  m.boss.telegraphTimer = 0.05;
+  M.stepMatch(m, 0.1);
+  assert(m.boss.attackPoseTimer > 0.5, 'Boss attack swaps to attack pose');
+  assert(m.spellArcs.some((a) => a.fromId === 'boss' && a.kind === 'slime_blob'), 'Boss lobs turquoise slime blobs');
+
+  // Defeating Boss bursts victory confetti & cheers Pets
+  M.dealBossDamage(m, m.players[0], m.boss.hp + 10);
+  assertEqual(m.boss.defeated, true, 'Boss defeated');
+  assert(m.victoryConfetti.length >= 20, 'Victory spawns stars & confetti burst');
+  assertEqual(m.players[0].petBubble, 'We did it!', 'Team Pets cheer on victory');
 });
 
 // ============================================================================

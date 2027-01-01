@@ -311,7 +311,7 @@
       chargeLines: 4,
       target: 'self',
       colour: '#5cd6ff',
-      fxAsset: null,
+      fxAsset: 'fx_bubble_shield',
       bannerText: 'BUBBLE SHIELD!',
       desc: 'Blocks the next incoming attack or trick.',
     },
@@ -324,7 +324,7 @@
       chargeLines: 4,
       target: 'self',
       colour: '#ffe04f',
-      fxAsset: null,
+      fxAsset: 'fx_golden_drop',
       bannerText: 'GOLDEN 1×1!',
       desc: 'Drops a handy 1×1 golden helper cube next.',
     },
@@ -376,7 +376,7 @@
       chargeLines: 5,
       target: 'rival',
       colour: '#70de59',
-      fxAsset: null,
+      fxAsset: 'fx_slime_splat',
       bannerText: 'SLIME SPLAT!',
       desc: 'Splats wobbly slime on a rival corner.',
     },
@@ -424,8 +424,12 @@
     fx_frost_lock: 'assets/fx_frost_lock.webp',
     fx_thunder_zap: 'assets/fx_thunder_zap.webp',
     fx_rainbow_wand: 'assets/fx_rainbow_wand.webp',
+    fx_bubble_shield: 'assets/fx_bubble_shield.webp',
+    fx_golden_drop: 'assets/fx_golden_drop.webp',
+    fx_slime_splat: 'assets/fx_slime_splat.webp',
     boss_slime_king_idle: 'assets/boss_slime_king_idle.webp',
     boss_slime_king_hit: 'assets/boss_slime_king_hit.webp',
+    boss_slime_king_attack: 'assets/boss_slime_king_attack.webp',
   };
 
   const PARTY_EVENTS = {
@@ -454,6 +458,7 @@
       name: 'Slime King',
       idleSrc: 'assets/boss_slime_king_idle.webp',
       hitSrc: 'assets/boss_slime_king_hit.webp',
+      attackSrc: 'assets/boss_slime_king_attack.webp',
       baseHp: 60,
       hpPerPlayer: 25,
       attackIntervalSec: 12.0,
@@ -462,7 +467,7 @@
       starlightBurstSec: 6.0,
       moves: [
         { id: 'slime_drop', name: 'Slime Drop!', icon: '🟢' },
-        { id: 'messy_wave', name: 'Messy Wave!', icon: '🌊' },
+        { id: 'messy_wave', name: "King's Quake!", icon: '🌊' },
       ],
     },
   };

@@ -75,6 +75,7 @@
       icon: o.icon || '✨',
       colour: o.colour || '#ffd94a',
       label: o.label || '',
+      kind: o.kind || 'spell',
       isBoomerang: !!o.isBoomerang,
       timer: 0,
       duration: o.duration || 0.62,
@@ -151,6 +152,7 @@
       maxHp,
       hp: maxHp,
       hitTimer: 0,
+      attackPoseTimer: 0,
       attackTimer: cfg.attackIntervalSec,
       attackMaxTimer: cfg.attackIntervalSec,
       telegraphTimer: 0,
@@ -159,6 +161,10 @@
       nextMove: cfg.moves[0],
       attackCounterNeed: Math.max(1, Math.min(3, Math.ceil((playerCount || 2) * 0.75))),
       attackCounterProgress: 0,
+      halfHpTriggered: false,
+      enraged: false,
+      bubbleText: '',
+      bubbleTimer: 0,
       defeated: false,
       weakenedNextWave: false,
     };
@@ -237,6 +243,9 @@
       spellArcs: [],
       impactBursts: [],
       flyingCoins: [],
+      bossDamagePopups: [],
+      bossSplashParticles: [],
+      victoryConfetti: [],
       arcSeq: 0,
       eventSeq: 0,
       supporterToasts: [],
@@ -331,6 +340,33 @@
     const dealt = Math.max(1, Math.round(rawDmg * mult));
     match.boss.hp = Math.max(0, match.boss.hp - dealt);
     match.boss.hitTimer = 0.78;
+    if (match.bossDamagePopups) {
+      match.bossDamagePopups.push({
+        id: ++match.arcSeq,
+        text: `-${dealt}!`,
+        colour: mult > 1 ? '#ffe45c' : (dealt >= 15 ? '#ff7086' : '#ffad47'),
+        big: dealt >= 15 || mult > 1,
+        dx: ((match.rng() - 0.5) * 44),
+        timer: 0,
+        duration: 1.05,
+      });
+      if (match.bossDamagePopups.length > 8) match.bossDamagePopups.shift();
+    }
+    if (match.bossSplashParticles) {
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2 + match.rng() * 0.5;
+        const spd = 48 + match.rng() * 68;
+        match.bossSplashParticles.push({
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 26,
+          r: 3.5 + match.rng() * 3.8,
+          colour: k % 3 === 0 ? '#b8fff0' : '#4de6c8',
+          timer: 0,
+          duration: 0.55 + match.rng() * 0.2,
+        });
+      }
+      if (match.bossSplashParticles.length > 40) match.bossSplashParticles.splice(0, match.bossSplashParticles.length - 40);
+    }
     if (attacker) {
       attacker.bossDamage = (attacker.bossDamage || 0) + dealt;
       const pet = C.PETS[attacker.petId] || C.PETS.sparky;
@@ -341,6 +377,13 @@
         duration: 0.56,
       });
     }
+    if (!match.boss.halfHpTriggered && match.boss.hp > 0 && match.boss.hp <= match.boss.maxHp * 0.5) {
+      match.boss.halfHpTriggered = true;
+      match.boss.enraged = true;
+      match.boss.bubbleText = 'My crown!';
+      match.boss.bubbleTimer = 3.2;
+      pushEvent(match, { type: 'boss_half_hp' });
+    }
     pushEvent(match, { type: 'boss_hit', playerId: attacker ? attacker.id : null, damage: dealt, hpLeft: match.boss.hp });
     if (match.boss.hp <= 0) {
       match.boss.defeated = true;
@@ -349,6 +392,29 @@
       match.finishReason = 'boss_defeated';
       const ranked = getStandings(match);
       match.winnerId = ranked[0] ? ranked[0].id : null;
+      if (match.victoryConfetti) {
+        const colours = ['#ffd94a', '#ff7597', '#4fd2ff', '#6ce077', '#c27dff', '#ff9d47'];
+        for (let k = 0; k < 34; k++) {
+          const ang = match.rng() * Math.PI * 2;
+          const spd = 70 + match.rng() * 140;
+          match.victoryConfetti.push({
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 65,
+            rot: match.rng() * Math.PI * 2,
+            vrot: (match.rng() - 0.5) * 10,
+            isStar: k % 3 === 0,
+            colour: colours[k % colours.length],
+            size: 5 + match.rng() * 5,
+            timer: 0,
+            duration: 1.6 + match.rng() * 0.8,
+          });
+        }
+      }
+      for (let i = 0; i < match.players.length; i++) {
+        if (!match.players[i].ko) {
+          triggerCheer(match.players[i], 'We did it!', { hop: true, attack: true, duration: 3.2 });
+        }
+      }
       pushEvent(match, { type: 'match_end', reason: 'boss_defeated', bossVictory: true });
       return { dealt, defeated: true };
     }
@@ -534,7 +600,7 @@
       label: label || `+${amount}`,
       isBoomerang: !!o.isBoomerang,
     });
-    const res = B.queueGarbage(target.board, amount, { fromId: attacker.id });
+    const res = B.queueGarbage(target.board, amount, { fromId: attacker.id, style: o.style || 'normal' });
     if (res.blockedByShield) {
       target.shieldPopTimer = 0.85;
       triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
@@ -833,13 +899,24 @@
       spawnSkillCutIn(match, p, skillId, target.id);
 
       if (skillId === 'meteor_bump') {
-        const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour);
+        const r = deliverGarbageAttack(match, p, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour, { style: 'meteor' });
+        if (!r.blocked) {
+          target.board.meteorFx = { timer: 0.82, maxTimer: 0.82, targetCol: Math.floor(match.rng() * 6) + 2 };
+          target.board.thumpTimer = C.BOARD_THUMP_SEC;
+          target.board.joltTimer = 0.36;
+          target.board.joltMax = 0.36;
+        }
         pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
         return { ok: true, skillId, targetId: target.id, effect: r };
       }
       if (skillId === 'thunder_zap') {
-        const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour);
-        if (!r.blocked) target.board.thunderFlashTimer = 0.85;
+        const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder' });
+        if (!r.blocked) {
+          target.board.thunderFlashTimer = 0.88;
+          target.board.thunderFx = { timer: 0.88, maxTimer: 0.88 };
+          target.board.joltTimer = 0.40;
+          target.board.joltMax = 0.40;
+        }
         pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
         return { ok: true, skillId, targetId: target.id, effect: r };
       }
@@ -859,11 +936,17 @@
       }
 
       if (skillId === 'frost_lock') {
-        target.board.frostLockTimer = isKid ? 2.5 : 4.5;
+        const dur = isKid ? 2.5 : 4.5;
+        target.board.frostLockTimer = dur;
+        target.board.frostLockMax = dur;
         target.board.frostLockKid = isKid;
       } else if (skillId === 'slime_splat') {
-        target.board.slimeSplatTimer = isKid ? 2.5 : 4.0;
+        const dur = isKid ? 2.5 : 4.0;
+        target.board.slimeSplatTimer = dur;
+        target.board.slimeSplatMax = dur;
         target.board.slimeSplatKid = isKid;
+        target.board.slimeColour = '#6ce058';
+        target.board.slimeImpactTimer = 0.44;
         target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
       }
       target.lastAttackerId = p.id;
@@ -883,6 +966,8 @@
     }
     if (skillId === 'bubble_shield') {
       p.board.bubbleShield = true;
+      p.board.bubbleExpandTimer = 0.52;
+      p.board.bubbleExpandMax = 0.52;
       triggerCheer(p, 'Bubble Shield!', { hop: true });
       pushEvent(match, { type: 'skill', playerId: p.id, skillId });
       return { ok: true, skillId, effect: { shield: true } };
@@ -969,10 +1054,15 @@
     } else if (trickId === 'mystery_ribbon') {
       target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
       target.board.mysteryRibbonKid = isKid;
+      target.board.mysteryRibbonPopTimer = 0.58;
+      target.board.mysteryRibbonPopMax = 0.58;
       effect = { wrapped: target.board.mysteryRibbonRemaining, clue: isKid };
     } else if (trickId === 'row_scrambler') {
       effect = B.applyRowScrambler(target.board, isKid);
     } else if (trickId === 'mirror_flip') {
+      target.board.mirrorSheenTimer = 0.65;
+      target.board.mirrorSheenMax = 0.65;
+      target.board.mirrorSheenKid = isKid;
       if (isKid) {
         target.board.rainbowWaveTimer = 4.0;
         effect = { rainbowWave: true };
@@ -1004,11 +1094,23 @@
       if (!sk || !from) return { ok: false };
       spawnSkillCutIn(match, from, payload.skillId, target.id);
       if (payload.skillId === 'meteor_bump') {
-        return Object.assign({ ok: true }, deliverGarbageAttack(match, from, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour));
+        const r = deliverGarbageAttack(match, from, target.id, 2, '☄️ Meteor!', sk.icon, sk.colour, { style: 'meteor' });
+        if (!r.blocked) {
+          target.board.meteorFx = { timer: 0.82, maxTimer: 0.82, targetCol: Math.floor(match.rng() * 6) + 2 };
+          target.board.thumpTimer = C.BOARD_THUMP_SEC;
+          target.board.joltTimer = 0.36;
+          target.board.joltMax = 0.36;
+        }
+        return Object.assign({ ok: true }, r);
       }
       if (payload.skillId === 'thunder_zap') {
-        const r = deliverGarbageAttack(match, from, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour);
-        if (!r.blocked) target.board.thunderFlashTimer = 0.85;
+        const r = deliverGarbageAttack(match, from, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder' });
+        if (!r.blocked) {
+          target.board.thunderFlashTimer = 0.88;
+          target.board.thunderFx = { timer: 0.88, maxTimer: 0.88 };
+          target.board.joltTimer = 0.40;
+          target.board.joltMax = 0.40;
+        }
         return Object.assign({ ok: true }, r);
       }
       spawnSpellArc(match, from.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName });
@@ -1021,11 +1123,17 @@
         return { ok: true, blocked: true };
       }
       if (payload.skillId === 'frost_lock') {
-        target.board.frostLockTimer = isKid ? 2.5 : 4.5;
+        const dur = isKid ? 2.5 : 4.5;
+        target.board.frostLockTimer = dur;
+        target.board.frostLockMax = dur;
         target.board.frostLockKid = isKid;
       } else if (payload.skillId === 'slime_splat') {
-        target.board.slimeSplatTimer = isKid ? 2.5 : 4.0;
+        const dur = isKid ? 2.5 : 4.0;
+        target.board.slimeSplatTimer = dur;
+        target.board.slimeSplatMax = dur;
         target.board.slimeSplatKid = isKid;
+        target.board.slimeColour = '#6ce058';
+        target.board.slimeImpactTimer = 0.44;
         target.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
       }
       markTargetHit(target);
@@ -1047,8 +1155,13 @@
       else if (payload.trickId === 'mystery_ribbon') {
         target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
         target.board.mysteryRibbonKid = isKid;
+        target.board.mysteryRibbonPopTimer = 0.58;
+        target.board.mysteryRibbonPopMax = 0.58;
       } else if (payload.trickId === 'row_scrambler') B.applyRowScrambler(target.board, isKid);
       else if (payload.trickId === 'mirror_flip') {
+        target.board.mirrorSheenTimer = 0.65;
+        target.board.mirrorSheenMax = 0.65;
+        target.board.mirrorSheenKid = isKid;
         if (isKid) target.board.rainbowWaveTimer = 4.0;
         else target.board.mirrorFlipTimer = 5.0;
       }
@@ -1148,6 +1261,9 @@
     match.spellArcs = [];
     match.impactBursts = [];
     match.flyingCoins = [];
+    match.bossDamagePopups = [];
+    match.bossSplashParticles = [];
+    match.victoryConfetti = [];
     match.supporterToasts = [];
     for (let i = 0; i < match.players.length; i++) {
       const p = match.players[i];
@@ -1195,6 +1311,30 @@
     for (let i = match.supporterToasts.length - 1; i >= 0; i--) {
       match.supporterToasts[i].timer -= safeDt;
       if (match.supporterToasts[i].timer <= 0) match.supporterToasts.splice(i, 1);
+    }
+    if (match.bossDamagePopups) {
+      for (let i = match.bossDamagePopups.length - 1; i >= 0; i--) {
+        match.bossDamagePopups[i].timer += safeDt;
+        if (match.bossDamagePopups[i].timer >= match.bossDamagePopups[i].duration) {
+          match.bossDamagePopups.splice(i, 1);
+        }
+      }
+    }
+    if (match.bossSplashParticles) {
+      for (let i = match.bossSplashParticles.length - 1; i >= 0; i--) {
+        match.bossSplashParticles[i].timer += safeDt;
+        if (match.bossSplashParticles[i].timer >= match.bossSplashParticles[i].duration) {
+          match.bossSplashParticles.splice(i, 1);
+        }
+      }
+    }
+    if (match.victoryConfetti) {
+      for (let i = match.victoryConfetti.length - 1; i >= 0; i--) {
+        match.victoryConfetti[i].timer += safeDt;
+        if (match.victoryConfetti[i].timer >= match.victoryConfetti[i].duration) {
+          match.victoryConfetti.splice(i, 1);
+        }
+      }
     }
 
     // Tick active Fancy Skill Cut-Ins (~1s freeze for caster & target)
@@ -1282,10 +1422,15 @@
       if (match.status !== 'playing') break;
     }
 
-    // Co-op Boss: tick Slime King hit wobble, Starlight Zone burst, and telegraphed Boss moves
+    // Co-op Boss: tick Slime King hit wobble, attack pose, speech bubble, Starlight Zone burst, and telegraphed Boss moves
     if (match.status === 'playing' && match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
       const boss = match.boss;
       if (boss.hitTimer > 0) boss.hitTimer = Math.max(0, boss.hitTimer - safeDt);
+      if (boss.attackPoseTimer > 0) boss.attackPoseTimer = Math.max(0, boss.attackPoseTimer - safeDt);
+      if (boss.bubbleTimer > 0) {
+        boss.bubbleTimer = Math.max(0, boss.bubbleTimer - safeDt);
+        if (boss.bubbleTimer === 0) boss.bubbleText = '';
+      }
       if ((match.starlightZoneTimer || 0) > 0) {
         match.starlightZoneTimer = Math.max(0, match.starlightZoneTimer - safeDt);
         if (match.starlightZoneTimer === 0) {
@@ -1303,20 +1448,34 @@
           const move = boss.nextMove || C.BOSS_CONFIG.slime_king.moves[0];
           const rows = boss.weakenedNextWave ? 1 : 2;
           boss.weakenedNextWave = false;
+          boss.attackPoseTimer = 0.95;
           for (let i = 0; i < standing.length; i++) {
             const tp = standing[i];
             if (tp.isRemote) continue;
-            spawnSpellArc(match, 'boss', tp.id, { icon: move.icon, colour: '#66e0a8', label: move.name, duration: 0.58 });
-            const res = B.queueGarbage(tp.board, move.id === 'slime_drop' ? 1 : rows, { fromId: 'boss' });
+            spawnSpellArc(match, 'boss', tp.id, {
+              icon: move.icon,
+              colour: '#4de6c8',
+              label: move.name,
+              kind: 'slime_blob',
+              duration: 0.62,
+            });
+            const res = B.queueGarbage(tp.board, move.id === 'slime_drop' ? 1 : rows, { fromId: 'boss', style: 'slime' });
             if (res.blockedByShield) {
               tp.shieldPopTimer = 0.85;
               triggerCheer(tp, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
             } else {
               markTargetHit(tp);
+              tp.board.thumpTimer = C.BOARD_THUMP_SEC;
+              tp.board.joltTimer = 0.36;
+              tp.board.joltMax = 0.36;
               if (move.id === 'slime_drop' && tp.board.rescueImmunityTimer <= 0) {
                 const isKid = tp.difficulty === 'kid';
-                tp.board.slimeSplatTimer = isKid ? 2.2 : 3.2;
+                const dur = isKid ? 2.2 : 3.2;
+                tp.board.slimeSplatTimer = dur;
+                tp.board.slimeSplatMax = dur;
                 tp.board.slimeSplatKid = isKid;
+                tp.board.slimeColour = '#4de6c8';
+                tp.board.slimeImpactTimer = 0.44;
                 tp.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
               }
             }
