@@ -1,6 +1,6 @@
 # Starlight Blocks — Live Game Brief
 
-**Status:** v1 Design Ready (Starting Build After Design Approval)  
+**Status:** v1 Complete & Verified (26/26 logic & multiplayer tests + headless Chrome checks at 390×844 & 1280×720, 4 screenshots captured)  
 **Last Updated:** 2027-01-01  
 **Language & Tone:** 100% British English, cheerful storybook charm inspired by Starlight Meadows  
 **Zero Ads · Zero Accounts · Zero Real Money · Zero Carryover Power Between Matches**
@@ -46,7 +46,7 @@ Starlight Blocks is a joyful 2–4 player PvP Tetris web game designed so young 
   - **Pro:** Fast classic speed with gentle ramp, classic shapes only, **Counter & Cancel** push-back (clearing lines cancels incoming warning rows and sends leftovers back).
 - **Auto-Adapting Survival Rules:**
   - **All-Pro Rooms → Classic Knockout (Best of 3):** Instant round KO with cheeky Pet white-flag "KO!" and winner crowns; first to 2 crowns wins.
-  - **Mixed Rooms (any Kid or Family) → Heart Rescue Mode:** Kids start with 3 Golden Hearts, Family with 2 Hearts, Pro with 1 Heart. Topping out with a Heart left triggers a cheerful Pet rescue ("Fresh start!") clearing the bottom half of the board and awarding standing rivals +1 Star Point. Knocked-out players become Side-line Supporters tapping cheerful stickers. Match ends when 1 player remains standing OR the gentle 3:00 timer finishes (most Star Points, then remaining Hearts wins).
+  - **Mixed Rooms (any Kid or Family) → Heart Rescue Mode:** Kids start with 3 Golden Hearts, Family with 2 Hearts, Pro with 1 Heart. Topping out with a Heart left triggers a cheerful Pet rescue ("Fresh start!") clearing the bottom half of the board and awarding standing rivals +1 Star Point (final knockouts also award standing rivals +1 Star Point). Knocked-out players become Side-line Supporters tapping cheerful stickers. Match ends when 1 player remains standing OR the gentle 3:00 timer finishes (ranked by Star Points → fewest Hearts lost → most lines cleared).
 - **Auto-Leader Targeting:** In 3–4 player matches, attacks and tricks automatically aim at the current standing leader.
 
 ---
@@ -69,5 +69,5 @@ Starlight Blocks is a joyful 2–4 player PvP Tetris web game designed so young 
 
 | Version / Milestone | Summary | Status |
 |---|---|---|
-| **Setup & v1 Design** | Separated Starlight Blocks into its own folder beside Starlight Meadows, locked in v1 design rules, created session handoff & Live Game Brief. | In review |
-| **v1 Build & Verification** | Playable v1 (Solo/Bots + Room Code PvP, Option A mobile portrait + desktop, full tests & 4 screenshots). | Upcoming |
+| **Setup & v1 Design** | Separated Starlight Blocks into its own folder beside Starlight Meadows, locked in v1 design rules, created session handoff & Live Game Brief. | Done |
+| **v1 Build & Verification** | Complete playable v1: 2.5D Windmill Meadow diorama & 4 cheering Pets, Option A two-thumb portrait (390×844) + desktop (1280×720), Flip Left/Right & Compact/Wide toggles, Kid/Family/Pro rules (All-Pro Bo3 Knockout + Counter & Cancel vs Mixed Heart Rescue + 3:00 fair tie-break + Side-line Supporters), 6 Skills, 5 Quick-Buy Tricks with Kid variants, Pure Classic toggle, 1–3 Friendly Bots, and 4-character Room Code multiplayer with full power/KO sync & Bot takeover. Passed 26/26 tests & full browser checks with 0 errors and 4 review screenshots saved to `testing result/`. | Done |

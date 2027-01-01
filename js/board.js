@@ -1,0 +1,700 @@
+/* js/board.js — Pure 10x20 Tetris Board Engine for Starlight Blocks */
+(function (root, factory) {
+  const C = typeof module === 'object' && module.exports
+    ? require('./constants.js')
+    : root.StarlightBlocksConstants;
+  const api = factory(C);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.StarlightBlocksBoard = api;
+})(typeof window !== 'undefined' ? window : globalThis, function (C) {
+  'use strict';
+
+  function createEmptyGrid() {
+    const g = new Array(C.TOTAL_ROWS);
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      g[y] = new Array(C.COLS).fill(0);
+    }
+    return g;
+  }
+
+  function shuffleBag(rng) {
+    const bag = C.BAG_TYPES.slice();
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = bag[i];
+      bag[i] = bag[j];
+      bag[j] = tmp;
+    }
+    return bag;
+  }
+
+  function getActiveCells(piece) {
+    if (!piece) return [];
+    const def = C.PIECES[piece.type];
+    if (!def) return [];
+    const rot = ((piece.rot % 4) + 4) % 4;
+    const offsets = def.rotations[rot];
+    const cells = new Array(offsets.length);
+    for (let i = 0; i < offsets.length; i++) {
+      cells[i] = { x: piece.x + offsets[i][0], y: piece.y + offsets[i][1] };
+    }
+    return cells;
+  }
+
+  function canPlace(board, piece) {
+    const cells = getActiveCells(piece);
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i].x;
+      const cy = cells[i].y;
+      if (cx < 0 || cx >= C.COLS || cy >= C.TOTAL_ROWS) return false;
+      if (cy >= 0 && board.grid[cy][cx] !== 0) return false;
+    }
+    return true;
+  }
+
+  function getStackHeight(board) {
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0) return C.TOTAL_ROWS - y;
+      }
+    }
+    return 0;
+  }
+
+  function getDangerLevel(board) {
+    const h = getStackHeight(board);
+    if (h >= 14) return 'red';
+    if (h >= 9) return 'amber';
+    return 'green';
+  }
+
+  function pullFromBag(board) {
+    if (!board.bag.length) board.bag = shuffleBag(board.rng);
+    return board.bag.pop();
+  }
+
+  function ensureNextQueue(board) {
+    const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
+    while (board.nextQueue.length < 5) {
+      board.queuedCounter++;
+      let nextType = null;
+      if (diff.helperCadence > 0) {
+        const lastQueued = board.nextQueue.length ? board.nextQueue[board.nextQueue.length - 1] : null;
+        if (board.queuedCounter % diff.helperCadence === 0 && lastQueued !== 'H1') {
+          nextType = 'H1';
+        }
+      }
+      if (!nextType) nextType = pullFromBag(board);
+      board.nextQueue.push(nextType);
+    }
+  }
+
+  function spawnPieceOfType(board, type, initialRot) {
+    const rot = ((initialRot || 0) % 4 + 4) % 4;
+    const x = type === 'H1' ? 3 : 3;
+    const y = C.BUFFER_ROWS - 2;
+    const candidate = { type, rot, x, y };
+    if (canPlace(board, candidate)) {
+      board.active = candidate;
+      board.gravityTimer = 0;
+      board.lockTimer = 0;
+      board.lockResets = 0;
+      return { spawned: true, toppedOut: false };
+    }
+    // Try one row higher in buffer
+    const high = { type, rot, x, y: y - 1 };
+    if (canPlace(board, high)) {
+      board.active = high;
+      board.gravityTimer = 0;
+      board.lockTimer = 0;
+      board.lockResets = 0;
+      return { spawned: true, toppedOut: false };
+    }
+    board.active = null;
+    return { spawned: false, toppedOut: true };
+  }
+
+  function spawnNextPiece(board) {
+    const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
+    ensureNextQueue(board);
+    // Kid extra-care safety: if stack height >= 10 and neither active nor next is H1, help out
+    if (
+      diff.helperCadence > 0 &&
+      getStackHeight(board) >= 10 &&
+      board.lastSpawnedType !== 'H1' &&
+      board.nextQueue[0] !== 'H1'
+    ) {
+      board.nextQueue[0] = 'H1';
+    }
+    const type = board.nextQueue.shift();
+    ensureNextQueue(board);
+    board.lastSpawnedType = type;
+    board.holdUsedThisTurn = false;
+    const initRot = board.nextInitialRot || 0;
+    board.nextInitialRot = 0;
+    if (board.mysteryRibbonRemaining > 0) {
+      board.mysteryRibbonRemaining = Math.max(0, board.mysteryRibbonRemaining - 1);
+    }
+    return spawnPieceOfType(board, type, initRot);
+  }
+
+  function createBoard(opts) {
+    const o = opts || {};
+    const rng = typeof o.rng === 'function' ? o.rng : Math.random;
+    const difficulty = C.DIFFICULTIES[o.difficulty] ? o.difficulty : 'family';
+    const board = {
+      difficulty,
+      pureClassic: !!o.pureClassic,
+      rng,
+      grid: createEmptyGrid(),
+      bag: [],
+      nextQueue: [],
+      queuedCounter: 0,
+      lastSpawnedType: null,
+      active: null,
+      holdType: null,
+      holdUsedThisTurn: false,
+      gravityTimer: 0,
+      lockTimer: 0,
+      lockResets: 0,
+      elapsedSec: 0,
+      linesClearedTotal: 0,
+      combo: 0,
+      score: 0,
+      pendingGarbage: [],
+      bubbleShield: false,
+      rescueImmunityTimer: 0,
+      frostLockTimer: 0,
+      frostLockKid: false,
+      slimeSplatTimer: 0,
+      slimeSplatKid: false,
+      slimeCorner: 'right',
+      mirrorFlipTimer: 0,
+      rainbowWaveTimer: 0,
+      mysteryRibbonRemaining: 0,
+      mysteryRibbonKid: false,
+      nextInitialRot: 0,
+      squishTimer: 0,
+      squishCells: [],
+      clearFlashTimer: 0,
+      clearFlashRows: [],
+      sparkleBursts: [],
+      lastLockY: C.TOTAL_ROWS - 1,
+    };
+    ensureNextQueue(board);
+    spawnNextPiece(board);
+    return board;
+  }
+
+  function computeGhostPiece(board) {
+    if (!board.active) return { cells: [], dropDistance: 0 };
+    const test = {
+      type: board.active.type,
+      rot: board.active.rot,
+      x: board.active.x,
+      y: board.active.y,
+    };
+    let dist = 0;
+    while (canPlace(board, { type: test.type, rot: test.rot, x: test.x, y: test.y + 1 })) {
+      test.y++;
+      dist++;
+    }
+    return { cells: getActiveCells(test), dropDistance: dist };
+  }
+
+  function isGrounded(board) {
+    if (!board.active) return false;
+    return !canPlace(board, {
+      type: board.active.type,
+      rot: board.active.rot,
+      x: board.active.x,
+      y: board.active.y + 1,
+    });
+  }
+
+  function resetLockIfAllowed(board) {
+    if (board.lockTimer > 0 && board.lockResets < C.MAX_LOCK_RESETS) {
+      board.lockTimer = 0;
+      board.lockResets++;
+    }
+  }
+
+  function movePiece(board, dx, dy) {
+    if (!board.active) return false;
+    const candidate = {
+      type: board.active.type,
+      rot: board.active.rot,
+      x: board.active.x + dx,
+      y: board.active.y + dy,
+    };
+    if (!canPlace(board, candidate)) return false;
+    board.active = candidate;
+    if (dx !== 0) resetLockIfAllowed(board);
+    if (dy > 0) board.gravityTimer = 0;
+    return true;
+  }
+
+  function rotatePiece(board, dir) {
+    if (!board.active) return false;
+    if (board.active.type === 'O' || board.active.type === 'H1') return true;
+    const oldRot = board.active.rot;
+    const newRot = ((oldRot + (dir < 0 ? -1 : 1)) % 4 + 4) % 4;
+    const key = `${oldRot}>${newRot}`;
+    const table = board.active.type === 'I' ? C.I_KICKS : C.SRS_KICKS;
+    const kicks = table[key] || [[0, 0]];
+    for (let i = 0; i < kicks.length; i++) {
+      const candidate = {
+        type: board.active.type,
+        rot: newRot,
+        x: board.active.x + kicks[i][0],
+        y: board.active.y + kicks[i][1],
+      };
+      if (canPlace(board, candidate)) {
+        board.active = candidate;
+        resetLockIfAllowed(board);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function canSpawnType(board, type, initialRot) {
+    const rot = ((initialRot || 0) % 4 + 4) % 4;
+    const x = 3;
+    const y = C.BUFFER_ROWS - 2;
+    return canPlace(board, { type, rot, x, y }) || canPlace(board, { type, rot, x, y: y - 1 });
+  }
+
+  function nudgeActiveAboveCollisions(board) {
+    while (board.active && !canPlace(board, board.active) && board.active.y > 0) {
+      board.active.y -= 1;
+    }
+  }
+
+  function holdPiece(board) {
+    if (!board.active || board.holdUsedThisTurn) return false;
+    const currentType = board.active.type;
+    if (board.holdType) {
+      if (!canSpawnType(board, board.holdType, 0)) return false;
+      const swapType = board.holdType;
+      board.holdType = currentType;
+      board.holdUsedThisTurn = true;
+      spawnPieceOfType(board, swapType, 0);
+      return true;
+    }
+    ensureNextQueue(board);
+    const nextType = board.nextQueue[0];
+    if (!nextType || !canSpawnType(board, nextType, board.nextInitialRot || 0)) return false;
+    board.holdType = currentType;
+    const next = spawnNextPiece(board);
+    board.holdUsedThisTurn = true;
+    return next.spawned;
+  }
+
+  function getPendingGarbageTotal(board) {
+    let sum = 0;
+    for (let i = 0; i < board.pendingGarbage.length; i++) {
+      sum += board.pendingGarbage[i].rows;
+    }
+    return sum;
+  }
+
+  function queueGarbage(board, rows, opts) {
+    const o = opts || {};
+    let amount = Math.max(0, Math.floor(rows || 0));
+    if (amount <= 0) return { queued: 0, blockedByShield: false };
+    if (board.rescueImmunityTimer > 0) return { queued: 0, blockedByShield: false };
+    if (board.bubbleShield) {
+      board.bubbleShield = false;
+      return { queued: 0, blockedByShield: true };
+    }
+    const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
+    if (diff.halveIncoming && !o.skipKidHalving) {
+      amount = Math.floor(amount / 2);
+      if (amount <= 0) return { queued: 0, blockedByShield: false };
+    }
+    board.pendingGarbage.push({
+      rows: amount,
+      timer: o.delay != null ? o.delay : C.WARNING_DELAY_SEC,
+      gapWidth: diff.easyGapWidth || 1,
+    });
+    return { queued: amount, blockedByShield: false };
+  }
+
+  function cancelPendingGarbage(board, attackRows) {
+    let remaining = attackRows;
+    let cancelled = 0;
+    while (remaining > 0 && board.pendingGarbage.length > 0) {
+      const head = board.pendingGarbage[0];
+      if (head.rows <= remaining) {
+        cancelled += head.rows;
+        remaining -= head.rows;
+        board.pendingGarbage.shift();
+      } else {
+        head.rows -= remaining;
+        cancelled += remaining;
+        remaining = 0;
+      }
+    }
+    return { cancelled, surplus: remaining };
+  }
+
+  function applyPendingGarbage(board) {
+    let totalAdded = 0;
+    let toppedOut = false;
+    while (board.pendingGarbage.length > 0 && board.pendingGarbage[0].timer <= 0) {
+      const item = board.pendingGarbage.shift();
+      const gapWidth = Math.max(1, Math.min(2, item.gapWidth || 1));
+      const maxStart = C.COLS - gapWidth;
+      const gapCol = Math.floor(board.rng() * (maxStart + 1));
+      for (let r = 0; r < item.rows; r++) {
+        // Check if top buffer row has occupied cells pushed off
+        if (board.grid[0].some((v) => v !== 0)) toppedOut = true;
+        board.grid.shift();
+        const newRow = new Array(C.COLS).fill(C.GARBAGE_STYLE.code);
+        for (let g = 0; g < gapWidth; g++) newRow[gapCol + g] = 0;
+        board.grid.push(newRow);
+        totalAdded++;
+      }
+    }
+    return { addedRows: totalAdded, toppedOut };
+  }
+
+  function lockActivePiece(board) {
+    if (!board.active) {
+      return {
+        locked: false,
+        linesCleared: 0,
+        attackSent: 0,
+        cancelledRows: 0,
+        countered: false,
+        coinsEarned: 0,
+        combo: board.combo,
+        toppedOut: false,
+      };
+    }
+
+    const def = C.PIECES[board.active.type];
+    const cells = getActiveCells(board.active);
+    let maxY = 0;
+    let allAboveVisible = true;
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      if (c.y >= 0 && c.y < C.TOTAL_ROWS && c.x >= 0 && c.x < C.COLS) {
+        board.grid[c.y][c.x] = def.code;
+        if (c.y >= C.BUFFER_ROWS) allAboveVisible = false;
+        if (c.y > maxY) maxY = c.y;
+      }
+    }
+
+    board.squishTimer = C.LAND_SQUISH_SEC;
+    board.squishCells = cells.map((c) => ({ x: c.x, y: c.y }));
+    board.lastLockY = maxY;
+    board.active = null;
+
+    // Detect full lines
+    const fullRows = [];
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      let full = true;
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] === 0) {
+          full = false;
+          break;
+        }
+      }
+      if (full) fullRows.push(y);
+    }
+
+    const linesCleared = fullRows.length;
+    let attackSent = 0;
+    let cancelledRows = 0;
+    let countered = false;
+    let coinsEarned = 0;
+
+    if (linesCleared > 0) {
+      board.clearFlashTimer = C.CLEAR_FLASH_SEC;
+      board.clearFlashRows = fullRows.slice();
+      for (let i = 0; i < fullRows.length; i++) {
+        board.sparkleBursts.push({
+          row: fullRows[i] - C.BUFFER_ROWS,
+          timer: 0.48,
+          maxTimer: 0.48,
+        });
+      }
+      for (let i = fullRows.length - 1; i >= 0; i--) {
+        board.grid.splice(fullRows[i], 1);
+      }
+      while (board.grid.length < C.TOTAL_ROWS) {
+        board.grid.unshift(new Array(C.COLS).fill(0));
+      }
+
+      board.combo++;
+      board.linesClearedTotal += linesCleared;
+      board.score += [0, 100, 300, 500, 800][Math.min(4, linesCleared)] * Math.max(1, board.combo);
+
+      const baseAttack = C.LINE_ATTACK_TABLE[Math.min(4, linesCleared)] || 0;
+      const comboBonus = board.combo >= 3 ? Math.min(2, board.combo - 2) : (board.combo === 2 && linesCleared === 1 ? 1 : 0);
+      let rawAttack = baseAttack + comboBonus;
+
+      const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
+      if (diff.counterCancel && rawAttack > 0 && board.pendingGarbage.length > 0) {
+        const res = cancelPendingGarbage(board, rawAttack);
+        cancelledRows = res.cancelled;
+        attackSent = res.surplus;
+        countered = cancelledRows > 0;
+      } else {
+        attackSent = rawAttack;
+      }
+
+      if (!board.pureClassic) {
+        const baseCoins = C.LINE_COIN_TABLE[Math.min(4, linesCleared)] || 0;
+        const comboCoins = board.combo >= 2 ? 1 : 0;
+        coinsEarned = baseCoins + comboCoins;
+      }
+    } else {
+      board.combo = 0;
+      // Ready garbage rises on non-clearing lock
+      const garb = applyPendingGarbage(board);
+      if (garb.toppedOut) allAboveVisible = true;
+    }
+
+    const spawned = spawnNextPiece(board);
+    const toppedOut = allAboveVisible || spawned.toppedOut;
+
+    return {
+      locked: true,
+      linesCleared,
+      attackSent,
+      cancelledRows,
+      countered,
+      coinsEarned,
+      combo: board.combo,
+      toppedOut,
+    };
+  }
+
+  function hardDrop(board) {
+    if (!board.active) return lockActivePiece(board);
+    const ghost = computeGhostPiece(board);
+    board.active.y += ghost.dropDistance;
+    board.score += ghost.dropDistance * 2;
+    return lockActivePiece(board);
+  }
+
+  function getFallInterval(board) {
+    const diff = C.DIFFICULTIES[board.difficulty] || C.DIFFICULTIES.family;
+    const minutes = board.elapsedSec / 60;
+    return Math.max(diff.minFallSec, diff.fallSec - minutes * diff.rampPerMin);
+  }
+
+  function stepBoard(board, dt, softDropHeld) {
+    const safeDt = Math.max(0, Math.min(0.1, dt || 0));
+    board.elapsedSec += safeDt;
+
+    if (board.squishTimer > 0) board.squishTimer = Math.max(0, board.squishTimer - safeDt);
+    if (board.clearFlashTimer > 0) board.clearFlashTimer = Math.max(0, board.clearFlashTimer - safeDt);
+    if (board.rescueImmunityTimer > 0) board.rescueImmunityTimer = Math.max(0, board.rescueImmunityTimer - safeDt);
+    if (board.frostLockTimer > 0) board.frostLockTimer = Math.max(0, board.frostLockTimer - safeDt);
+    if (board.slimeSplatTimer > 0) board.slimeSplatTimer = Math.max(0, board.slimeSplatTimer - safeDt);
+    if (board.mirrorFlipTimer > 0) board.mirrorFlipTimer = Math.max(0, board.mirrorFlipTimer - safeDt);
+    if (board.rainbowWaveTimer > 0) board.rainbowWaveTimer = Math.max(0, board.rainbowWaveTimer - safeDt);
+
+    for (let i = board.sparkleBursts.length - 1; i >= 0; i--) {
+      board.sparkleBursts[i].timer -= safeDt;
+      if (board.sparkleBursts[i].timer <= 0) board.sparkleBursts.splice(i, 1);
+    }
+
+    for (let i = 0; i < board.pendingGarbage.length; i++) {
+      if (board.pendingGarbage[i].timer > 0) {
+        board.pendingGarbage[i].timer = Math.max(0, board.pendingGarbage[i].timer - safeDt);
+      }
+    }
+
+    if (!board.active) return { locked: false };
+
+    const baseInterval = getFallInterval(board);
+    const interval = softDropHeld ? Math.min(0.055, baseInterval * 0.14) : baseInterval;
+
+    if (isGrounded(board)) {
+      board.lockTimer += safeDt * (softDropHeld ? 2.2 : 1);
+      if (board.lockTimer >= C.LOCK_DELAY_SEC) {
+        return lockActivePiece(board);
+      }
+    } else {
+      board.lockTimer = 0;
+      board.gravityTimer += safeDt;
+      while (board.gravityTimer >= interval) {
+        board.gravityTimer -= interval;
+        if (movePiece(board, 0, 1)) {
+          if (softDropHeld) board.score += 1;
+        } else {
+          break;
+        }
+      }
+    }
+
+    return { locked: false };
+  }
+
+  function applyStarSweep(board) {
+    let clearedRows = 0;
+    for (let i = 0; i < 2; i++) {
+      const bottom = board.grid[C.TOTAL_ROWS - 1];
+      if (bottom.some((v) => v !== 0)) {
+        board.grid.pop();
+        board.grid.unshift(new Array(C.COLS).fill(0));
+        clearedRows++;
+      }
+    }
+    if (clearedRows > 0) {
+      board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 1, timer: 0.55, maxTimer: 0.55 });
+      board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 2, timer: 0.55, maxTimer: 0.55 });
+    }
+    return { clearedRows };
+  }
+
+  function applyGoldenDrop(board) {
+    ensureNextQueue(board);
+    board.nextQueue.unshift('H1');
+    return true;
+  }
+
+  function applyMagnetFix(board) {
+    let movedCells = 0;
+    const topY = Math.max(C.BUFFER_ROWS, C.TOTAL_ROWS - 6);
+    for (let x = 0; x < C.COLS; x++) {
+      // Compact occupied cells downward within the bottom 6 rows
+      let writeY = C.TOTAL_ROWS - 1;
+      for (let y = C.TOTAL_ROWS - 1; y >= topY; y--) {
+        const val = board.grid[y][x];
+        if (val !== 0) {
+          if (y !== writeY) {
+            board.grid[writeY][x] = val;
+            board.grid[y][x] = 0;
+            movedCells++;
+          }
+          writeY--;
+        }
+      }
+    }
+    nudgeActiveAboveCollisions(board);
+    board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 2, timer: 0.5, maxTimer: 0.5 });
+    return { movedCells };
+  }
+
+  function applyRowScrambler(board, isKid) {
+    const occupiedRows = [];
+    for (let y = C.TOTAL_ROWS - 1; y >= C.BUFFER_ROWS; y--) {
+      if (board.grid[y].some((v) => v !== 0)) occupiedRows.push(y);
+      if (occupiedRows.length >= 3) break;
+    }
+    if (!occupiedRows.length) return { rowsScrambled: 0 };
+    const count = isKid ? 1 : Math.min(occupiedRows.length, occupiedRows.length >= 3 ? 3 : 2);
+    for (let i = 0; i < count; i++) {
+      const y = occupiedRows[i];
+      const shift = i % 2 === 0 ? 1 : -1;
+      const row = board.grid[y].slice();
+      for (let x = 0; x < C.COLS; x++) {
+        const nx = (x + shift + C.COLS) % C.COLS;
+        board.grid[y][nx] = row[x];
+      }
+    }
+    nudgeActiveAboveCollisions(board);
+    return { rowsScrambled: count };
+  }
+
+  function applyGiggleTwist(board, isKid) {
+    if (isKid) {
+      board.nextInitialRot = ((board.nextInitialRot || 0) + 1) % 4;
+      return { twisted: true, mode: 'next' };
+    }
+    if (!board.active) return { twisted: false, mode: 'active' };
+    const ok = rotatePiece(board, 1);
+    return { twisted: ok, mode: 'active' };
+  }
+
+  function applyRescueClear(board) {
+    const h = getStackHeight(board);
+    const toClear = Math.max(1, Math.min(10, Math.ceil(h / 2)));
+    for (let i = 0; i < toClear; i++) {
+      board.grid.pop();
+      board.grid.unshift(new Array(C.COLS).fill(0));
+    }
+    board.pendingGarbage = [];
+    board.rescueImmunityTimer = C.RESCUE_IMMUNITY_SEC;
+    board.slimeSplatTimer = 0;
+    board.frostLockTimer = 0;
+    board.mirrorFlipTimer = 0;
+    if (!board.active) {
+      spawnNextPiece(board);
+    }
+    board.sparkleBursts.push({ row: C.VISIBLE_ROWS - 3, timer: 0.65, maxTimer: 0.65 });
+    return { clearedRows: toClear };
+  }
+
+  function getSilhouette(board) {
+    const out = new Uint8Array(C.COLS * C.VISIBLE_ROWS);
+    for (let vy = 0; vy < C.VISIBLE_ROWS; vy++) {
+      const gy = vy + C.BUFFER_ROWS;
+      const row = board.grid[gy];
+      const base = vy * C.COLS;
+      for (let x = 0; x < C.COLS; x++) {
+        out[base + x] = row[x];
+      }
+    }
+    if (board.active) {
+      const def = C.PIECES[board.active.type];
+      const cells = getActiveCells(board.active);
+      for (let i = 0; i < cells.length; i++) {
+        const vy = cells[i].y - C.BUFFER_ROWS;
+        if (vy >= 0 && vy < C.VISIBLE_ROWS && cells[i].x >= 0 && cells[i].x < C.COLS) {
+          out[vy * C.COLS + cells[i].x] = def.code;
+        }
+      }
+    }
+    return out;
+  }
+
+  function hydrateBoardFromSilhouette(board, sil) {
+    if (!board || !sil || sil.length < C.COLS * C.VISIBLE_ROWS) return false;
+    for (let y = 0; y < C.BUFFER_ROWS; y++) board.grid[y].fill(0);
+    for (let vy = 0; vy < C.VISIBLE_ROWS; vy++) {
+      const gy = vy + C.BUFFER_ROWS;
+      const base = vy * C.COLS;
+      for (let x = 0; x < C.COLS; x++) {
+        board.grid[gy][x] = sil[base + x] || 0;
+      }
+    }
+    if (!board.active || !canPlace(board, board.active)) {
+      spawnNextPiece(board);
+    }
+    return true;
+  }
+
+  return {
+    createBoard,
+    spawnNextPiece,
+    getActiveCells,
+    canPlace,
+    computeGhostPiece,
+    movePiece,
+    rotatePiece,
+    holdPiece,
+    hardDrop,
+    stepBoard,
+    queueGarbage,
+    cancelPendingGarbage,
+    applyPendingGarbage,
+    getPendingGarbageTotal,
+    applyStarSweep,
+    applyGoldenDrop,
+    applyMagnetFix,
+    applyRowScrambler,
+    applyGiggleTwist,
+    applyRescueClear,
+    getStackHeight,
+    getDangerLevel,
+    getSilhouette,
+    hydrateBoardFromSilhouette,
+  };
+});

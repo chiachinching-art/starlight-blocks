@@ -1,0 +1,801 @@
+/* js/main.js — Starlight Blocks v1 Application Bootstrap, Game Loop, Touch/Keyboard Input & Test Hooks */
+(function () {
+  'use strict';
+
+  const C = window.StarlightBlocksConstants;
+  const A = window.StarlightBlocksAudio;
+  const B = window.StarlightBlocksBoard;
+  const M = window.StarlightBlocksMatch;
+  const Bot = window.StarlightBlocksBot;
+  const Net = window.StarlightBlocksNet;
+  const R = window.StarlightBlocksRenderer;
+  const UIMod = window.StarlightBlocksUI;
+
+  let assets = {};
+  let prefs = null;
+  let lobbyMode = 'bots'; // 'bots' | 'room'
+  let roomCtrl = null;
+  let roomState = null;
+
+  let match = null;
+  let localPlayerId = 'p1';
+  let botControllers = [];
+  let isPaused = false;
+  let victoryShown = false;
+  let lastFrameTs = 0;
+  let elapsedRenderSec = 0;
+  let snapshotAccum = 0;
+  let lastSeenEventSeq = 0;
+  let softDropHeld = false;
+
+  // DAS auto-repeat timers for smooth touch & keyboard movement
+  const repeatTimers = new Map();
+
+  function clearRepeat(key) {
+    const entry = repeatTimers.get(key);
+    if (!entry) return;
+    if (entry.timeout) clearTimeout(entry.timeout);
+    if (entry.interval) clearInterval(entry.interval);
+    repeatTimers.delete(key);
+  }
+
+  function clearAllRepeats() {
+    Array.from(repeatTimers.keys()).forEach(clearRepeat);
+    softDropHeld = false;
+  }
+
+  const ui = UIMod.createUI({
+    onSelectPet(petId) {
+      prefs.petId = petId;
+      ui.savePrefs(prefs);
+      A.playButton();
+      syncRoomProfile();
+      refreshLobby();
+    },
+    onSelectDifficulty(diff) {
+      prefs.difficulty = diff;
+      ui.savePrefs(prefs);
+      A.playButton();
+      syncRoomProfile();
+      refreshLobby();
+    },
+    onToggleSkill(skillId) {
+      const idx = prefs.skills.indexOf(skillId);
+      if (idx !== -1) {
+        if (prefs.skills.length > 1) prefs.skills.splice(idx, 1);
+      } else {
+        if (prefs.skills.length >= 2) prefs.skills.shift();
+        prefs.skills.push(skillId);
+      }
+      if (prefs.skills.length === 1) {
+        const fallback = Object.keys(C.SKILLS).find((k) => k !== prefs.skills[0]);
+        prefs.skills.push(fallback);
+      }
+      ui.savePrefs(prefs);
+      A.playButton();
+      syncRoomProfile();
+      refreshLobby();
+    },
+    onBotDiffChange(idx, diff) {
+      prefs.botConfigs[idx].difficulty = diff;
+      ui.savePrefs(prefs);
+      refreshLobby();
+    },
+    onRoomRemoveBot(id) {
+      if (roomCtrl && roomCtrl.isHost) roomCtrl.removeBot(id);
+    },
+    onBuyTrick(slotIdx) {
+      triggerTrick(slotIdx);
+    },
+    onUseSkill(slotIdx) {
+      triggerSkill(slotIdx);
+    },
+    onSendSticker(stickerId) {
+      if (!match) return;
+      const res = M.sendSupporterSticker(match, localPlayerId, stickerId);
+      if (res.ok) {
+        A.playButton();
+        ui.showToast(`${res.sticker.icon} ${res.sticker.text}`);
+        if (roomCtrl) roomCtrl.sendSticker(stickerId);
+      }
+    },
+  });
+
+  prefs = ui.loadPrefs();
+  A.setMuted(prefs.muted);
+
+  function getLocalProfile() {
+    return {
+      name: (prefs.name || 'Star Player').trim().slice(0, 16) || 'Star Player',
+      petId: prefs.petId,
+      difficulty: prefs.difficulty,
+      skills: prefs.skills.slice(0, 2),
+    };
+  }
+
+  function syncRoomProfile() {
+    if (roomCtrl && roomState && roomState.phase !== 'match') {
+      roomCtrl.setProfile(getLocalProfile());
+    }
+  }
+
+  function refreshLobby() {
+    const viewState = roomState ? Object.assign({}, roomState, { isLocalHost: !!(roomCtrl && roomCtrl.isHost) }) : null;
+    ui.renderLobby(prefs, viewState, lobbyMode);
+  }
+
+  function triggerTrick(slotIdx) {
+    if (!match || isPaused || match.status !== 'playing') return;
+    const res = M.buyTrick(match, localPlayerId, slotIdx);
+    if (res.ok) {
+      A.playTrick();
+      if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
+        roomCtrl.sendActionEvent({ kind: 'trick', trickId: res.trickId, targetId: res.targetId });
+      }
+    }
+  }
+
+  function triggerSkill(slotIdx) {
+    if (!match || isPaused || match.status !== 'playing') return;
+    const res = M.useSkill(match, localPlayerId, slotIdx);
+    if (res.ok) {
+      A.playSkill();
+      if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
+        roomCtrl.sendActionEvent({ kind: 'skill', skillId: res.skillId, targetId: res.targetId });
+      }
+    }
+  }
+
+  function startMatchFromSeats(seats, pureClassic, seed, myId, roomCode) {
+    clearAllRepeats();
+    localPlayerId = myId;
+    const isGuestRoom = !!(roomCtrl && !roomCtrl.isHost);
+    match = M.createMatch({ seats, pureClassic, seed });
+    botControllers = [];
+    // In Room Code multiplayer, Host authoritatively simulates bots and broadcasts their snapshots
+    if (!isGuestRoom) {
+      match.players.forEach((p) => {
+        if (p.isBot) botControllers.push(Bot.createBotController(p.id, p.difficulty));
+      });
+    }
+    isPaused = false;
+    victoryShown = false;
+    lastSeenEventSeq = 0;
+    snapshotAccum = 0;
+    ui.closeVictoryDialog();
+    ui.closeSettingsDialog();
+    ui.setupMatchDOM(match, localPlayerId, roomCode);
+    ui.applyComfortClasses(prefs);
+    ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+  }
+
+  function startSoloMatch() {
+    const seats = [
+      Object.assign({ id: 'p1', isBot: false }, getLocalProfile()),
+    ];
+    for (let i = 0; i < prefs.botCount; i++) {
+      const b = prefs.botConfigs[i];
+      seats.push({
+        id: `bot${i + 1}`,
+        name: b.name,
+        petId: b.petId,
+        difficulty: b.difficulty,
+        skills: C.DEFAULT_SKILLS.slice(),
+        isBot: true,
+      });
+    }
+    startMatchFromSeats(seats, prefs.pureClassic, Math.floor(Math.random() * 1e9), 'p1', null);
+  }
+
+  function handleRoomEvent(ev) {
+    if (!ev) return;
+    if (ev.type === 'match_start' || ev.type === 'rematch') {
+      const st = ev.state;
+      const myId = roomCtrl ? roomCtrl.seatId : 'host';
+      const isGuestRoom = !!(roomCtrl && !roomCtrl.isHost);
+      const seats = st.seats.map((s) => Object.assign({}, s, {
+        isRemote: isGuestRoom ? s.id !== myId : (!s.isBot && s.id !== myId),
+      }));
+      startMatchFromSeats(seats, st.pureClassic, st.seed, myId, st.code);
+      return;
+    }
+    if (ev.type === 'bot_takeover' && match) {
+      const p = M.getPlayer(match, ev.seatId);
+      if (p) {
+        p.isBot = true;
+        if (roomCtrl && roomCtrl.isHost) {
+          if (p.remoteSilhouette) {
+            B.hydrateBoardFromSilhouette(p.board, p.remoteSilhouette);
+          }
+          p.remoteSilhouette = null;
+          p.isRemote = false;
+          if (!botControllers.some((b) => b.playerId === p.id)) {
+            botControllers.push(Bot.createBotController(p.id, p.difficulty));
+          }
+        }
+        ui.showToast(`🤖 Friendly Bot took over for ${ev.name}!`);
+      }
+      return;
+    }
+    if (ev.type === 'match_summary' && match && !victoryShown) {
+      match.status = 'finished';
+      if (ev.summary && ev.summary.winnerId) match.winnerId = ev.summary.winnerId;
+      if (ev.summary && ev.summary.finishReason) match.finishReason = ev.summary.finishReason;
+      victoryShown = true;
+      clearAllRepeats();
+      A.playVictory();
+      ui.showVictoryDialog(match, !!(roomCtrl && !roomCtrl.isHost));
+      return;
+    }
+    if (ev.type === 'host_ended' || ev.type === 'disconnected') {
+      leaveRoomAndReturn();
+      ui.showToast(ev.message || 'Host ended the room — returning to the Lobby.');
+      return;
+    }
+    if (!match) return;
+    if (ev.type === 'snapshot' && ev.snap) {
+      const pid = ev.snap.playerId || ev.fromId;
+      if (pid === localPlayerId) return;
+      const p = M.getPlayer(match, pid);
+      if (p) {
+        p.remoteSilhouette = new Uint8Array(ev.snap.sil || []);
+        p.hearts = ev.snap.hearts;
+        p.heartsLost = ev.snap.heartsLost != null ? ev.snap.heartsLost : p.heartsLost;
+        p.crowns = ev.snap.crowns;
+        p.starPoints = ev.snap.starPoints;
+        p.ko = !!ev.snap.ko;
+        p.whiteFlag = !!ev.snap.ko;
+        p.board.linesClearedTotal = ev.snap.lines || 0;
+      }
+    } else if (ev.type === 'sticker' && ev.fromId !== localPlayerId) {
+      const st = C.SUPPORTER_STICKERS.find((x) => x.id === ev.stickerId);
+      const from = M.getPlayer(match, ev.fromId);
+      if (st) ui.showToast(`${st.icon} ${from ? from.name + ': ' : ''}${st.text}`);
+    } else if (ev.type === 'action_event' && ev.fromId !== localPlayerId && ev.payload) {
+      const pl = ev.payload;
+      const sourceId = pl.sourceId || ev.fromId;
+      if (pl.kind === 'rescue' || pl.kind === 'ko') {
+        const p = M.getPlayer(match, sourceId);
+        if (p && !p.ko) {
+          M.handlePlayerTopOut(match, sourceId);
+        }
+      } else if (pl.targetId === localPlayerId || (roomCtrl && roomCtrl.isHost && M.getPlayer(match, pl.targetId) && M.getPlayer(match, pl.targetId).isBot)) {
+        M.applyIncomingPower(match, Object.assign({}, pl, { fromId: sourceId }));
+        if (pl.kind === 'trick') A.playTrick();
+        else if (pl.kind === 'skill') A.playSkill();
+        else if (pl.kind === 'garbage') A.playAttack();
+      }
+    }
+  }
+
+  function leaveRoomAndReturn() {
+    clearAllRepeats();
+    if (roomCtrl) {
+      const c = roomCtrl;
+      roomCtrl = null;
+      c.leave();
+    }
+    roomState = null;
+    match = null;
+    isPaused = false;
+    ui.showLobbyView();
+    refreshLobby();
+  }
+
+  function performAction(action) {
+    if (!match || isPaused || match.status !== 'playing') return;
+    const res = M.applyPlayerAction(match, localPlayerId, action);
+    if (!res || !res.ok) return;
+    if (action === 'left' || action === 'right' || action === 'soft') A.playMove();
+    else if (action === 'rotCW' || action === 'rotCCW') A.playRotate();
+    else if (action === 'hold') A.playButton();
+  }
+
+  function consumeMatchAudioEvents() {
+    if (!match) return;
+    for (let i = 0; i < match.eventLog.length; i++) {
+      const ev = match.eventLog[i];
+      if (!ev || ev.seq <= lastSeenEventSeq) continue;
+      lastSeenEventSeq = ev.seq;
+
+      if (ev.type === 'lock' && ev.playerId === localPlayerId) {
+        A.playLock();
+      } else if (ev.type === 'clear' && ev.playerId === localPlayerId) {
+        A.playClear(ev.lines);
+      } else if (ev.type === 'garbage' && roomCtrl) {
+        const src = M.getPlayer(match, ev.from);
+        if (src && !src.isRemote && ev.to !== ev.from) {
+          roomCtrl.sendActionEvent({ kind: 'garbage', sourceId: ev.from, rows: ev.rows, targetId: ev.to });
+        }
+      } else if ((ev.type === 'trick' || ev.type === 'skill') && roomCtrl && roomCtrl.isHost) {
+        const src = M.getPlayer(match, ev.playerId);
+        if (src && src.isBot && ev.targetId && ev.targetId !== ev.playerId) {
+          roomCtrl.sendActionEvent({
+            kind: ev.type,
+            sourceId: ev.playerId,
+            trickId: ev.trickId,
+            skillId: ev.skillId,
+            targetId: ev.targetId,
+          });
+        }
+      } else if (ev.type === 'rescue') {
+        A.playRescue();
+        if (ev.playerId === localPlayerId) {
+          ui.showToast('✨ Fresh start! Pet rescued your board!');
+          if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'rescue', sourceId: localPlayerId });
+        } else if (roomCtrl && roomCtrl.isHost) {
+          const p = M.getPlayer(match, ev.playerId);
+          if (p && p.isBot) roomCtrl.sendActionEvent({ kind: 'rescue', sourceId: p.id });
+        }
+      } else if (ev.type === 'ko') {
+        A.playKO();
+        if (ev.playerId === localPlayerId && roomCtrl) {
+          roomCtrl.sendActionEvent({ kind: 'ko', sourceId: localPlayerId });
+        } else if (roomCtrl && roomCtrl.isHost) {
+          const p = M.getPlayer(match, ev.playerId);
+          if (p && p.isBot) roomCtrl.sendActionEvent({ kind: 'ko', sourceId: p.id });
+        }
+      } else if (ev.type === 'shield_block') {
+        ui.showToast('🫧 Bubble Shield blocked an attack!');
+      } else if (ev.type === 'match_end') {
+        A.playVictory();
+      }
+    }
+  }
+
+  function tick(ts) {
+    const dt = lastFrameTs ? Math.min(0.05, Math.max(0, (ts - lastFrameTs) / 1000)) : 0.016;
+    lastFrameTs = ts;
+    elapsedRenderSec += dt;
+
+    if (match) {
+      if (!isPaused) {
+        for (let i = 0; i < botControllers.length; i++) {
+          Bot.stepBot(botControllers[i], match, dt);
+        }
+        const softMap = softDropHeld ? { [localPlayerId]: true } : null;
+        M.stepMatch(match, dt, softMap);
+        consumeMatchAudioEvents();
+
+        if (roomCtrl) {
+          snapshotAccum += dt;
+          if (snapshotAccum >= 0.2) {
+            snapshotAccum = 0;
+            const emitSnapFor = (p) => {
+              if (!p) return;
+              roomCtrl.sendSnapshot({
+                playerId: p.id,
+                sil: Array.from(B.getSilhouette(p.board)),
+                hearts: p.hearts,
+                heartsLost: p.heartsLost,
+                crowns: p.crowns,
+                starPoints: p.starPoints,
+                ko: p.ko,
+                lines: p.board.linesClearedTotal,
+              });
+            };
+            emitSnapFor(M.getPlayer(match, localPlayerId));
+            if (roomCtrl.isHost) {
+              match.players.forEach((p) => {
+                if (p.isBot) emitSnapFor(p);
+              });
+            }
+          }
+        }
+      }
+
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+
+      if (match.status === 'finished' && !victoryShown) {
+        victoryShown = true;
+        clearAllRepeats();
+        if (roomCtrl && roomCtrl.isHost) {
+          roomCtrl.markMatchFinished({ winnerId: match.winnerId, finishReason: match.finishReason });
+        }
+        ui.showVictoryDialog(match, !!(roomCtrl && !roomCtrl.isHost));
+      }
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // ============================================================================
+  // DOM & INPUT BINDINGS
+  // ============================================================================
+  function bindEvents() {
+    document.getElementById('playerNameInput').addEventListener('input', (e) => {
+      prefs.name = e.target.value.slice(0, 16);
+      ui.savePrefs(prefs);
+      syncRoomProfile();
+    });
+
+    document.getElementById('tabBots').addEventListener('click', () => {
+      lobbyMode = 'bots';
+      A.playButton();
+      refreshLobby();
+    });
+
+    document.getElementById('tabRoom').addEventListener('click', () => {
+      lobbyMode = 'room';
+      A.playButton();
+      refreshLobby();
+    });
+
+    document.getElementById('botCountBtns').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-count]');
+      if (!btn) return;
+      prefs.botCount = Number(btn.dataset.count);
+      ui.savePrefs(prefs);
+      A.playButton();
+      refreshLobby();
+    });
+
+    document.getElementById('pureClassicToggle').addEventListener('change', (e) => {
+      prefs.pureClassic = !!e.target.checked;
+      ui.savePrefs(prefs);
+      if (roomCtrl && roomCtrl.isHost) roomCtrl.setPureClassic(prefs.pureClassic);
+      refreshLobby();
+    });
+
+    document.getElementById('createRoomBtn').addEventListener('click', () => {
+      A.playButton();
+      if (roomCtrl) roomCtrl.leave();
+      roomCtrl = Net.createRoomHost({
+        profile: getLocalProfile(),
+        pureClassic: prefs.pureClassic,
+        onState: (st) => { roomState = st; refreshLobby(); },
+        onEvent: handleRoomEvent,
+        onError: (msg) => { document.getElementById('roomStatusText').textContent = msg; },
+      });
+      roomState = roomCtrl.getState();
+      refreshLobby();
+    });
+
+    document.getElementById('joinRoomBtn').addEventListener('click', () => {
+      const code = document.getElementById('roomCodeInput').value;
+      const norm = Net.normalizeRoomCode(code);
+      if (!norm.ok) {
+        document.getElementById('roomStatusText').textContent = norm.error;
+        return;
+      }
+      A.playButton();
+      if (roomCtrl) roomCtrl.leave();
+      document.getElementById('roomStatusText').textContent = `Connecting to room ${norm.code}…`;
+      roomCtrl = Net.joinRoomGuest({
+        code: norm.code,
+        profile: getLocalProfile(),
+        onState: (st) => {
+          const prevPhase = roomState ? roomState.phase : null;
+          roomState = st;
+          if (st && st.phase === 'lobby' && (prevPhase === 'match' || prevPhase === 'summary' || match)) {
+            clearAllRepeats();
+            match = null;
+            isPaused = false;
+            ui.showLobbyView();
+          }
+          refreshLobby();
+        },
+        onEvent: handleRoomEvent,
+        onError: (msg) => {
+          document.getElementById('roomStatusText').textContent = msg;
+          roomCtrl = null;
+          roomState = null;
+          refreshLobby();
+        },
+      });
+    });
+
+    document.getElementById('roomAddBotBtn').addEventListener('click', () => {
+      if (roomCtrl && roomCtrl.isHost) {
+        roomCtrl.addBot('family');
+        A.playButton();
+      }
+    });
+
+    document.getElementById('copyRoomLinkBtn').addEventListener('click', () => {
+      if (!roomCtrl) return;
+      const link = Net.buildJoinLink(roomCtrl.code);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).catch(() => {});
+      }
+      ui.showToast(`📋 Copied Room Code ${roomCtrl.code}!`);
+      A.playButton();
+    });
+
+    document.getElementById('leaveRoomBtn').addEventListener('click', () => {
+      A.playButton();
+      leaveRoomAndReturn();
+    });
+
+    document.getElementById('startMatchBtn').addEventListener('click', () => {
+      A.playButton();
+      if (lobbyMode === 'room') {
+        if (roomCtrl && roomCtrl.isHost) roomCtrl.startMatch();
+      } else {
+        startSoloMatch();
+      }
+    });
+
+    // Sound & Settings buttons
+    const toggleMute = () => {
+      prefs.muted = !prefs.muted;
+      A.setMuted(prefs.muted);
+      ui.savePrefs(prefs);
+      ui.applyComfortClasses(prefs);
+    };
+    document.getElementById('lobbySoundBtn').addEventListener('click', toggleMute);
+    document.getElementById('matchSoundBtn').addEventListener('click', toggleMute);
+    document.getElementById('toggleSoundDialogBtn').addEventListener('click', toggleMute);
+
+    document.getElementById('lobbySettingsBtn').addEventListener('click', () => {
+      A.playButton();
+      ui.openSettingsDialog(false, false);
+    });
+    document.getElementById('matchSettingsBtn').addEventListener('click', () => {
+      A.playButton();
+      const liveMp = !!roomCtrl;
+      if (!liveMp) isPaused = true;
+      clearAllRepeats();
+      ui.openSettingsDialog(true, liveMp);
+    });
+    document.getElementById('closeSettingsBtn').addEventListener('click', () => {
+      ui.closeSettingsDialog();
+      isPaused = false;
+    });
+    document.getElementById('resumeMatchBtn').addEventListener('click', () => {
+      ui.closeSettingsDialog();
+      isPaused = false;
+    });
+    document.getElementById('settingsDialog').addEventListener('close', () => {
+      isPaused = false;
+    });
+    document.getElementById('quitMatchBtn').addEventListener('click', () => {
+      if (roomCtrl && roomCtrl.isHost) {
+        roomCtrl.returnToLobby();
+        match = null;
+        isPaused = false;
+        ui.showLobbyView();
+        refreshLobby();
+      } else {
+        leaveRoomAndReturn();
+      }
+    });
+
+    document.getElementById('toggleFlipBtn').addEventListener('click', () => {
+      prefs.flipControls = !prefs.flipControls;
+      ui.savePrefs(prefs);
+      ui.applyComfortClasses(prefs);
+      A.playButton();
+    });
+    document.getElementById('toggleSpacingBtn').addEventListener('click', () => {
+      prefs.thumbSpacing = prefs.thumbSpacing === 'wide' ? 'compact' : 'wide';
+      ui.savePrefs(prefs);
+      ui.applyComfortClasses(prefs);
+      A.playButton();
+    });
+
+    // Victory dialog buttons
+    document.getElementById('rematchBtn').addEventListener('click', () => {
+      A.playButton();
+      if (roomCtrl && roomCtrl.isHost) {
+        roomCtrl.triggerRematch();
+      } else if (match) {
+        M.resetForRematch(match);
+        botControllers = match.players.filter((p) => p.isBot).map((p) => Bot.createBotController(p.id, p.difficulty));
+        victoryShown = false;
+        isPaused = false;
+        lastSeenEventSeq = 0;
+        ui.closeVictoryDialog();
+        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      }
+    });
+    document.getElementById('victoryLobbyBtn').addEventListener('click', () => {
+      A.playButton();
+      if (roomCtrl && roomCtrl.isHost) {
+        roomCtrl.returnToLobby();
+        match = null;
+        ui.showLobbyView();
+        refreshLobby();
+      } else {
+        leaveRoomAndReturn();
+      }
+    });
+
+    // Option A Touch Controls with smooth DAS repeat
+    const touchBtns = document.querySelectorAll('#thumbArc [data-action]');
+    touchBtns.forEach((btn) => {
+      const action = btn.dataset.action;
+      const repeatable = action === 'left' || action === 'right' || action === 'soft';
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        btn.classList.add('pressed');
+        performAction(action);
+        if (action === 'soft') softDropHeld = true;
+        if (repeatable) {
+          clearRepeat(action);
+          const timeout = setTimeout(() => {
+            const interval = setInterval(() => performAction(action), 54);
+            repeatTimers.set(action, { timeout: null, interval });
+          }, 165);
+          repeatTimers.set(action, { timeout, interval: null });
+        }
+      });
+
+      const release = () => {
+        btn.classList.remove('pressed');
+        if (action === 'soft') softDropHeld = false;
+        clearRepeat(action);
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    });
+
+    // Desktop Keyboard Controls
+    window.addEventListener('keydown', (e) => {
+      if (!match) return;
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+      const code = e.code;
+      if (code === 'Escape' || code === 'KeyP') {
+        e.preventDefault();
+        const dlg = document.getElementById('settingsDialog');
+        if (dlg.open) {
+          ui.closeSettingsDialog();
+          isPaused = false;
+        } else {
+          if (!roomCtrl) isPaused = true;
+          ui.openSettingsDialog(true, !!roomCtrl);
+        }
+        return;
+      }
+      if (isPaused || match.status !== 'playing') return;
+
+      if (code === 'ArrowLeft' || code === 'KeyA') { e.preventDefault(); performAction('left'); }
+      else if (code === 'ArrowRight' || code === 'KeyD') { e.preventDefault(); performAction('right'); }
+      else if (code === 'ArrowDown' || code === 'KeyS') { e.preventDefault(); softDropHeld = true; performAction('soft'); }
+      else if (code === 'ArrowUp' || code === 'KeyW' || code === 'KeyX') { e.preventDefault(); if (!e.repeat) performAction('rotCW'); }
+      else if (code === 'KeyZ') { e.preventDefault(); if (!e.repeat) performAction('rotCCW'); }
+      else if (code === 'Space') { e.preventDefault(); if (!e.repeat) performAction('hard'); }
+      else if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') { e.preventDefault(); if (!e.repeat) performAction('hold'); }
+      else if (code === 'KeyQ') { e.preventDefault(); if (!e.repeat) triggerSkill(0); }
+      else if (code === 'KeyE') { e.preventDefault(); if (!e.repeat) triggerSkill(1); }
+      else if (code === 'Digit1') { e.preventDefault(); if (!e.repeat) triggerTrick(0); }
+      else if (code === 'Digit2') { e.preventDefault(); if (!e.repeat) triggerTrick(1); }
+      else if (code === 'Digit3') { e.preventDefault(); if (!e.repeat) triggerTrick(2); }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') softDropHeld = false;
+    });
+  }
+
+  // Clean test / E2E staging hook
+  window.__SB_TEST__ = {
+    getState() {
+      return {
+        prefs,
+        lobbyMode,
+        inMatch: !!match,
+        matchMode: match ? match.mode : null,
+        pureClassic: match ? match.pureClassic : prefs.pureClassic,
+        coins: match && M.getPlayer(match, localPlayerId) ? M.getPlayer(match, localPlayerId).coins : 0,
+        ghost: match && M.getPlayer(match, localPlayerId) ? B.computeGhostPiece(M.getPlayer(match, localPlayerId).board) : null,
+        active: match && M.getPlayer(match, localPlayerId) ? M.getPlayer(match, localPlayerId).board.active : null,
+        spellArcCount: match ? match.spellArcs.length : 0,
+        roomCode: roomCtrl ? roomCtrl.code : null,
+      };
+    },
+    startDemoMatch(opts) {
+      const o = opts || {};
+      const count = o.players || 4;
+      const pureClassic = !!o.pureClassic;
+      const allPro = !!o.allPro;
+      const seats = [
+        {
+          id: 'p1',
+          name: o.name || 'Star Player',
+          petId: o.petId || 'sparky',
+          difficulty: allPro ? 'pro' : (o.difficulty || 'family'),
+          skills: ['star_sweep', 'meteor_bump'],
+          isBot: false,
+        },
+      ];
+      const botSpecs = [
+        { id: 'bot1', name: 'Pip', petId: 'bloop', difficulty: allPro ? 'pro' : 'kid', isBot: true },
+        { id: 'bot2', name: 'Clover', petId: 'mocha', difficulty: allPro ? 'pro' : 'family', isBot: true },
+        { id: 'bot3', name: 'Bramble', petId: 'rexy', difficulty: 'pro', isBot: true },
+      ];
+      for (let i = 0; i < count - 1; i++) seats.push(botSpecs[i]);
+      startMatchFromSeats(seats, pureClassic, o.seed || 1234, 'p1', null);
+
+      if (o.populateBoard) {
+        const me = M.getPlayer(match, 'p1');
+        // Build a lively mid-match storybook stack + rival stacks
+        const demoRows = [
+          [1, 1, 1, 1, 0, 2, 2, 6, 6, 6],
+          [3, 3, 3, 0, 0, 2, 2, 7, 7, 6],
+          [4, 4, 3, 5, 5, 0, 7, 7, 1, 1],
+          [9, 4, 4, 9, 5, 5, 9, 0, 9, 9],
+        ];
+        for (let r = 0; r < demoRows.length; r++) {
+          me.board.grid[C.TOTAL_ROWS - demoRows.length + r] = demoRows[r].slice();
+        }
+        me.board.active = { type: 'T', rot: 0, x: 3, y: C.BUFFER_ROWS + 3 };
+        me.board.holdType = 'I';
+        me.coins = pureClassic ? 0 : (o.coins != null ? o.coins : 8);
+        me.skillCharges = pureClassic ? [0, 0] : [6, 3];
+        me.starPoints = 2;
+        M.triggerCheer(me, 'Super star!', { hop: true, attack: true, duration: 5.0 });
+
+        match.players.slice(1).forEach((rv, idx) => {
+          const h = idx === 0 ? 15 : (idx === 1 ? 10 : 6);
+          for (let y = C.TOTAL_ROWS - h; y < C.TOTAL_ROWS; y++) {
+            for (let x = 0; x < C.COLS; x++) {
+              if ((x + y + idx) % 4 !== 0) rv.board.grid[y][x] = ((x + y + idx) % 7) + 1;
+            }
+          }
+          rv.starPoints = idx === 2 ? 3 : idx;
+          rv.board.linesClearedTotal = (idx + 1) * 4;
+        });
+
+        if (o.withSpellArc && !pureClassic) {
+          const targetId = M.resolveTargetId(match, 'p1');
+          M.spawnSpellArc(match, 'p1', targetId, { icon: '☄️', colour: '#ff9642', label: 'Meteor', duration: 10 });
+          match.spellArcs[match.spellArcs.length - 1].timer = 4.6;
+        }
+        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      }
+    },
+    setComfort(opts) {
+      if (opts.flipControls != null) prefs.flipControls = !!opts.flipControls;
+      if (opts.thumbSpacing) prefs.thumbSpacing = opts.thumbSpacing;
+      ui.applyComfortClasses(prefs);
+    },
+    buyTrickSlot(idx) {
+      if (!match) return { ok: false };
+      const res = M.buyTrick(match, localPlayerId, idx);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return res;
+    },
+    rematch() {
+      if (!match) return;
+      M.resetForRematch(match);
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    },
+    returnToLobby() {
+      match = null;
+      ui.showLobbyView();
+      refreshLobby();
+    },
+    createMockRoom() {
+      const hub = Net.createMockHub();
+      lobbyMode = 'room';
+      roomCtrl = Net.createRoomHost({
+        profile: getLocalProfile(),
+        pureClassic: prefs.pureClassic,
+        transport: hub,
+        onState: (st) => { roomState = st; refreshLobby(); },
+        onEvent: handleRoomEvent,
+        onError: () => {},
+      });
+      roomState = roomCtrl.getState();
+      refreshLobby();
+      return { code: roomCtrl.code, link: Net.buildJoinLink(roomCtrl.code) };
+    },
+  };
+
+  async function init() {
+    bindEvents();
+    const urlCode = Net.parseRoomCodeFromSearch();
+    if (urlCode) {
+      lobbyMode = 'room';
+      document.getElementById('roomCodeInput').value = urlCode;
+    }
+    refreshLobby();
+    assets = await R.loadAssets();
+    requestAnimationFrame(tick);
+  }
+
+  init();
+})();
