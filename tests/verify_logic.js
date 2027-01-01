@@ -316,6 +316,208 @@ test('test_board_power_effects', () => {
 });
 
 // ============================================================================
+// Task 3: Multi-Player Match Orchestrator, Powers & Friendly Bot AI
+// ============================================================================
+test('test_all_pro_knockout_bo3', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Alex', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'meteor_bump'] },
+      { id: 'p2', name: 'Pip', petId: 'rexy', difficulty: 'pro', skills: ['bubble_shield', 'frost_lock'], isBot: true },
+    ],
+    pureClassic: false,
+    seed: 101,
+  });
+  assertEqual(m.mode, 'knockout_bo3', 'All-Pro room auto-selects Classic Knockout Bo3');
+  assertEqual(m.players[0].hearts, 0, 'All-Pro has 0 Hearts');
+  m.players[0].coins = 9;
+  m.players[0].skillCharges = [4, 4];
+
+  // Trigger KO on p2 -> p1 wins Round 1 with 1 crown
+  M.handlePlayerTopOut(m, 'p2');
+  assertEqual(m.players[1].ko, true, 'p2 knocked out');
+  assertEqual(m.players[0].crowns, 1, 'p1 earns Round 1 crown');
+  assertEqual(m.status, 'round_over', 'Best of 3 pauses briefly between rounds');
+
+  // Advance round transition timer -> Round 2 starts with coins & skills reset to 0
+  for (let i = 0; i < 40; i++) M.stepMatch(m, 0.1);
+  assertEqual(m.status, 'playing', 'Round 2 begins');
+  assertEqual(m.players[0].coins, 0, 'Round 2 resets Match Coins to 0');
+  assertDeepEqual(m.players[0].skillCharges, [0, 0], 'Round 2 resets Skill charges to 0');
+
+  // Second KO wins Bo3 match
+  M.handlePlayerTopOut(m, 'p2');
+  assertEqual(m.players[0].crowns, 2, 'p1 earns 2nd crown');
+  assertEqual(m.status, 'finished', 'First to 2 crowns wins Bo3 match');
+  assertEqual(m.winnerId, 'p1', 'p1 is match winner');
+});
+
+test('test_mixed_heart_rescue_and_fair_tiebreak', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'kid1', name: 'Mia', petId: 'bloop', difficulty: 'kid', skills: ['star_sweep', 'golden_drop'] },
+      { id: 'fam1', name: 'Mum', petId: 'mocha', difficulty: 'family', skills: ['bubble_shield', 'slime_splat'] },
+      { id: 'pro1', name: 'Dad', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'meteor_bump'] },
+    ],
+    pureClassic: false,
+    seed: 202,
+  });
+  assertEqual(m.mode, 'heart_rescue', 'Mixed room selects Heart Rescue');
+  assertEqual(m.players[0].hearts, 3, 'Kid gets 3 Golden Hearts');
+  assertEqual(m.players[1].hearts, 2, 'Family gets 2 Golden Hearts');
+  assertEqual(m.players[2].hearts, 1, 'Pro gets 1 Golden Heart');
+  assertEqual(m.timerRemaining, 180, '3:00 timer starts at 180s');
+
+  // Pro tops out with 1 Heart -> Pet Rescue ("Fresh start!"), rivals earn +1 Star Point
+  for (let i = 0; i < 14; i++) m.players[2].board.grid[23 - i][3] = 2;
+  M.handlePlayerTopOut(m, 'pro1');
+  assertEqual(m.players[2].hearts, 0, 'Pro used rescue Heart');
+  assertEqual(m.players[2].ko, false, 'Pro still alive after rescue');
+  assertEqual(m.players[0].starPoints, 1, 'Kid rival earns +1 Star Point on rescue');
+  assertEqual(m.players[1].starPoints, 1, 'Family rival earns +1 Star Point on rescue');
+
+  // Pro tops out again with 0 Hearts -> KO to Side-line Supporter + rivals earn another +1 Star Point
+  M.handlePlayerTopOut(m, 'pro1');
+  assertEqual(m.players[2].ko, true, 'Pro knocked out on 0 Hearts');
+  assertEqual(m.players[2].isSupporter, true, 'Knocked-out player becomes Side-line Supporter');
+  assertEqual(m.players[0].starPoints, 2, 'Standing rivals earn +1 Star Point on final KO too');
+
+  // Supporter cheer sticker works with 1.5s cooldown
+  const s1 = M.sendSupporterSticker(m, 'pro1', 'brilliant');
+  assertEqual(s1.ok, true, 'Supporter can send cheer sticker');
+  const s2 = M.sendSupporterSticker(m, 'pro1', 'go_on');
+  assertEqual(s2.ok, false, 'Supporter sticker respects cooldown');
+
+  // Fair 3:00 timer tie-break when nobody tops out (equal Star Points & equal 0 Hearts lost)
+  const calm = M.createMatch({
+    seats: [
+      { id: 'kidA', name: 'Kid', petId: 'bloop', difficulty: 'kid' },
+      { id: 'proA', name: 'Pro', petId: 'sparky', difficulty: 'pro' },
+    ],
+    seed: 303,
+  });
+  calm.players[0].board.linesClearedTotal = 8;
+  calm.players[1].board.linesClearedTotal = 25;
+  calm.timerRemaining = 0.05;
+  M.stepMatch(calm, 0.1);
+  assertEqual(calm.status, 'finished', 'Timer hitting 0 finishes Mixed match');
+  assertEqual(calm.winnerId, 'proA', 'Fair tie-break: equal Star Points & 0 Hearts lost -> most lines cleared wins');
+});
+
+test('test_auto_leader_targeting', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Me', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Bot1', petId: 'bloop', difficulty: 'family', isBot: true },
+      { id: 'p3', name: 'Bot2', petId: 'mocha', difficulty: 'pro', isBot: true },
+      { id: 'p4', name: 'Bot3', petId: 'rexy', difficulty: 'kid', isBot: true },
+    ],
+    seed: 404,
+  });
+  m.players[1].starPoints = 1;
+  m.players[2].starPoints = 3;
+  m.players[3].starPoints = 2;
+  assertEqual(M.resolveTargetId(m, 'p1'), 'p3', 'Auto-Leader targets highest Star Points rival');
+  m.players[2].ko = true;
+  assertEqual(M.resolveTargetId(m, 'p1'), 'p4', 'Auto-Leader skips knocked-out player');
+});
+
+test('test_trick_shop_coin_reset_and_kid_variants', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Adult', petId: 'sparky', difficulty: 'pro', skills: ['bubble_shield', 'slime_splat'] },
+      { id: 'p2', name: 'Kid', petId: 'bloop', difficulty: 'kid', skills: ['star_sweep', 'golden_drop'] },
+    ],
+    seed: 505,
+  });
+  assertEqual(m.players[0].coins, 0, 'Coins start at 0');
+  m.players[0].coins = 25;
+  m.players[0].trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0 };
+  m.players[0].trickSlots[1] = { trickId: 'mystery_ribbon', cooldown: 0 };
+  m.players[0].trickSlots[2] = { trickId: 'mirror_flip', cooldown: 0 };
+
+  // Buy Giggle Twist vs Kid -> spins Kid NEXT piece (not active) and deducts 3 coins
+  const b1 = M.buyTrick(m, 'p1', 0);
+  assertEqual(b1.ok, true, '1-tap Giggle Twist succeeds');
+  assertEqual(m.players[0].coins, 22, 'Deducted 3 coins');
+  assertEqual(m.players[1].board.nextInitialRot, 1, 'Kid Giggle Twist pre-spins NEXT piece');
+  assert(m.spellArcs.length >= 1, 'Flying spell arc spawned');
+  assertEqual(m.status, 'playing', 'Match stays running (zero pause/popup)');
+
+  // Rapid double-tap on same slot while refreshing must NOT double-spend
+  const dup = M.buyTrick(m, 'p1', 0);
+  assertEqual(dup.ok, false, 'Rapid double-tap blocked during slot refresh');
+  assertEqual(m.players[0].coins, 22, 'No double-spend on rapid tap');
+
+  // Buy Mystery Ribbon vs Kid -> wraps 1 piece with width clue
+  const b2 = M.buyTrick(m, 'p1', 1);
+  assertEqual(b2.ok, true, 'Mystery Ribbon succeeds');
+  assertEqual(m.players[1].board.mysteryRibbonRemaining, 1, 'Kid Mystery Ribbon wraps 1 piece');
+  assertEqual(m.players[1].board.mysteryRibbonKid, true, 'Kid width sparkle clue enabled');
+
+  // Buy Mirror Flip vs Kid -> triggers harmless rainbow wave (not board flip!)
+  const b3 = M.buyTrick(m, 'p1', 2);
+  assertEqual(b3.ok, true, 'Mirror Flip succeeds');
+  assertEqual(m.players[1].board.mirrorFlipTimer, 0, 'Kid is NOT mirror-flipped');
+  assert(m.players[1].board.rainbowWaveTimer > 0, 'Kid gets harmless rainbow colour-swap wave');
+
+  // Bubble Shield blocks incoming offensive trick
+  m.players[1].board.bubbleShield = true;
+  m.players[0].trickSlots[0] = { trickId: 'row_scrambler', cooldown: 0 };
+  const b4 = M.buyTrick(m, 'p1', 0);
+  assertEqual(b4.ok, true, 'Attack fired');
+  assertEqual(m.players[1].board.bubbleShield, false, 'Bubble Shield popped blocking trick');
+
+  // Rematch resets Match Coins & Skill charges cleanly to 0
+  m.players[0].skillCharges = [5, 5];
+  M.resetForRematch(m);
+  assertEqual(m.players[0].coins, 0, 'Rematch resets coins to 0');
+  assertDeepEqual(m.players[0].skillCharges, [0, 0], 'Rematch resets skills to 0');
+});
+
+test('test_pure_classic_hides_and_blocks_powers', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'mocha', difficulty: 'family', isBot: true },
+    ],
+    pureClassic: true,
+    seed: 606,
+  });
+  m.players[0].coins = 20;
+  m.players[0].skillCharges = [10, 10];
+  assertEqual(M.buyTrick(m, 'p1', 0).reason, 'pure_classic', 'Pure Classic blocks Trick Shop');
+  assertEqual(M.useSkill(m, 'p1', 0).reason, 'pure_classic', 'Pure Classic blocks Skills');
+});
+
+test('test_bots_play_cleanly_3_difficulties', () => {
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+  const Bot = require(path.join(ROOT, 'js', 'bot.js'));
+  const m = M.createMatch({
+    seats: [
+      { id: 'b1', name: 'KidBot', petId: 'bloop', difficulty: 'kid', isBot: true },
+      { id: 'b2', name: 'FamBot', petId: 'mocha', difficulty: 'family', isBot: true },
+      { id: 'b3', name: 'ProBot1', petId: 'sparky', difficulty: 'pro', isBot: true },
+      { id: 'b4', name: 'ProBot2', petId: 'rexy', difficulty: 'pro', isBot: true },
+    ],
+    seed: 707,
+  });
+  const bots = m.players.map((p) => Bot.createBotController(p.id, p.difficulty));
+  for (let i = 0; i < 600; i++) {
+    const dt = 0.05;
+    for (const bot of bots) Bot.stepBot(bot, m, dt);
+    M.stepMatch(m, dt);
+    if (m.status === 'finished') break;
+  }
+  const totalScore = m.players.reduce((s, p) => s + p.board.score, 0);
+  assert(totalScore > 50, `Bots should actively place pieces and score (got ${totalScore})`);
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;
