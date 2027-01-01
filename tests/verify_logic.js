@@ -518,6 +518,97 @@ test('test_bots_play_cleanly_3_difficulties', () => {
 });
 
 // ============================================================================
+// Task 4: Zero-Backend 4-Character Room Code Multiplayer
+// ============================================================================
+test('test_room_code_validation', () => {
+  const Net = require(path.join(ROOT, 'js', 'net.js'));
+  const code = Net.generateRoomCode(makeRng(99));
+  assertEqual(code.length, 4, 'Generated room code is 4 chars');
+  assert(!/[IO01]/.test(code), 'Generated code excludes ambiguous I/O/0/1');
+  assertEqual(Net.normalizeRoomCode('k7m9').ok, true, 'Accepts lowercase 4-char code');
+  assertEqual(Net.normalizeRoomCode('https://example.com/?room=k7m9').code, 'K7M9', 'Extracts code from URL');
+  assertEqual(Net.normalizeRoomCode('I0O1').ok, false, 'Rejects excluded I/O/0/1');
+  assertEqual(Net.normalizeRoomCode('AB').ok, false, 'Rejects short code');
+  assertEqual(Net.parseRoomCodeFromSearch('?room=W3R8'), 'W3R8', 'Parses ?room= query');
+});
+
+test('test_room_4p_lifecycle_and_rematch', () => {
+  const Net = require(path.join(ROOT, 'js', 'net.js'));
+  const hub = Net.createMockHub();
+  let hostState = null;
+  const guestEvents = [];
+  const guestErrors = [];
+
+  const host = Net.createRoomHost({
+    profile: { name: 'Host', petId: 'sparky', difficulty: 'pro', skills: ['star_sweep', 'meteor_bump'] },
+    pureClassic: false,
+    transport: hub,
+    onState: (s) => { hostState = s; },
+    onEvent: () => {},
+    onError: () => {},
+  });
+  assertEqual(host.code.length, 4, 'Host created 4-char code');
+
+  const g1 = Net.joinRoomGuest({ code: host.code, profile: { name: 'G1', petId: 'bloop', difficulty: 'kid' }, transport: hub, onState: () => {}, onEvent: (e) => guestEvents.push(e), onError: (e) => guestErrors.push(e) });
+  const g2 = Net.joinRoomGuest({ code: host.code, profile: { name: 'G2', petId: 'mocha', difficulty: 'family' }, transport: hub, onState: () => {}, onEvent: () => {}, onError: () => {} });
+  const g3 = Net.joinRoomGuest({ code: host.code, profile: { name: 'G3', petId: 'rexy', difficulty: 'pro' }, transport: hub, onState: () => {}, onEvent: () => {}, onError: () => {} });
+  assertEqual(hostState.seats.length, 4, '4 players joined room');
+
+  // 5th player rejected as room_full
+  let fullErr = '';
+  Net.joinRoomGuest({ code: host.code, profile: { name: 'G4', petId: 'sparky', difficulty: 'family' }, transport: hub, onState: () => {}, onEvent: () => {}, onError: (e) => { fullErr = e; } });
+  assert(fullErr.toLowerCase().includes('full'), `5th player rejected as full (got: ${fullErr})`);
+
+  // Start match -> relay snapshot & action -> finish -> rematch without re-entering code
+  host.startMatch();
+  assertEqual(hostState.phase, 'match', 'Room enters match phase');
+  g1.sendActionEvent({ kind: 'trick', trickId: 'giggle_twist' });
+  host.markMatchFinished({ winnerId: hostState.seats[0].id });
+  assertEqual(hostState.phase, 'summary', 'Room stays open in summary phase');
+  host.triggerRematch();
+  assertEqual(hostState.phase, 'match', 'Rematch restarts cleanly without new room code');
+  assert(guestEvents.some((e) => e.type === 'rematch'), 'Guests notified of rematch');
+  assertEqual(guestErrors.length, 0, 'No errors for valid guests');
+  g1.leave(); g2.leave(); g3.leave(); host.leave();
+});
+
+test('test_guest_disconnect_bot_takeover_and_late_join', () => {
+  const Net = require(path.join(ROOT, 'js', 'net.js'));
+  const hub = Net.createMockHub();
+  let hostState = null;
+  const hostEvents = [];
+  let g1Ended = false;
+
+  const host = Net.createRoomHost({
+    profile: { name: 'Host', petId: 'sparky', difficulty: 'family' },
+    transport: hub,
+    onState: (s) => { hostState = s; },
+    onEvent: (e) => hostEvents.push(e),
+    onError: () => {},
+  });
+  const g1 = Net.joinRoomGuest({ code: host.code, profile: { name: 'G1', petId: 'bloop', difficulty: 'kid' }, transport: hub, onState: () => {}, onEvent: (e) => { if (e.type === 'host_ended') g1Ended = true; }, onError: () => {} });
+  const g2 = Net.joinRoomGuest({ code: host.code, profile: { name: 'G2', petId: 'mocha', difficulty: 'pro' }, transport: hub, onState: () => {}, onEvent: () => {}, onError: () => {} });
+
+  host.startMatch();
+  // Mid-match late joiner rejected politely
+  let lateErr = '';
+  Net.joinRoomGuest({ code: host.code, profile: { name: 'Late', petId: 'rexy', difficulty: 'family' }, transport: hub, onState: () => {}, onEvent: () => {}, onError: (e) => { lateErr = e; } });
+  assert(lateErr.toLowerCase().includes('progress'), `Late joiner gets friendly in-progress notice (got: ${lateErr})`);
+
+  // Guest 2 disconnects mid-match -> smoothly converted to Friendly Bot takeover
+  g2.leave();
+  const seat2 = hostState.seats.find((s) => s.name === 'G2');
+  assertEqual(seat2.isBot, true, 'Disconnected guest seat becomes Bot');
+  assertEqual(seat2.isBotTakeover, true, 'Takeover flag marked');
+  assert(hostEvents.some((e) => e.type === 'bot_takeover'), 'Host emits bot_takeover toast event');
+
+  // Host leaves -> remaining guests receive calm host_ended
+  host.leave();
+  assertEqual(g1Ended, true, 'Remaining guest notified calmly when Host leaves');
+  g1.leave();
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;
