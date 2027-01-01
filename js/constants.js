@@ -1,0 +1,469 @@
+/* js/constants.js — Starlight Blocks v1 Constants, Pieces, Pets, Difficulties, Skills, Tricks & British English Copy */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.StarlightBlocksConstants = api;
+})(typeof window !== 'undefined' ? window : globalThis, function () {
+  'use strict';
+
+  const COLS = 10;
+  const VISIBLE_ROWS = 20;
+  const BUFFER_ROWS = 4;
+  const TOTAL_ROWS = VISIBLE_ROWS + BUFFER_ROWS;
+
+  const MIXED_MATCH_SECONDS = 180;
+  const KO_WINS_NEEDED = 2;
+  const WARNING_DELAY_SEC = 1.2;
+  const LOCK_DELAY_SEC = 0.5;
+  const MAX_LOCK_RESETS = 8;
+  const LAND_SQUISH_SEC = 0.16;
+  const CLEAR_FLASH_SEC = 0.22;
+  const RESCUE_IMMUNITY_SEC = 2.0;
+  const SUPPORTER_COOLDOWN_SEC = 1.5;
+  const TRICK_REFRESH_SEC = 0.8;
+
+  // Classic 7-bag tetrominoes + Kid/Skill 1x1 Golden Helper Cube
+  // Each shape stores 4 rotation states as [x, y] offsets in a small local bounding box.
+  const PIECES = {
+    I: {
+      id: 'I',
+      code: 1,
+      fill: '#4fd2ff',
+      highlight: '#b8f0ff',
+      shade: '#1a8bc2',
+      glow: 'rgba(79, 210, 255, 0.55)',
+      rotations: [
+        [[0, 1], [1, 1], [2, 1], [3, 1]],
+        [[2, 0], [2, 1], [2, 2], [2, 3]],
+        [[0, 2], [1, 2], [2, 2], [3, 2]],
+        [[1, 0], [1, 1], [1, 2], [1, 3]],
+      ],
+    },
+    O: {
+      id: 'O',
+      code: 2,
+      fill: '#ffd94a',
+      highlight: '#fff3a8',
+      shade: '#d49412',
+      glow: 'rgba(255, 217, 74, 0.55)',
+      rotations: [
+        [[1, 0], [2, 0], [1, 1], [2, 1]],
+        [[1, 0], [2, 0], [1, 1], [2, 1]],
+        [[1, 0], [2, 0], [1, 1], [2, 1]],
+        [[1, 0], [2, 0], [1, 1], [2, 1]],
+      ],
+    },
+    T: {
+      id: 'T',
+      code: 3,
+      fill: '#c27dff',
+      highlight: '#ead1ff',
+      shade: '#7e3bc4',
+      glow: 'rgba(194, 125, 255, 0.55)',
+      rotations: [
+        [[1, 0], [0, 1], [1, 1], [2, 1]],
+        [[1, 0], [1, 1], [2, 1], [1, 2]],
+        [[0, 1], [1, 1], [2, 1], [1, 2]],
+        [[1, 0], [0, 1], [1, 1], [1, 2]],
+      ],
+    },
+    S: {
+      id: 'S',
+      code: 4,
+      fill: '#6ce077',
+      highlight: '#c7f9ca',
+      shade: '#2b9c3a',
+      glow: 'rgba(108, 224, 119, 0.55)',
+      rotations: [
+        [[1, 0], [2, 0], [0, 1], [1, 1]],
+        [[1, 0], [1, 1], [2, 1], [2, 2]],
+        [[1, 1], [2, 1], [0, 2], [1, 2]],
+        [[0, 0], [0, 1], [1, 1], [1, 2]],
+      ],
+    },
+    Z: {
+      id: 'Z',
+      code: 5,
+      fill: '#ff6f87',
+      highlight: '#ffc4cf',
+      shade: '#c92e4b',
+      glow: 'rgba(255, 111, 135, 0.55)',
+      rotations: [
+        [[0, 0], [1, 0], [1, 1], [2, 1]],
+        [[2, 0], [1, 1], [2, 1], [1, 2]],
+        [[0, 1], [1, 1], [1, 2], [2, 2]],
+        [[1, 0], [0, 1], [1, 1], [0, 2]],
+      ],
+    },
+    J: {
+      id: 'J',
+      code: 6,
+      fill: '#5c95ff',
+      highlight: '#bfd7ff',
+      shade: '#2454b8',
+      glow: 'rgba(92, 149, 255, 0.55)',
+      rotations: [
+        [[0, 0], [0, 1], [1, 1], [2, 1]],
+        [[1, 0], [2, 0], [1, 1], [1, 2]],
+        [[0, 1], [1, 1], [2, 1], [2, 2]],
+        [[1, 0], [1, 1], [0, 2], [1, 2]],
+      ],
+    },
+    L: {
+      id: 'L',
+      code: 7,
+      fill: '#ff9d47',
+      highlight: '#ffd5ad',
+      shade: '#cc5e10',
+      glow: 'rgba(255, 157, 71, 0.55)',
+      rotations: [
+        [[2, 0], [0, 1], [1, 1], [2, 1]],
+        [[1, 0], [1, 1], [1, 2], [2, 2]],
+        [[0, 1], [1, 1], [2, 1], [0, 2]],
+        [[0, 0], [1, 0], [1, 1], [1, 2]],
+      ],
+    },
+    H1: {
+      id: 'H1',
+      code: 8,
+      fill: '#ffe45c',
+      highlight: '#fffbe0',
+      shade: '#e09a00',
+      glow: 'rgba(255, 228, 92, 0.78)',
+      isHelper: true,
+      rotations: [
+        [[1, 1]],
+        [[1, 1]],
+        [[1, 1]],
+        [[1, 1]],
+      ],
+    },
+  };
+
+  const GARBAGE_STYLE = {
+    code: 9,
+    fill: '#b8a392',
+    highlight: '#dfd2c6',
+    shade: '#7c6758',
+  };
+
+  const CODE_TO_STYLE = {
+    1: PIECES.I,
+    2: PIECES.O,
+    3: PIECES.T,
+    4: PIECES.S,
+    5: PIECES.Z,
+    6: PIECES.J,
+    7: PIECES.L,
+    8: PIECES.H1,
+    9: GARBAGE_STYLE,
+  };
+
+  const BAG_TYPES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
+
+  // SRS-inspired wall kicks + forgiving extra nudges
+  const SRS_KICKS = {
+    '0>1': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2], [1, 0]],
+    '1>0': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2], [-1, 0]],
+    '1>2': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2], [-1, 0]],
+    '2>1': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2], [1, 0]],
+    '2>3': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2], [-1, 0]],
+    '3>2': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2], [1, 0]],
+    '3>0': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2], [1, 0]],
+    '0>3': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2], [-1, 0]],
+  };
+
+  const I_KICKS = {
+    '0>1': [[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2], [-1, 0]],
+    '1>0': [[0, 0], [2, 0], [-1, 0], [2, -1], [-1, 2], [1, 0]],
+    '1>2': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1], [1, 0]],
+    '2>1': [[0, 0], [1, 0], [-2, 0], [1, 2], [-2, -1], [-1, 0]],
+    '2>3': [[0, 0], [2, 0], [-1, 0], [2, -1], [-1, 2], [1, 0]],
+    '3>2': [[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2], [-1, 0]],
+    '3>0': [[0, 0], [1, 0], [-2, 0], [1, 2], [-2, -1], [-1, 0]],
+    '0>3': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1], [1, 0]],
+  };
+
+  const PETS = {
+    sparky: {
+      id: 'sparky',
+      name: 'Sparky',
+      title: 'Sky-Dragon',
+      badge: '🐉',
+      accent: '#ff9642',
+      idleSrc: 'assets/pet_dragon.webp',
+      atkSrc: 'assets/pet_dragon_atk.webp',
+      cheers: ['Yay!', 'Super star!', 'Brilliant!', 'You got this!'],
+    },
+    bloop: {
+      id: 'bloop',
+      name: 'Bloop',
+      title: 'Crown Slime',
+      badge: '🫧',
+      accent: '#5ad4ff',
+      idleSrc: 'assets/pet_slime_pup.webp',
+      atkSrc: 'assets/pet_slime_pup_atk.webp',
+      cheers: ['Bloop yay!', 'Splendid!', 'Wobbly win!', 'You got this!'],
+    },
+    mocha: {
+      id: 'mocha',
+      name: 'Mocha',
+      title: 'Owlet',
+      badge: '🦉',
+      accent: '#c9884f',
+      idleSrc: 'assets/pet_owl_chick.webp',
+      atkSrc: 'assets/pet_owl_chick_atk.webp',
+      cheers: ['Hoot hooray!', 'Super star!', 'Clever move!', 'Top notch!'],
+    },
+    rexy: {
+      id: 'rexy',
+      name: 'Rexy',
+      title: 'Baby Dino',
+      badge: '🦖',
+      accent: '#63d46d',
+      idleSrc: 'assets/pet_dino.webp',
+      atkSrc: 'assets/pet_dino_atk.webp',
+      cheers: ['Rawr yay!', 'Stomp clear!', 'Super star!', 'You got this!'],
+    },
+  };
+
+  const DIFFICULTIES = {
+    kid: {
+      id: 'kid',
+      label: 'Kid',
+      badge: '🌟',
+      fallSec: 1.05,
+      minFallSec: 0.78,
+      rampPerMin: 0.08,
+      hearts: 3,
+      helperCadence: 5,
+      halveIncoming: true,
+      easyGapWidth: 2,
+      counterCancel: false,
+      summary: 'Slower blocks, 1×1 helper cubes, 3 Golden Hearts, gentler tricks.',
+    },
+    family: {
+      id: 'family',
+      label: 'Family',
+      badge: '🏡',
+      fallSec: 0.68,
+      minFallSec: 0.38,
+      rampPerMin: 0.09,
+      hearts: 2,
+      helperCadence: 0,
+      halveIncoming: false,
+      easyGapWidth: 1,
+      counterCancel: false,
+      summary: 'Balanced speed, classic shapes, 2 Golden Hearts, normal tricks.',
+    },
+    pro: {
+      id: 'pro',
+      label: 'Pro',
+      badge: '👑',
+      fallSec: 0.40,
+      minFallSec: 0.14,
+      rampPerMin: 0.086,
+      hearts: 1,
+      helperCadence: 0,
+      halveIncoming: false,
+      easyGapWidth: 1,
+      counterCancel: true,
+      summary: 'Fast speed ramp, classic shapes, Counter & Cancel push-back.',
+    },
+  };
+
+  const SKILLS = {
+    star_sweep: {
+      id: 'star_sweep',
+      name: 'Star Sweep',
+      shortName: 'Sweep',
+      icon: '⭐',
+      category: 'defence',
+      chargeLines: 6,
+      target: 'self',
+      colour: '#ffca3a',
+      desc: 'Clear your bottom 2 rows in a starry wave.',
+    },
+    bubble_shield: {
+      id: 'bubble_shield',
+      name: 'Bubble Shield',
+      shortName: 'Shield',
+      icon: '🫧',
+      category: 'defence',
+      chargeLines: 4,
+      target: 'self',
+      colour: '#5cd6ff',
+      desc: 'Block the very next incoming attack or trick.',
+    },
+    golden_drop: {
+      id: 'golden_drop',
+      name: 'Golden 1×1',
+      shortName: '1×1',
+      icon: '🟨',
+      category: 'defence',
+      chargeLines: 4,
+      target: 'self',
+      colour: '#ffe04f',
+      desc: 'Drop a handy golden 1×1 helper cube next.',
+    },
+    frost_lock: {
+      id: 'frost_lock',
+      name: 'Frost Lock',
+      shortName: 'Frost',
+      icon: '❄️',
+      category: 'mischief',
+      chargeLines: 5,
+      target: 'rival',
+      colour: '#74d7ff',
+      desc: 'Briefly freeze a rival’s Next preview in ice.',
+    },
+    meteor_bump: {
+      id: 'meteor_bump',
+      name: 'Meteor Bump',
+      shortName: 'Meteor',
+      icon: '☄️',
+      category: 'mischief',
+      chargeLines: 6,
+      target: 'rival',
+      colour: '#ff8a47',
+      desc: 'Send 2 sparkly messy rows to the leader.',
+    },
+    slime_splat: {
+      id: 'slime_splat',
+      name: 'Slime Splat',
+      shortName: 'Slime',
+      icon: '🟢',
+      category: 'mischief',
+      chargeLines: 5,
+      target: 'rival',
+      colour: '#70de59',
+      desc: 'Stick a wobbly slime patch on a rival corner for 4s.',
+    },
+  };
+
+  const DEFAULT_SKILLS = ['star_sweep', 'meteor_bump'];
+
+  const TRICKS = {
+    giggle_twist: {
+      id: 'giggle_twist',
+      name: 'Giggle Twist',
+      shortName: 'Twist',
+      icon: '🌀',
+      cost: 3,
+      target: 'rival',
+      colour: '#ff8ad4',
+      desc: 'Spins rival’s falling piece once (Kid: Next piece).',
+    },
+    mystery_ribbon: {
+      id: 'mystery_ribbon',
+      name: 'Mystery Ribbon',
+      shortName: 'Ribbon',
+      icon: '🎀',
+      cost: 4,
+      target: 'rival',
+      colour: '#ff7096',
+      desc: 'Wraps rival’s next 2 pieces in gift boxes (Kid: 1 with clue).',
+    },
+    magnet_fix: {
+      id: 'magnet_fix',
+      name: 'Magnet Fix',
+      shortName: 'Magnet',
+      icon: '🧲',
+      cost: 5,
+      target: 'self',
+      colour: '#56c2ff',
+      desc: 'Smooths jagged gaps on your own board.',
+    },
+    row_scrambler: {
+      id: 'row_scrambler',
+      name: 'Row Scrambler',
+      shortName: 'Wave',
+      icon: '🌊',
+      cost: 6,
+      target: 'rival',
+      colour: '#4dd6b8',
+      desc: 'Slides rival’s bottom 2–3 rows in a wave (Kid: 1 row).',
+    },
+    mirror_flip: {
+      id: 'mirror_flip',
+      name: 'Mirror Flip',
+      shortName: 'Mirror',
+      icon: '🪞',
+      cost: 10,
+      target: 'rival',
+      colour: '#b882ff',
+      desc: 'Flips rival’s board for 5s (Kid: rainbow colour-swap).',
+    },
+  };
+
+  // Balanced pools for the 3 Quick-Buy Trick Shop slots (never duplicates across slots)
+  const TRICK_SLOT_POOLS = [
+    ['giggle_twist', 'mystery_ribbon'],
+    ['magnet_fix', 'row_scrambler'],
+    ['mirror_flip', 'row_scrambler', 'mystery_ribbon', 'giggle_twist', 'magnet_fix'],
+  ];
+
+  const SUPPORTER_STICKERS = [
+    { id: 'brilliant', icon: '🎉', text: 'Brilliant!' },
+    { id: 'go_on', icon: '⭐', text: 'Go on!' },
+    { id: 'watch_out', icon: '💨', text: 'Watch out!' },
+    { id: 'got_this', icon: '💛', text: 'You got this!' },
+  ];
+
+  const CHEER_BUBBLES = {
+    clear1: ['Yay!', 'Nice!', 'Tidy!'],
+    clear2: ['Super star!', 'Lovely!', 'Splendid!'],
+    clear3: ['Brilliant!', 'Marvellous!', 'Star combo!'],
+    clear4: ['STARLIGHT!', 'Super star!', 'Incredible!'],
+    rescue: ['Fresh start!', 'Up you pop!', 'You got this!'],
+    blocked: ['Bubble block!', 'Not today!', 'Safe & sound!'],
+    counter: ['Bounced back!', 'Countered!', 'Right back!'],
+    ko: ['KO!', 'Good game!'],
+    cast: ['Catch this!', 'Incoming!', 'Sparkle spell!'],
+    selfSkill: ['Magic tidy!', 'All sorted!', 'Handy!'],
+  };
+
+  // Lines cleared -> base attack rows sent (before combo bonus & Kid halving)
+  const LINE_ATTACK_TABLE = [0, 0, 1, 2, 4];
+  // Lines cleared -> Match Coins earned (before combo bonus)
+  const LINE_COIN_TABLE = [0, 1, 2, 4, 6];
+
+  const BOT_NAMES = ['Pip', 'Bramble', 'Clover', 'Toby', 'Willow', 'Biscuit'];
+
+  const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  return {
+    COLS,
+    VISIBLE_ROWS,
+    BUFFER_ROWS,
+    TOTAL_ROWS,
+    MIXED_MATCH_SECONDS,
+    KO_WINS_NEEDED,
+    WARNING_DELAY_SEC,
+    LOCK_DELAY_SEC,
+    MAX_LOCK_RESETS,
+    LAND_SQUISH_SEC,
+    CLEAR_FLASH_SEC,
+    RESCUE_IMMUNITY_SEC,
+    SUPPORTER_COOLDOWN_SEC,
+    TRICK_REFRESH_SEC,
+    PIECES,
+    GARBAGE_STYLE,
+    CODE_TO_STYLE,
+    BAG_TYPES,
+    SRS_KICKS,
+    I_KICKS,
+    PETS,
+    DIFFICULTIES,
+    SKILLS,
+    DEFAULT_SKILLS,
+    TRICKS,
+    TRICK_SLOT_POOLS,
+    SUPPORTER_STICKERS,
+    CHEER_BUBBLES,
+    LINE_ATTACK_TABLE,
+    LINE_COIN_TABLE,
+    BOT_NAMES,
+    ROOM_CODE_ALPHABET,
+  };
+});
