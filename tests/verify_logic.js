@@ -2296,6 +2296,122 @@ test('Task 5: 3 New Party Events (Bubble Blessing, Spark Bonanza, Rainbow Rush) 
 });
 
 // ============================================================================
+// Task 6 (v2.10): Co-op "Toss a Helper! (4 coins)" & 5-Tap Side-Line Cheer Spark
+// ============================================================================
+test('Task 6: M.tossTeammateHelper coin/cooldown/pureClassic guards, 1x1 + hole patch & Co-op bot rescue', () => {
+  const C = require('../js/constants.js');
+  const M = require('../js/match.js');
+  const Bot = require('../js/bot.js');
+
+  assertEqual(typeof M.tossTeammateHelper, 'function', 'M.tossTeammateHelper is exported');
+
+  const cm = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'Mum', petId: 'sparky', difficulty: 'family' },
+      { id: 'b1', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2106,
+  });
+  cm.countdownTimer = 0;
+  cm.status = 'playing';
+  const p1 = M.getPlayer(cm, 'p1');
+  const b1 = M.getPlayer(cm, 'b1');
+
+  // Insufficient coins rejected
+  p1.coins = 3;
+  const rLow = M.tossTeammateHelper(cm, 'p1', 'b1');
+  assertEqual(rLow.ok, false, 'Cannot toss helper with < 4 coins');
+
+  // Put 1 trapped hole in b1's bottom row (cover col 4 at row TOTAL_ROWS-2)
+  b1.board.grid[C.TOTAL_ROWS - 2][4] = 2;
+  b1.board.grid[C.TOTAL_ROWS - 1][4] = 0;
+  p1.coins = 5;
+  const rOk = M.tossTeammateHelper(cm, 'p1', 'b1');
+  assertEqual(rOk.ok, true, 'Toss a Helper succeeds with >= 4 coins in Co-op Boss');
+  assertEqual(p1.coins, 1, 'Toss a Helper deducts 4 Match Coins');
+  assertEqual(b1.board.nextQueue[0], 'H1', 'Toss a Helper queues Golden 1x1 on teammate NEXT');
+  assert(b1.board.grid[C.TOTAL_ROWS - 1][4] !== 0, 'Toss a Helper paints shut 1 trapped hole on teammate board');
+
+  // Cooldown guard prevents rapid double-toss
+  p1.coins = 10;
+  const rCd = M.tossTeammateHelper(cm, 'p1', 'b1');
+  assertEqual(rCd.ok, false, 'Toss a Helper enforces 10s per-sender cooldown');
+  assertEqual(rCd.reason, 'cooldown', 'Cooldown failure reports reason: cooldown');
+
+  // Friendly Co-op bot automatically tosses helper when human stack >= 13 and bot has >= 6 coins
+  b1.coins = 7;
+  b1.helperTossCooldown = 0;
+  for (let y = C.TOTAL_ROWS - 1; y >= C.TOTAL_ROWS - 14; y--) p1.board.grid[y][0] = 2;
+  const botCtrl = Bot.createBotController('b1', 'family');
+  botCtrl.powerTimer = 0.01;
+  botCtrl.pauseTimer = 10;
+  Bot.stepBot(botCtrl, cm, 0.05);
+  assertEqual(b1.coins, 3, 'Co-op bot spends 4 coins to toss a Helper to struggling human teammate');
+  assertEqual(p1.board.nextQueue[0], 'H1', 'Struggling human teammate receives bot-tossed Golden 1x1');
+});
+
+test('Task 6: M.tapSidelineCheer 5-tap Cheer Spark (cosmetic-only in Versus vs +2 coins + H1 in Co-op Boss)', () => {
+  const M = require('../js/match.js');
+  assertEqual(typeof M.tapSidelineCheer, 'function', 'M.tapSidelineCheer is exported');
+
+  // 1. Versus: 5 taps fires purely cosmetic sparkles (0 coins, no H1 helper)
+  const vm = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'Kid', petId: 'sparky', difficulty: 'kid' },
+      { id: 'p2', name: 'Dad', petId: 'bloop', difficulty: 'family' },
+      { id: 'p3', name: 'Pip', petId: 'mocha', difficulty: 'family', isBot: true },
+    ],
+    seed: 2107,
+  });
+  vm.countdownTimer = 0;
+  vm.status = 'playing';
+  const vp1 = M.getPlayer(vm, 'p1');
+  const vp2 = M.getPlayer(vm, 'p2');
+  vp1.ko = true;
+  vp1.isSupporter = true;
+  vp2.coins = 0;
+  vp2.board.nextQueue[0] = 'T';
+
+  for (let t = 1; t <= 4; t++) {
+    const r = M.tapSidelineCheer(vm, 'p1', 'p2');
+    assertEqual(r.ok, true, `Versus Cheer tap ${t} succeeds`);
+    assertEqual(r.sparked, false, `Versus Cheer tap ${t} charges without bursting yet`);
+    assertEqual(r.count, t, `Cheer Spark meter shows ${t}/5`);
+  }
+  const vBurst = M.tapSidelineCheer(vm, 'p1', 'p2');
+  assertEqual(vBurst.ok, true, 'Versus 5th tap succeeds');
+  assertEqual(vBurst.sparked, true, 'Versus 5th tap fires Cheer Spark burst');
+  assertEqual(vp2.coins, 0, 'Versus Cheer Spark stays purely cosmetic (0 coins)');
+  assertEqual(vp2.board.nextQueue[0], 'T', 'Versus Cheer Spark does not inject helper cube');
+  assert(vp2.petDanceTimer > 0, 'Versus Cheer Spark makes cheered Pet dance joyfully');
+
+  // 2. Co-op Boss: 5th tap gifts +2 Match Coins & 1x1 Golden Helper!
+  const cm = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'Kid', petId: 'sparky', difficulty: 'kid' },
+      { id: 'p2', name: 'Dad', petId: 'bloop', difficulty: 'family' },
+    ],
+    seed: 2108,
+  });
+  cm.countdownTimer = 0;
+  cm.status = 'playing';
+  const cp1 = M.getPlayer(cm, 'p1');
+  const cp2 = M.getPlayer(cm, 'p2');
+  cp1.ko = true;
+  cp1.isSupporter = true;
+  cp2.coins = 1;
+  cp2.board.nextQueue[0] = 'J';
+  for (let t = 1; t <= 4; t++) M.tapSidelineCheer(cm, 'p1', 'p2');
+  const cBurst = M.tapSidelineCheer(cm, 'p1', 'p2');
+  assertEqual(cBurst.sparked, true, 'Co-op Boss 5th tap fires Cheer Spark burst');
+  assertEqual(cp2.coins, 3, 'Co-op Boss Cheer Spark gifts +2 Match Coins');
+  assertEqual(cp2.board.nextQueue[0], 'H1', 'Co-op Boss Cheer Spark gifts 1x1 Golden Helper');
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

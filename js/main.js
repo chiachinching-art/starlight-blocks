@@ -322,6 +322,52 @@
         if (roomCtrl) roomCtrl.sendSticker(stickerId);
       }
     },
+    onTossHelper(targetId) {
+      if (!match || isPaused || match.status !== 'playing') return;
+      if ((match.countdownTimer || 0) > 0.4) return;
+      const res = M.tossTeammateHelper(match, localPlayerId, targetId);
+      if (res.ok) {
+        if (A.playSkillSfx) A.playSkillSfx('golden_drop');
+        else A.playSkill();
+        const tp = M.getPlayer(match, targetId);
+        ui.showToast(`🎁 Tossed a Golden Helper to ${tp ? tp.name : 'teammate'}!`);
+        if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'helper_toss', targetId });
+      } else if (res.reason === 'insufficient_coins') {
+        ui.showToast(`🪙 Need ${Math.max(1, res.needed || 1)} more coins to toss a Helper!`);
+      } else if (res.reason === 'cooldown') {
+        ui.showToast(`⏳ Helper Toss ready in ${Math.ceil(res.remaining || 1)}s!`);
+      }
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    },
+    onCycleCheerTarget() {
+      if (!match) return;
+      const me = M.getPlayer(match, localPlayerId);
+      const standing = M.getStandingPlayers(match);
+      if (!me || !standing.length) return;
+      const curIdx = standing.findIndex((p) => p.id === me.cheerTargetId);
+      me.cheerTargetId = standing[(curIdx + 1) % standing.length].id;
+      A.playButton();
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    },
+    onTapCheerSpark() {
+      if (!match) return;
+      const me = M.getPlayer(match, localPlayerId);
+      const res = M.tapSidelineCheer(match, localPlayerId, me ? me.cheerTargetId : null);
+      if (res.ok) {
+        if (res.sparked) {
+          if (A.playPartyEvent) A.playPartyEvent();
+          else A.playSkill();
+          const tp = M.getPlayer(match, res.targetId);
+          ui.showToast(res.helperQueued
+            ? `💖 Cheer Spark! Gifted +2 coins & Helper to ${tp ? tp.name : 'team'}!`
+            : `💖 Cheer Spark shower for ${tp ? tp.name : 'family'}!`);
+          if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'cheer_spark', targetId: res.targetId });
+        } else {
+          A.playButton();
+        }
+      }
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    },
     onSendPetSticker(stickerId) {
       if (!match) return;
       const res = M.sendPetSticker(match, localPlayerId, stickerId);

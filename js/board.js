@@ -2199,6 +2199,33 @@
     return { ok: true, cleared: 1, slimeWashed: 0 };
   }
 
+  function patchSingleTrappedHole(board) {
+    if (!board || !board.grid) return { patched: false };
+    const startY = Math.max(C.BUFFER_ROWS, C.TOTAL_ROWS - 6);
+    for (let y = C.TOTAL_ROWS - 1; y >= startY; y--) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0) continue;
+        let hasAbove = false;
+        for (let ay = C.BUFFER_ROWS; ay < y; ay++) {
+          if (board.grid[ay][x] !== 0) { hasAbove = true; break; }
+        }
+        if (hasAbove) {
+          board.grid[y][x] = 8;
+          if (board.paintGrid && board.paintGrid[y]) board.paintGrid[y][x] = 1;
+          addBlockImpulse(board, x, y - C.BUFFER_ROWS, {
+            mode: 'hop',
+            delay: 0.02,
+            maxTimer: 0.44,
+            hopH: 0.45,
+            flashCol: '#ffe45c',
+          });
+          return { patched: true, x, y };
+        }
+      }
+    }
+    return { patched: false };
+  }
+
   return {
     createBoard,
     spawnNextPiece,
@@ -2234,6 +2261,7 @@
     applyRowScrambler,
     applyGiggleTwist,
     applyRescueClear,
+    patchSingleTrappedHole,
     getStackHeight,
     isBoardEmpty,
     getDangerLevel,

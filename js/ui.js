@@ -596,11 +596,27 @@
             const badgeSpan = document.createElement('span');
             badgeSpan.className = 'boss-tm-badge';
             badgeSpan.textContent = `${pet.badge} `;
-            lbl.appendChild(badgeSpan);
-            lbl.appendChild(document.createTextNode(tm.name));
+            const nameLine = document.createElement('div');
+            nameLine.className = 'boss-tm-name-line';
+            nameLine.appendChild(badgeSpan);
+            nameLine.appendChild(document.createTextNode(tm.name));
+            lbl.appendChild(nameLine);
+            const tossBtn = document.createElement('button');
+            tossBtn.type = 'button';
+            tossBtn.className = 'toss-helper-pill';
+            tossBtn.textContent = '🎁 4🪙';
+            tossBtn.title = `Toss a Golden Helper to ${tm.name} (4 coins)`;
+            tossBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (handlers.onTossHelper) handlers.onTossHelper(tm.id);
+            });
+            lbl.appendChild(tossBtn);
             chip.appendChild(lbl);
+            chip.addEventListener('click', () => {
+              if (handlers.onTossHelper) handlers.onTossHelper(tm.id);
+            });
             strip.appendChild(chip);
-            rivalCanvases.set(tm.id, { card: chip, canvas: cvs, isTeammate: true });
+            rivalCanvases.set(tm.id, { card: chip, canvas: cvs, isTeammate: true, tossBtn });
           });
         }
       } else {
@@ -716,7 +732,7 @@
         skillBtnEls.push(btn);
       }
 
-      // Build Side-line Supporter Cheer Stickers
+      // Build Side-line Supporter Cheer Stickers + 5-Tap Cheer Spark Meter
       const stRow = el('supporterStickerRow');
       stRow.innerHTML = '';
       C.SUPPORTER_STICKERS.forEach((st) => {
@@ -727,6 +743,34 @@
         b.addEventListener('click', () => handlers.onSendSticker(st.id));
         stRow.appendChild(b);
       });
+      const supCard = el('supporterOverlay') ? el('supporterOverlay').querySelector('.supporter-card') : null;
+      if (supCard) {
+        let sparkBox = el('cheerSparkWrap');
+        if (!sparkBox) {
+          sparkBox = document.createElement('div');
+          sparkBox.id = 'cheerSparkWrap';
+          sparkBox.className = 'cheer-spark-wrap';
+          const cycleBtn = document.createElement('button');
+          cycleBtn.type = 'button';
+          cycleBtn.id = 'cheerTargetBtn';
+          cycleBtn.className = 'mini-pill cheer-target-btn';
+          cycleBtn.textContent = '📣 Cheering: Team';
+          cycleBtn.addEventListener('click', () => {
+            if (handlers.onCycleCheerTarget) handlers.onCycleCheerTarget();
+          });
+          const tapBtn = document.createElement('button');
+          tapBtn.type = 'button';
+          tapBtn.id = 'cheerSparkBtn';
+          tapBtn.className = 'glossy-btn btn-gold cheer-spark-btn';
+          tapBtn.textContent = '⚡ Cheer Spark (0/5)';
+          tapBtn.addEventListener('click', () => {
+            if (handlers.onTapCheerSpark) handlers.onTapCheerSpark();
+          });
+          sparkBox.appendChild(cycleBtn);
+          sparkBox.appendChild(tapBtn);
+          supCard.appendChild(sparkBox);
+        }
+      }
 
       const myPet = C.PETS[me.petId] || C.PETS.sparky;
       el('petNameTag').textContent = myPet.name;
@@ -839,8 +883,21 @@
         ? `${me.board.linesClearedTotal} lines (${skillRows} Skill)`
         : `${me.board.linesClearedTotal} lines`;
 
-      // Supporter overlay
+      // Supporter overlay + 5-Tap Cheer Spark HUD
       el('supporterOverlay').classList.toggle('hidden', !me.isSupporter);
+      if (me.isSupporter) {
+        const standing = M.getStandingPlayers(match);
+        const target = (me.cheerTargetId ? M.getPlayer(match, me.cheerTargetId) : null) || standing[0];
+        const ctBtn = el('cheerTargetBtn');
+        if (ctBtn) ctBtn.textContent = target ? `📣 Cheering: ${target.name}` : '📣 Cheering: Family';
+        const spBtn = el('cheerSparkBtn');
+        if (spBtn) {
+          const cd = Math.ceil(me.supporterSparkCooldown || 0);
+          const cnt = me.cheerSparkCount || 0;
+          spBtn.disabled = cd > 0 || !target;
+          spBtn.textContent = cd > 0 ? `✨ Sparking… (${cd}s)` : `⚡ Cheer Spark (${cnt}/5)`;
+        }
+      }
 
       // Round transition banner
       if (match.status === 'round_over') {
@@ -1014,6 +1071,17 @@
           const tm = M.getPlayer(match, pid);
           if (!tm) return;
           entry.card.classList.toggle('is-ko', !!tm.ko);
+          if (entry.tossBtn) {
+            const cd = Math.ceil(me.helperTossCooldown || 0);
+            const hide = match.pureClassic || !!tm.ko || !!me.ko;
+            entry.tossBtn.classList.toggle('hidden', hide);
+            if (!hide) {
+              const canAfford = (me.coins || 0) >= 4 && cd <= 0;
+              entry.tossBtn.classList.toggle('can-afford', canAfford);
+              entry.tossBtn.classList.toggle('cooling', cd > 0);
+              entry.tossBtn.textContent = cd > 0 ? `🎁 ${cd}s` : '🎁 4🪙';
+            }
+          }
           R.renderRivalBoard(entry.canvas, tm, timeSec, tmIdx++);
         });
       } else {

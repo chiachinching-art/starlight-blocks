@@ -154,6 +154,10 @@
     player.petStickerCooldown = 0;
     player.bossDamage = 0;
     player.rescuesUsed = 0;
+    player.helperTossCooldown = 0;
+    player.cheerSparkCount = 0;
+    player.cheerTargetId = null;
+    player.supporterSparkCooldown = 0;
     player.stats = {
       maxCombo: 0,
       tricksBought: 0,
@@ -1357,7 +1361,99 @@
       markTargetHit(target);
       return { ok: true };
     }
+    if (payload.kind === 'helper_toss' && from) {
+      B.applyGoldenDrop(target.board);
+      if (B.patchSingleTrappedHole) B.patchSingleTrappedHole(target.board);
+      spawnSpellArc(match, from.id, target.id, { icon: '🎁', colour: '#ffd94a', label: 'Helper!' });
+      triggerCheer(target, `🎁 Helper from ${from.name}!`, { hop: true, duration: 2.4 });
+      return { ok: true };
+    }
+    if (payload.kind === 'cheer_spark' && from) {
+      target.petDanceTimer = Math.max(target.petDanceTimer || 0, 1.8);
+      spawnSpellArc(match, from.id, target.id, { icon: '💖', colour: '#ff85b3', label: 'Cheer Spark!' });
+      triggerCheer(target, '💖 Cheer Spark!', { hop: true, duration: 2.2 });
+      if (match.mode === 'coop_boss') {
+        target.coins = (target.coins || 0) + 2;
+        target.coinBounceTimer = 0.35;
+        B.applyGoldenDrop(target.board);
+      }
+      return { ok: true };
+    }
     return { ok: false };
+  }
+
+  function tossTeammateHelper(match, senderId, targetId) {
+    if (!match || match.status !== 'playing' || match.pureClassic || match.isSkillLab) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    const sender = getPlayer(match, senderId);
+    const target = getPlayer(match, targetId);
+    if (!sender || !target || sender.ko || target.ko || sender.id === target.id) {
+      return { ok: false, reason: 'invalid_target' };
+    }
+    const isTeammate = match.mode === 'coop_boss'
+      || (sender.teamId && target.teamId && sender.teamId === target.teamId);
+    if (!isTeammate) return { ok: false, reason: 'not_teammate' };
+    if ((sender.helperTossCooldown || 0) > 0) {
+      return { ok: false, reason: 'cooldown', remaining: sender.helperTossCooldown };
+    }
+    const cost = 4;
+    if ((sender.coins || 0) < cost) {
+      return { ok: false, reason: 'insufficient_coins', needed: cost - (sender.coins || 0) };
+    }
+    sender.coins -= cost;
+    sender.helperTossCooldown = 10.0;
+    B.applyGoldenDrop(target.board);
+    const patchRes = B.patchSingleTrappedHole ? B.patchSingleTrappedHole(target.board) : { patched: false };
+    spawnSpellArc(match, sender.id, target.id, { icon: '🎁', colour: '#ffd94a', label: 'Helper!' });
+    triggerCheer(sender, '🎁 Helper sent!', { hop: true, attack: true, duration: 1.8 });
+    triggerCheer(target, `🎁 Helper from ${sender.name}!`, { hop: true, duration: 2.4 });
+    pushEvent(match, { type: 'helper_toss', fromId: sender.id, targetId: target.id, patched: !!patchRes.patched });
+    return { ok: true, fromId: sender.id, targetId: target.id, patched: !!patchRes.patched };
+  }
+
+  function tapSidelineCheer(match, senderId, targetId) {
+    if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    const sender = getPlayer(match, senderId);
+    if (!sender || !sender.isSupporter) return { ok: false, reason: 'not_supporter' };
+    if ((sender.supporterSparkCooldown || 0) > 0) {
+      return { ok: false, reason: 'cooldown', remaining: sender.supporterSparkCooldown };
+    }
+    const standing = getStandingPlayers(match);
+    if (!standing.length) return { ok: false, reason: 'no_target' };
+    let target = targetId ? getPlayer(match, targetId) : null;
+    if (!target || target.ko) {
+      target = sender.cheerTargetId ? getPlayer(match, sender.cheerTargetId) : null;
+    }
+    if (!target || target.ko) target = standing[0];
+    sender.cheerTargetId = target.id;
+    sender.cheerSparkCount = (sender.cheerSparkCount || 0) + 1;
+
+    if (sender.cheerSparkCount < 5) {
+      return { ok: true, sparked: false, count: sender.cheerSparkCount, targetId: target.id };
+    }
+
+    sender.cheerSparkCount = 0;
+    sender.supporterSparkCooldown = 2.5;
+    target.petDanceTimer = Math.max(target.petDanceTimer || 0, 1.8);
+    spawnSpellArc(match, sender.id, target.id, { icon: '💖', colour: '#ff85b3', label: 'Cheer Spark!' });
+    triggerCheer(target, '💖 Cheer Spark!', { hop: true, duration: 2.2 });
+    const isCoopGift = match.mode === 'coop_boss';
+    if (isCoopGift) {
+      target.coins = (target.coins || 0) + 2;
+      target.coinBounceTimer = 0.35;
+      spawnFlyingCoins(match, target.id, 2, 12);
+      B.applyGoldenDrop(target.board);
+    }
+    pushEvent(match, { type: 'cheer_spark', fromId: sender.id, targetId: target.id, coopGift: isCoopGift });
+    return {
+      ok: true,
+      sparked: true,
+      count: 0,
+      targetId: target.id,
+      coinsAwarded: isCoopGift ? 2 : 0,
+      helperQueued: isCoopGift,
+    };
   }
 
   function sendSupporterSticker(match, playerId, stickerId) {
@@ -1579,6 +1675,8 @@
       if (p.edgeFlashTimer > 0) p.edgeFlashTimer = Math.max(0, p.edgeFlashTimer - safeDt);
       if (p.coinBounceTimer > 0) p.coinBounceTimer = Math.max(0, p.coinBounceTimer - safeDt);
       if (p.supporterCooldown > 0) p.supporterCooldown = Math.max(0, p.supporterCooldown - safeDt);
+      if ((p.helperTossCooldown || 0) > 0) p.helperTossCooldown = Math.max(0, p.helperTossCooldown - safeDt);
+      if ((p.supporterSparkCooldown || 0) > 0) p.supporterSparkCooldown = Math.max(0, p.supporterSparkCooldown - safeDt);
       if (p.petStickerCooldown > 0) p.petStickerCooldown = Math.max(0, p.petStickerCooldown - safeDt);
       if (p.botAttackCooldown > 0) p.botAttackCooldown = Math.max(0, p.botAttackCooldown - safeDt);
 
@@ -2169,6 +2267,8 @@
     useSkill,
     buyTrick,
     applyIncomingPower,
+    tossTeammateHelper,
+    tapSidelineCheer,
     sendSupporterSticker,
     sendPetSticker,
     stepMatch,

@@ -1385,6 +1385,60 @@ input {
   border-radius: 12px;
   background: linear-gradient(180deg, rgba(255, 250, 232, 0.94) 0%, rgba(245, 224, 178, 0.94) 100%);
   box-shadow: 0 3px 0 rgba(76, 43, 26, 0.45);
+  cursor: pointer;
+}
+
+.boss-tm-name-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toss-helper-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border: 1.5px solid var(--outline);
+  border-radius: 99px;
+  background: #ece3cc;
+  color: #6b4b32;
+  font-family: inherit;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.15;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toss-helper-pill.can-afford {
+  background: linear-gradient(180deg, #fff29c 0%, #ffd24d 100%);
+  color: var(--outline);
+  box-shadow: 0 1.5px 0 rgba(76, 43, 26, 0.35);
+}
+
+.toss-helper-pill.cooling {
+  opacity: 0.72;
+}
+
+.cheer-spark-wrap {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 2px dashed rgba(76, 43, 26, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.cheer-target-btn {
+  font-size: 10.5px;
+  padding: 3px 10px;
+}
+
+.cheer-spark-btn {
+  font-size: 12px;
+  padding: 6px 14px;
+  width: 100%;
 }
 
 .rival-card.tappable-rival {

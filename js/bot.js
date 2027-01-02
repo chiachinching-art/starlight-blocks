@@ -206,6 +206,23 @@
 
   function tryBotPowers(bot, match, player) {
     if (match.pureClassic || player.ko) return;
+    // Friendly Co-op / 2v2 Bot Rescue: toss a Helper if a struggling teammate's stack >= 13 and bot has >= 6 coins!
+    if ((match.mode === 'coop_boss' || player.teamId) && (player.coins || 0) >= 6 && (player.helperTossCooldown || 0) <= 0 && M.tossTeammateHelper) {
+      let rescueTarget = null;
+      for (let i = 0; i < match.players.length; i++) {
+        const tm = match.players[i];
+        if (tm.id === player.id || tm.ko) continue;
+        const sameTeam = match.mode === 'coop_boss' || (player.teamId && tm.teamId === player.teamId);
+        if (!sameTeam) continue;
+        if (B.getStackHeight(tm.board) >= 13) {
+          if (!rescueTarget || (!tm.isBot && rescueTarget.isBot)) rescueTarget = tm;
+        }
+      }
+      if (rescueTarget) {
+        const r = M.tossTeammateHelper(match, player.id, rescueTarget.id);
+        if (r && r.ok) return;
+      }
+    }
     const stackH = B.getStackHeight(player.board);
     // Check ready (0s cooldown) skills first with smart tactical triggers
     for (let i = 0; i < 2; i++) {
