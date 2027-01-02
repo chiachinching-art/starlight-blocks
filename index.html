@@ -185,7 +185,7 @@
         <!-- TOP (Portrait) / RIGHT (Desktop): Rival Boards (Versus) OR Co-op Boss Banner -->
         <section id="rivalBand" class="rival-band" aria-label="Rival Boards"></section>
         <section id="bossBanner" class="boss-banner hidden" aria-label="Co-op Boss">
-          <div class="boss-top-main">
+          <div class="boss-top-main" id="bossTopMain">
             <div class="boss-sprite-wrap" id="bossSpriteWrap">
               <img id="bossSpriteImg" class="boss-sprite-img" src="assets/boss_slime_king_idle.webp" alt="Co-op Boss">
               <div id="bossSpeechBubble" class="boss-speech-bubble hidden" aria-live="polite">My crown!</div>
@@ -199,13 +199,13 @@
                 <div id="bossHpFill" class="boss-hp-fill" style="width:100%"></div>
                 <span id="bossHpText" class="boss-hp-text">HP 110 / 110</span>
               </div>
-              <div class="boss-team-row">
-                <span id="bossTeamHearts" class="boss-team-hearts" title="Shared Team Golden Hearts">💛💛💛💛</span>
-                <div class="starlight-meter-wrap" title="Shared Starlight Zone Meter">
-                  <div id="starlightMeterFill" class="starlight-meter-fill" style="width:0%"></div>
-                  <span id="starlightMeterText" class="starlight-meter-text">🌟 0%</span>
-                </div>
-              </div>
+            </div>
+          </div>
+          <div id="bossTeamRow" class="boss-team-row">
+            <span id="bossTeamHearts" class="boss-team-hearts" title="Shared Team Golden Hearts">💛💛💛💛</span>
+            <div class="starlight-meter-wrap" title="Shared Starlight Zone Meter">
+              <div id="starlightMeterFill" class="starlight-meter-fill" style="width:0%"></div>
+              <span id="starlightMeterText" class="starlight-meter-text">🌟 0%</span>
             </div>
           </div>
           <div id="bossTeammateStrip" class="boss-teammate-strip" aria-label="Teammates"></div>
@@ -223,6 +223,7 @@
               <span id="desktopSelfStars">⭐ 0</span>
               <span id="desktopSelfLines">0 lines</span>
             </div>
+            <button type="button" id="desktopSosBtn" class="sos-help-btn hidden" title="Alert teammates to rescue your board [H]">🆘 Call for Help [H]</button>
           </div>
 
           <div class="desktop-hold-card desktop-only">
@@ -283,13 +284,20 @@
               <div class="next-title">NEXT</div>
               <canvas id="nextQueueCanvas" class="next-canvas"></canvas>
             </div>
+            <!-- Portrait Co-op Boss Option A: Big Boss Stage docked right beside the board! -->
+            <div id="mobileBossSlot" class="mobile-boss-slot hidden" aria-label="Boss Stage"></div>
             <div class="portrait-self-pills portrait-only">
               <span id="portraitSelfHearts" class="mini-stat-pill">❤️❤️</span>
               <span id="portraitSelfStars" class="mini-stat-pill">⭐ 0</span>
             </div>
+            <button type="button" id="portraitSosBtn" class="sos-help-btn portrait-only hidden" title="Call teammates for a rescue!">🆘 Help!</button>
             <div class="pet-stage-wrap" id="petStageWrap">
               <canvas id="petStageCanvas" class="pet-canvas"></canvas>
               <div id="petNameTag" class="pet-name-tag">Sparky</div>
+              <button type="button" id="petUltBtn" class="pet-ult-bar hidden" title="Clear lines to charge your Pet's Ultimate [R]">
+                <div id="petUltFill" class="pet-ult-fill" style="width:0%"></div>
+                <span id="petUltText" class="pet-ult-text">🔥 0%</span>
+              </button>
             </div>
             <!-- 2 Instant-Cooldown Pre-Selected Skill Buttons (Stacked cleanly below Pet) -->
             <div id="skillButtonsRow" class="skill-buttons-row" aria-label="Match Skills"></div>

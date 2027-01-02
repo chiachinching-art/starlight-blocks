@@ -321,8 +321,31 @@
       });
     },
     playBossHit() {
-      tone(340, 0.11, 'triangle', 0.09, 0, 190);
-      tone(580, 0.12, 'sine', 0.075, 0.04, 880);
+      tone(340, 0.11, 'triangle', 0.095, 0, 185);
+      tone(580, 0.12, 'sine', 0.08, 0.04, 920);
+    },
+    playBossCast() {
+      tone(220, 0.16, 'sawtooth', 0.075, 0, 330);
+      tone(330, 0.18, 'triangle', 0.085, 0.09, 493.88);
+      tone(493.88, 0.24, 'triangle', 0.09, 0.18, 659.25);
+    },
+    playBossThrow() {
+      tone(280, 0.12, 'triangle', 0.085, 0, 140);
+      tone(440, 0.09, 'sine', 0.06, 0.06, 220);
+    },
+    playSosAlert() {
+      tone(659.25, 0.11, 'triangle', 0.08, 0, 783.99);
+      tone(880, 0.15, 'sine', 0.085, 0.11, 1046.5);
+    },
+    playTeamRescue() {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) => {
+        tone(n, 0.15, 'sine', 0.08, i * 0.05, n * 1.03);
+      });
+    },
+    playPetUltimate() {
+      [392, 523.25, 659.25, 783.99, 1046.5, 1567.98].forEach((n, i) => {
+        tone(n, 0.18, i % 2 === 0 ? 'triangle' : 'sine', 0.09, i * 0.048, n * 1.04);
+      });
     },
     playPartyEvent() {
       [523.25, 659.25, 783.99, 1046.5].forEach((n, i) => {

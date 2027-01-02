@@ -231,6 +231,14 @@
       idleSrc: 'assets/pet_dragon.webp',
       atkSrc: 'assets/pet_dragon_atk.webp',
       cheers: ['Yay!', 'Super star!', 'Brilliant!', 'You got this!'],
+      ultimate: {
+        id: 'dragon_nova',
+        name: 'Dragon Nova',
+        icon: '🔥',
+        bannerText: 'DRAGON NOVA!',
+        colour: '#ff7b3b',
+        desc: 'Melts your top 2 messy rows & blasts heavy Boss damage!',
+      },
     },
     bloop: {
       id: 'bloop',
@@ -241,6 +249,14 @@
       idleSrc: 'assets/pet_slime_pup.webp',
       atkSrc: 'assets/pet_slime_pup_atk.webp',
       cheers: ['Bloop yay!', 'Splendid!', 'Wobbly win!', 'You got this!'],
+      ultimate: {
+        id: 'royal_surge',
+        name: 'Royal Surge',
+        icon: '👑',
+        bannerText: 'ROYAL SURGE!',
+        colour: '#4fd2ff',
+        desc: 'Washes away 2 messy rows, shields your whole team & splashes the Boss!',
+      },
     },
     mocha: {
       id: 'mocha',
@@ -251,6 +267,14 @@
       idleSrc: 'assets/pet_owl_chick.webp',
       atkSrc: 'assets/pet_owl_chick_atk.webp',
       cheers: ['Hoot hooray!', 'Super star!', 'Clever move!', 'Top notch!'],
+      ultimate: {
+        id: 'starlight_fix',
+        name: 'Starlight Fix',
+        icon: '✨',
+        bannerText: 'STARLIGHT FIX!',
+        colour: '#ffd94a',
+        desc: 'Patches up to 3 trapped holes & queues 2 Golden 1×1 Helper cubes!',
+      },
     },
     rexy: {
       id: 'rexy',
@@ -261,8 +285,19 @@
       idleSrc: 'assets/pet_dino.webp',
       atkSrc: 'assets/pet_dino_atk.webp',
       cheers: ['Rawr yay!', 'Stomp clear!', 'Super star!', 'You got this!'],
+      ultimate: {
+        id: 'dino_stomp',
+        name: 'Dino Stomp',
+        icon: '🦖',
+        bannerText: 'DINO STOMP!',
+        colour: '#63d46d',
+        desc: 'Stomps the bottom 2 rows cleanly off & deals heavy Boss stomp damage!',
+      },
     },
   };
+
+  const PET_ULT_MAX = 100;
+  const PET_ULT_PER_LINE = [0, 18, 34, 52, 75];
 
   const DIFFICULTIES = {
     kid: {
@@ -566,10 +601,10 @@
       starlightBurstSec: 6.0,
       phase2Bubble: '👑 Phase 2! My Crown!',
       moves: [
-        { id: 'slime_drop', name: 'Slime Drop!', icon: '🟢' },
-        { id: 'messy_wave', name: "King's Quake!", icon: '🌊' },
+        { id: 'slime_drop', name: 'Slime Drop!', icon: '🟢', subtitle: 'Hurling bouncy slime & blocks!', throwColour: '#4de6c8' },
+        { id: 'messy_wave', name: "King's Quake!", icon: '🌊', subtitle: 'Tossing a rumbling block wave!', throwColour: '#ff9d47' },
       ],
-      phase2Move: { id: 'crown_bounce', name: 'Crown Bounce!', icon: '👑' },
+      phase2Move: { id: 'crown_bounce', name: 'Crown Bounce!', icon: '👑', subtitle: 'Royal slam & sticky blocks!', throwColour: '#ffd94a' },
     },
     frost_yeti: {
       id: 'frost_yeti',
@@ -578,7 +613,7 @@
       badge: '❄️',
       accent: '#74d7ff',
       idleSrc: 'assets/boss_frost_yeti_idle.webp',
-      hitSrc: 'assets/boss_frost_yeti_idle.webp',
+      hitSrc: 'assets/boss_frost_yeti_hit.webp',
       attackSrc: 'assets/boss_frost_yeti_attack.webp',
       baseHp: 64,
       hpPerPlayer: 25,
@@ -588,10 +623,10 @@
       starlightBurstSec: 6.0,
       phase2Bubble: '❄️ Phase 2! Brrr-illiant!',
       moves: [
-        { id: 'snowball_freeze', name: 'Snowball Freeze!', icon: '❄️' },
-        { id: 'icicle_tumble', name: 'Icicle Tumble!', icon: '🎁' },
+        { id: 'snowball_freeze', name: 'Snowball Freeze!', icon: '❄️', subtitle: 'Hurling icy freeze blocks!', throwColour: '#74d7ff' },
+        { id: 'icicle_tumble', name: 'Icicle Tumble!', icon: '🎁', subtitle: 'Tossing frosty mystery blocks!', throwColour: '#a8e6ff' },
       ],
-      phase2Move: { id: 'blizzard_roar', name: 'Blizzard Roar!', icon: '🌨️' },
+      phase2Move: { id: 'blizzard_roar', name: 'Blizzard Roar!', icon: '🌨️', subtitle: 'Blizzard blast & snowy blocks!', throwColour: '#5cc9ff' },
     },
     truffle_toad: {
       id: 'truffle_toad',
@@ -600,7 +635,7 @@
       badge: '🍄',
       accent: '#ff7d6b',
       idleSrc: 'assets/boss_truffle_toad_idle.webp',
-      hitSrc: 'assets/boss_truffle_toad_idle.webp',
+      hitSrc: 'assets/boss_truffle_toad_hit.webp',
       attackSrc: 'assets/boss_truffle_toad_attack.webp',
       baseHp: 62,
       hpPerPlayer: 25,
@@ -610,12 +645,18 @@
       starlightBurstSec: 6.0,
       phase2Bubble: '🍄 Phase 2! Hop-hop!',
       moves: [
-        { id: 'giggle_spores', name: 'Giggle Spores!', icon: '🌀' },
-        { id: 'bouncy_caps', name: 'Bouncy Caps!', icon: '🍄' },
+        { id: 'giggle_spores', name: 'Giggle Spores!', icon: '🌀', subtitle: 'Tossing dizzy giggle spores!', throwColour: '#ff7d6b' },
+        { id: 'bouncy_caps', name: 'Bouncy Caps!', icon: '🍄', subtitle: 'Bouncing messy mushroom blocks!', throwColour: '#ff926b' },
       ],
-      phase2Move: { id: 'mega_toad_hop', name: 'Mega Toad Hop!', icon: '💥' },
+      phase2Move: { id: 'mega_toad_hop', name: 'Mega Toad Hop!', icon: '💥', subtitle: 'Giant hop & slimy blocks!', throwColour: '#ff6b8b' },
     },
   };
+
+  const BOSS_CAST_SHOWCASE_SEC = 1.15;
+  const SOS_COOLDOWN_SEC = 15;
+  const SOS_ACTIVE_SEC = 8.5;
+  const RESCUE_SKILL_COOLDOWN_SEC = 18;
+  const RESCUE_SKILL_SOS_COOLDOWN_SEC = 12;
 
   const BOSSES = BOSS_CONFIG;
 
@@ -793,6 +834,8 @@
     SRS_KICKS,
     I_KICKS,
     PETS,
+    PET_ULT_MAX,
+    PET_ULT_PER_LINE,
     DIFFICULTIES,
     SKILLS,
     getSkillCooldownSec,
@@ -803,6 +846,11 @@
     BOSS_CONFIG,
     BOSSES,
     getBossForArena,
+    BOSS_CAST_SHOWCASE_SEC,
+    SOS_COOLDOWN_SEC,
+    SOS_ACTIVE_SEC,
+    RESCUE_SKILL_COOLDOWN_SEC,
+    RESCUE_SKILL_SOS_COOLDOWN_SEC,
     TEAMS,
     TRICKS,
     TRICK_SLOT_POOLS,

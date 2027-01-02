@@ -362,6 +362,28 @@
       }
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
     },
+    onCallForHelp() {
+      triggerCallForHelp();
+    },
+    onUsePetUltimate() {
+      triggerPetUltimate();
+    },
+    onRescueTeammate(targetId) {
+      if (!match || isPaused || match.status !== 'playing') return;
+      if ((match.countdownTimer || 0) > 0.4) return;
+      if (!M.rescueTeammate) return;
+      const res = M.rescueTeammate(match, localPlayerId, targetId);
+      if (res.ok) {
+        if (A.playTeamRescue) A.playTeamRescue();
+        else A.playRescue();
+        const tp = M.getPlayer(match, targetId);
+        ui.showToast(`💖 Rescued ${tp ? tp.name : 'teammate'}! Cleared messy blocks + Shield!`);
+        if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'team_rescue', sourceId: localPlayerId, targetId });
+      } else if (res.reason === 'cooldown') {
+        ui.showToast(`⏳ Save skill ready in ${Math.ceil(res.remaining || 1)}s!`);
+      }
+      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+    },
     onCycleCheerTarget() {
       if (!match) return;
       const me = M.getPlayer(match, localPlayerId);
@@ -702,6 +724,26 @@
         if (p && !p.ko) {
           M.handlePlayerTopOut(match, sourceId);
         }
+      } else if (pl.kind === 'call_for_help' && M.callForHelp) {
+        M.callForHelp(match, sourceId);
+        if (A.playSosAlert) A.playSosAlert();
+        const caller = M.getPlayer(match, sourceId);
+        if (caller) ui.showToast(`🆘 ${caller.name} needs help! Tap Save!`);
+      } else if (pl.kind === 'team_rescue' && M.rescueTeammate) {
+        const sender = M.getPlayer(match, sourceId);
+        if (sender) sender.rescueSkillCooldown = 0;
+        const r = M.rescueTeammate(match, sourceId, pl.targetId);
+        if (r && r.ok) {
+          if (A.playTeamRescue) A.playTeamRescue();
+          if (pl.targetId === localPlayerId && sender) {
+            ui.showToast(`💖 ${sender.name} rescued your board!`);
+          }
+        }
+      } else if (pl.kind === 'pet_ultimate' && M.usePetUltimate) {
+        const caster = M.getPlayer(match, sourceId);
+        if (caster) caster.petUltMeter = C.PET_ULT_MAX || 100;
+        const r = M.usePetUltimate(match, sourceId);
+        if (r && r.ok && A.playPetUltimate) A.playPetUltimate();
       } else if (pl.targetId === localPlayerId || (roomCtrl && roomCtrl.isHost && M.getPlayer(match, pl.targetId) && M.getPlayer(match, pl.targetId).isBot)) {
         M.applyIncomingPower(match, Object.assign({}, pl, { fromId: sourceId }));
         if (pl.kind === 'trick') A.playTrick();
@@ -725,6 +767,38 @@
     lobbyMode = 'bots';
     ui.showLobbyView();
     refreshLobby();
+  }
+
+  function triggerPetUltimate() {
+    if (!match || isPaused || match.status !== 'playing') return;
+    if ((match.countdownTimer || 0) > 0.4) return;
+    if (!M.usePetUltimate) return;
+    const res = M.usePetUltimate(match, localPlayerId);
+    if (res.ok) {
+      if (A.playPetUltimate) A.playPetUltimate();
+      else A.playSkill();
+      const pet = C.PETS[(M.getPlayer(match, localPlayerId) || {}).petId] || C.PETS.sparky;
+      const ult = pet.ultimate || { icon: '🔥', name: 'Ultimate' };
+      ui.showToast(`${ult.icon} ${pet.name} unleashed ${ult.name}!`);
+      if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'pet_ultimate', sourceId: localPlayerId });
+    }
+    ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+  }
+
+  function triggerCallForHelp() {
+    if (!match || isPaused || match.status !== 'playing') return;
+    if ((match.countdownTimer || 0) > 0.4) return;
+    if (!M.callForHelp) return;
+    const res = M.callForHelp(match, localPlayerId);
+    if (res.ok) {
+      if (A.playSosAlert) A.playSosAlert();
+      else A.playWarning();
+      ui.showToast('🆘 Called for help! Teammates can tap Save!');
+      if (roomCtrl) roomCtrl.sendActionEvent({ kind: 'call_for_help', sourceId: localPlayerId });
+    } else if (res.reason === 'cooldown') {
+      ui.showToast(`⏳ Call for Help ready in ${Math.ceil(res.remaining || 1)}s!`);
+    }
+    ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
   }
 
   function performAction(action) {
@@ -794,8 +868,29 @@
         if (A.setFeverMode) A.setFeverMode(true);
       } else if (ev.type === 'boss_telegraph') {
         if (A.playWarning) A.playWarning();
+      } else if (ev.type === 'boss_cast_start') {
+        if (A.playBossCast) A.playBossCast();
+      } else if (ev.type === 'boss_attack') {
+        if (A.playBossThrow) A.playBossThrow();
       } else if (ev.type === 'boss_hit') {
         if (A.playBossHit) A.playBossHit();
+      } else if (ev.type === 'call_for_help') {
+        if (ev.playerId !== localPlayerId) {
+          if (A.playSosAlert) A.playSosAlert();
+          ui.showToast(`🆘 ${ev.playerName || 'Teammate'} calls for help! Tap Save!`);
+        }
+      } else if (ev.type === 'team_rescue') {
+        if (ev.targetId === localPlayerId) {
+          if (A.playTeamRescue) A.playTeamRescue();
+          const saver = M.getPlayer(match, ev.fromId);
+          ui.showToast(`💖 ${saver ? saver.name : 'Teammate'} saved your board!`);
+        }
+      } else if (ev.type === 'pet_ultimate') {
+        if (ev.playerId !== localPlayerId) {
+          if (A.playPetUltimate) A.playPetUltimate();
+          const caster = M.getPlayer(match, ev.playerId);
+          if (caster) ui.showToast(`🌟 ${caster.name} used ${ev.ultName || 'Pet Ultimate'}!`);
+        }
       } else if (ev.type === 'boss_countered') {
         A.playSkill();
         if (match && match.mode === 'coop_boss') ui.showToast('🪃 Boss Attack Countered!');
@@ -1329,6 +1424,8 @@
       else if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') { e.preventDefault(); if (!e.repeat) performAction('hold'); }
       else if (code === 'KeyQ') { e.preventDefault(); if (!e.repeat) triggerSkill(0); }
       else if (code === 'KeyE') { e.preventDefault(); if (!e.repeat) triggerSkill(1); }
+      else if (code === 'KeyR') { e.preventDefault(); if (!e.repeat) triggerPetUltimate(); }
+      else if (code === 'KeyH') { e.preventDefault(); if (!e.repeat) triggerCallForHelp(); }
       else if (code === 'Digit1') { e.preventDefault(); if (!e.repeat) triggerTrick(0); }
       else if (code === 'Digit2') { e.preventDefault(); if (!e.repeat) triggerTrick(1); }
     });

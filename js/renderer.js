@@ -101,6 +101,14 @@
         entries.push([k, src]);
       });
     }
+    if (C.BOSS_CONFIG) {
+      Object.values(C.BOSS_CONFIG).forEach((b) => {
+        if (!b || !b.id) return;
+        if (b.idleSrc) entries.push([`boss_${b.id}_idle`, b.idleSrc]);
+        if (b.hitSrc) entries.push([`boss_${b.id}_hit`, b.hitSrc]);
+        if (b.attackSrc) entries.push([`boss_${b.id}_attack`, b.attackSrc]);
+      });
+    }
     const map = {};
     await Promise.all(entries.map(async ([k, src]) => {
       map[k] = await loadImage(src);
@@ -2699,9 +2707,12 @@
 
     ctx.clearRect(0, 0, w, h);
 
+    const isHorizontal = w > h * 1.35;
+    const slotW = w / 3;
     const slotH = h / 3;
-    // Bug 7: Larger, easier-to-read NEXT queue piece previews!
-    const cell = Math.max(10, Math.min(16, Math.floor(Math.min(w * 0.27, slotH * 0.34))));
+    const cell = isHorizontal
+      ? Math.max(6, Math.min(10, Math.floor(Math.min(slotW * 0.24, h * 0.30))))
+      : Math.max(10, Math.min(16, Math.floor(Math.min(w * 0.27, slotH * 0.34))));
     const ribPopT = board.mysteryRibbonPopTimer > 0
       ? 1 - board.mysteryRibbonPopTimer / (board.mysteryRibbonPopMax || 0.58)
       : 1;
@@ -2713,20 +2724,22 @@
     for (let i = 0; i < 3; i++) {
       const type = board.nextQueue[i];
       if (!type) continue;
-      const cy = slotH * (i + 0.5);
+      const cx = isHorizontal ? slotW * (i + 0.5) : w / 2;
+      const cy = isHorizontal ? h / 2 : slotH * (i + 0.5);
       // Frost Lock: NEXT pieces visibly shiver icy blue behind frosted glass!
       const shiverX = isFrozen ? Math.sin(timeSec * 44 + i * 2.1) * 2.2 : 0;
       const wrapped = i < (board.mysteryRibbonRemaining || 0);
       if (wrapped) {
         const clue = board.mysteryRibbonKid ? getPieceWidth(type) : 0;
         const dropOffY = ribPopT < 0.35 ? -(1 - ribPopT / 0.35) * 14 : 0;
-        drawGiftBox(ctx, w / 2 + shiverX, cy + dropOffY - (clue ? 3 : 0), Math.min(w * 0.62, slotH * 0.62), clue, ribScale, timeSec);
+        const boxSz = isHorizontal ? Math.min(slotW * 0.72, h * 0.72) : Math.min(w * 0.62, slotH * 0.62);
+        drawGiftBox(ctx, cx + shiverX, cy + dropOffY - (clue ? 3 : 0), boxSz, clue, ribScale, timeSec);
         if (ribPopT < 0.85) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, 1 - ribPopT / 0.85);
           for (let s = 0; s < 4; s++) {
             const a = (s * Math.PI) / 2 + ribPopT * 2.5;
-            drawStar(ctx, w / 2 + Math.cos(a) * (12 + ribPopT * 14), cy + Math.sin(a) * (10 + ribPopT * 12), 4.5, 1.8, 4);
+            drawStar(ctx, cx + Math.cos(a) * (12 + ribPopT * 14), cy + Math.sin(a) * (10 + ribPopT * 12), 4.5, 1.8, 4);
             ctx.fillStyle = s % 2 === 0 ? '#ff7096' : '#ffe45c';
             ctx.fill();
           }
@@ -2734,7 +2747,7 @@
         }
       } else {
         const rot = i === 0 ? (board.nextInitialRot || 0) : 0;
-        drawMiniPiece(ctx, type, w / 2 + shiverX, cy, cell, rot);
+        drawMiniPiece(ctx, type, cx + shiverX, cy, cell, rot);
       }
     }
 
@@ -3244,6 +3257,7 @@
       (flyingCoins && flyingCoins.length) ||
       (extraFx && extraFx.bossDamagePopups && extraFx.bossDamagePopups.length) ||
       (extraFx && extraFx.bossSplashParticles && extraFx.bossSplashParticles.length) ||
+      (extraFx && (extraFx.bossImpactFlash || 0) > 0) ||
       (extraFx && extraFx.victoryConfetti && extraFx.victoryConfetti.length)
     );
     if (!hasAny) {
@@ -3271,12 +3285,18 @@
 
         const t = Math.max(0, Math.min(1, arc.timer / arc.duration));
         const isSlimeBlob = arc.kind === 'slime_blob';
+        const isThrownBlock = arc.kind === 'boss_thrown_block';
+        const isBossStrike = arc.kind === 'player_boss_strike';
         const horizSpan = Math.abs(to.x - from.x);
         const curveSwing = arc.isBoomerang
           ? (from.x <= to.x ? -118 : 118)
-          : (isSlimeBlob ? (from.x <= to.x ? 26 : -26) : (horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42)));
+          : (isThrownBlock
+            ? (arc.spread || 0) + (from.x <= to.x ? 34 : -34)
+            : (isSlimeBlob ? (from.x <= to.x ? 26 : -26) : (horizSpan < 80 ? -96 : (from.x <= to.x ? -42 : 42))));
         const midX = (from.x + to.x) / 2 + curveSwing;
-        const midY = isSlimeBlob ? (Math.min(from.y, to.y) - 24) : (Math.min(from.y, to.y) - (arc.isBoomerang ? 84 : 58));
+        const midY = isThrownBlock
+          ? (Math.min(from.y, to.y) - 68)
+          : (isSlimeBlob ? (Math.min(from.y, to.y) - 24) : (Math.min(from.y, to.y) - (arc.isBoomerang ? 84 : 58)));
 
         const pointAt = (u) => {
           const inv = 1 - u;
@@ -3287,6 +3307,72 @@
         };
 
         ctx.save();
+        if (isThrownBlock) {
+          // Tumbling colourful random block hurled from the Boss onto the player's board!
+          const cur = pointAt(t);
+          const bCol = arc.blockColour || arc.colour || '#ff9d47';
+          for (let d = 1; d <= 4; d++) {
+            const dp = pointAt(Math.max(0, t - d * 0.055));
+            ctx.beginPath();
+            ctx.arc(dp.x, dp.y, Math.max(2.5, 7.5 - d * 1.3), 0, Math.PI * 2);
+            ctx.fillStyle = arc.colour || '#ffd94a';
+            ctx.globalAlpha = Math.max(0.12, 0.72 - d * 0.14);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          const bScale = 0.85 + Math.sin(t * Math.PI) * 0.42;
+          const size = 20 * bScale;
+          ctx.translate(cur.x, cur.y);
+          ctx.rotate((arc.rot || 0) + (arc.vrot || 10) * arc.timer);
+          roundRectPath(ctx, -size * 0.62, -size * 0.62, size * 1.24, size * 1.24, 6);
+          ctx.fillStyle = 'rgba(255, 240, 160, 0.36)';
+          ctx.fill();
+          roundRectPath(ctx, -size / 2, -size / 2, size, size, 4.5);
+          ctx.fillStyle = bCol;
+          ctx.fill();
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+          roundRectPath(ctx, -size * 0.34, -size * 0.34, size * 0.56, size * 0.24, 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+        if (isBossStrike) {
+          // Bright player line-clear energy strike slamming into the Boss!
+          const cur = pointAt(t);
+          ctx.lineCap = 'round';
+          for (let s = 0; s < 7; s++) {
+            const u0 = Math.max(0, t - (s + 1) * 0.055);
+            const u1 = Math.max(0, t - s * 0.055);
+            const p0 = pointAt(u0);
+            const p1 = pointAt(u1);
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.strokeStyle = arc.colour || '#ffd94a';
+            ctx.globalAlpha = Math.max(0, (1 - s / 7) * 0.92);
+            ctx.lineWidth = Math.max(3, 13 - s * 1.4);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.strokeStyle = '#ffffff';
+            ctx.globalAlpha = Math.max(0, (1 - s / 7) * 0.85);
+            ctx.lineWidth = Math.max(1.5, 5.5 - s * 0.6);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+          drawStar(ctx, cur.x, cur.y, 16, 7.5, 5);
+          ctx.fillStyle = '#ffe45c';
+          ctx.fill();
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
         if (isSlimeBlob) {
           // Glowing turquoise slime blob lobbed straight down from Slime King!
           const cur = pointAt(t);
@@ -3463,11 +3549,34 @@
       }
     }
 
-    // 4. Slime King turquoise jelly splash droplets on hit (unified smooth outer outline, zero inner overlapping lines!)
+    // 4. Boss Hit Impact Ring + Starburst & themed splash droplets!
     const bossPt = anchors.boss;
+    if (extraFx && (extraFx.bossImpactFlash || 0) > 0 && bossPt) {
+      const fProg = 1 - Math.max(0, Math.min(1, extraFx.bossImpactFlash / 0.36));
+      const alpha = Math.max(0, 1 - fProg);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(bossPt.x, bossPt.y, 18 + fProg * 52, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(2, 7 * (1 - fProg));
+      ctx.strokeStyle = '#ffe45c';
+      ctx.stroke();
+      const burstImg = extraFx.assets && extraFx.assets.vfx_comic_burst;
+      if (burstImg) {
+        const bs = 56 + fProg * 36;
+        ctx.drawImage(burstImg, bossPt.x - bs / 2, bossPt.y - bs / 2, bs, bs);
+      } else {
+        drawStar(ctx, bossPt.x, bossPt.y, 28 + fProg * 18, 12 + fProg * 6, 8);
+        ctx.fillStyle = '#fff5b8';
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (extraFx && extraFx.bossSplashParticles && extraFx.bossSplashParticles.length && bossPt) {
       ctx.save();
-      // Pass 1: thick dark-brown outer silhouettes
       for (let i = 0; i < extraFx.bossSplashParticles.length; i++) {
         const sp = extraFx.bossSplashParticles[i];
         const t = Math.max(0, Math.min(1, sp.timer / sp.duration));
@@ -3475,14 +3584,23 @@
         const py = bossPt.y + sp.vy * sp.timer + 120 * sp.timer * sp.timer;
         const rr = Math.max(2.0, sp.r * (1 - t * 0.35));
         ctx.globalAlpha = Math.max(0, 1 - t);
+        if (sp.isStar) {
+          drawStar(ctx, px, py, rr * 1.45, rr * 0.65, 5);
+          ctx.fillStyle = sp.colour || '#ffe45c';
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+          continue;
+        }
         ctx.beginPath();
         ctx.arc(px, py, rr + 1.5, 0, Math.PI * 2);
         ctx.fillStyle = OUTLINE;
         ctx.fill();
       }
-      // Pass 2: vibrant turquoise fills on top so overlapping droplets merge cleanly!
       for (let i = 0; i < extraFx.bossSplashParticles.length; i++) {
         const sp = extraFx.bossSplashParticles[i];
+        if (sp.isStar) continue;
         const t = Math.max(0, Math.min(1, sp.timer / sp.duration));
         const px = bossPt.x + sp.vx * sp.timer;
         const py = bossPt.y + sp.vy * sp.timer + 120 * sp.timer * sp.timer;
@@ -3575,16 +3693,364 @@
     const { ctx, w, h } = info;
     ctx.clearRect(0, 0, w, h);
 
-    // Pick the most recent cut-in relevant to the local player (or any team skill in Co-op Boss)
+    // Pick the most recent cut-in relevant to the local player (prioritise Boss Skill Pop-Out, then Pet Ultimate!)
     let cutIn = null;
     for (let i = match.cutIns.length - 1; i >= 0; i--) {
       const c = match.cutIns[i];
-      if (c.casterId === localId || c.targetId === localId || match.mode === 'coop_boss') {
+      if (c.kind === 'boss_skill') {
         cutIn = c;
         break;
       }
     }
+    if (!cutIn) {
+      for (let i = match.cutIns.length - 1; i >= 0; i--) {
+        const c = match.cutIns[i];
+        if (c.kind === 'pet_ultimate' && (c.casterId === localId || match.mode === 'coop_boss')) {
+          cutIn = c;
+          break;
+        }
+      }
+    }
+    if (!cutIn) {
+      for (let i = match.cutIns.length - 1; i >= 0; i--) {
+        const c = match.cutIns[i];
+        if (c.casterId === localId || c.targetId === localId || match.mode === 'coop_boss') {
+          cutIn = c;
+          break;
+        }
+      }
+    }
     if (!cutIn) return;
+
+    // Dramatic Centre-Screen Pet Ultimate Showcase (unique themed FX per Pet!)
+    if (cutIn.kind === 'pet_ultimate') {
+      const t = Math.max(0, Math.min(1, cutIn.timer / Math.max(0.1, cutIn.duration)));
+      const fadeIn = Math.min(1, t / 0.14);
+      const fadeOut = t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.22) : 1;
+      const alpha = fadeIn * fadeOut;
+      const isDesktop = w >= 900;
+      const cx = w * 0.5;
+      const cy = isDesktop ? h * 0.45 : h * 0.42;
+      const popRaw = Math.min(1, t / 0.24);
+      const springScale = popRaw < 1
+        ? 0.45 + 0.68 * Math.sin(popRaw * Math.PI * 0.68)
+        : 1.0 + Math.sin(t * 22) * 0.035;
+      const accent = cutIn.colour || '#ff7b3b';
+      const petId = cutIn.petId || 'sparky';
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Warm golden-tinted radial focus backdrop
+      const bgGrad = ctx.createRadialGradient(cx, cy, 24, cx, cy, Math.max(w, h) * 0.55);
+      bgGrad.addColorStop(0, 'rgba(56, 32, 16, 0.50)');
+      bgGrad.addColorStop(0.65, 'rgba(32, 20, 44, 0.28)');
+      bgGrad.addColorStop(1, 'rgba(20, 14, 30, 0.05)');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Spinning hero starburst rays
+      ctx.save();
+      ctx.translate(cx, cy - 14);
+      ctx.rotate(-t * 1.4);
+      const rayCount = 14;
+      const rayOuter = isDesktop ? 230 : Math.min(w * 0.52, 190);
+      for (let r = 0; r < rayCount; r++) {
+        const a0 = (r / rayCount) * Math.PI * 2;
+        const a1 = a0 + (Math.PI / rayCount) * 0.82;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, rayOuter, a0, a1);
+        ctx.closePath();
+        ctx.fillStyle = r % 2 === 0 ? accent : '#ffe45c';
+        ctx.globalAlpha = alpha * (r % 2 === 0 ? 0.38 : 0.30);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Pet-specific signature elemental FX rings behind/around the medallion!
+      ctx.save();
+      ctx.translate(cx, cy - 14);
+      if (petId === 'rexy') {
+        // Emerald Dino Stomp seismic shockwave rings!
+        for (let k = 0; k < 3; k++) {
+          const rp = (t * 1.5 + k * 0.33) % 1;
+          ctx.beginPath();
+          ctx.arc(0, 0, 72 + rp * (isDesktop ? 130 : 105), 0, Math.PI * 2);
+          ctx.lineWidth = Math.max(2, 8 * (1 - rp));
+          ctx.strokeStyle = k % 2 === 0 ? '#63d46d' : '#ffe45c';
+          ctx.globalAlpha = alpha * (1 - rp) * 0.85;
+          ctx.stroke();
+        }
+      } else if (petId === 'bloop') {
+        // Sparkling Royal Surge bubbles & aqua splash rings!
+        for (let k = 0; k < 8; k++) {
+          const ang = (k / 8) * Math.PI * 2 + t * 2.2;
+          const dist = (isDesktop ? 98 : 80) + Math.sin(t * 10 + k) * 24 + t * 38;
+          const br = 9 + (k % 3) * 5;
+          const bx = Math.cos(ang) * dist;
+          const by = Math.sin(ang) * dist * 0.82;
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fillStyle = k % 2 === 0 ? 'rgba(130, 232, 255, 0.55)' : 'rgba(255, 228, 92, 0.45)';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.25, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+        }
+      } else if (petId === 'sparky') {
+        // Fiery Dragon Nova flame orbs & ember ring!
+        for (let k = 0; k < 10; k++) {
+          const ang = (k / 10) * Math.PI * 2 + t * 3.2;
+          const dist = (isDesktop ? 105 : 86) + t * 44;
+          const fx = Math.cos(ang) * dist;
+          const fy = Math.sin(ang) * dist * 0.84;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 11 - (k % 3) * 2, 0, Math.PI * 2);
+          ctx.fillStyle = k % 2 === 0 ? '#ff6a2b' : '#ffe45c';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+        }
+      } else {
+        // Mocha Starlight Fix: orbiting golden star shower!
+        for (let k = 0; k < 8; k++) {
+          const ang = (k / 8) * Math.PI * 2 - t * 2.8;
+          const dist = (isDesktop ? 114 : 92) + Math.sin(t * 14 + k) * 14;
+          drawStar(ctx, Math.cos(ang) * dist, Math.sin(ang) * dist * 0.82, 13, 5.5, 5);
+          ctx.fillStyle = k % 2 === 0 ? '#ffe45c' : '#fff8d6';
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = OUTLINE;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Golden glowing Pet Medallion
+      ctx.save();
+      ctx.translate(cx, cy - 16);
+      ctx.scale(springScale, springScale);
+      const medR = isDesktop ? 98 : 80;
+      ctx.beginPath();
+      ctx.arc(0, 0, medR + 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe45c';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+
+      const medGrad = ctx.createRadialGradient(0, -12, 10, 0, 0, medR);
+      medGrad.addColorStop(0, '#ffffff');
+      medGrad.addColorStop(0.65, '#fff5cc');
+      medGrad.addColorStop(1, accent);
+      ctx.beginPath();
+      ctx.arc(0, 0, medR, 0, Math.PI * 2);
+      ctx.fillStyle = medGrad;
+      ctx.fill();
+
+      // Huge Pet Attack Sprite popping out!
+      const petAtkImg = assets && (assets[`${petId}_atk`] || assets[`${petId}_idle`]);
+      const petSize = isDesktop ? 204 : 166;
+      if (petAtkImg) {
+        const hopY = -Math.abs(Math.sin(t * Math.PI * 3)) * 12;
+        ctx.drawImage(petAtkImg, -petSize / 2, -petSize / 2 + hopY, petSize, petSize);
+      }
+      ctx.restore();
+
+      // Bold Storybook Ultimate Ribbon below the Pet
+      const ribW = isDesktop ? 420 : Math.min(w - 28, 336);
+      const ribH = isDesktop ? 82 : 74;
+      const rx = cx - ribW / 2;
+      const ry = cy + (isDesktop ? 82 : 66);
+
+      roundRectPath(ctx, rx + 2, ry + 6, ribW, ribH, 20);
+      ctx.fillStyle = 'rgba(42, 22, 10, 0.40)';
+      ctx.fill();
+      const ribGrad = ctx.createLinearGradient(rx, ry, rx, ry + ribH);
+      ribGrad.addColorStop(0, '#fffdf0');
+      ribGrad.addColorStop(0.55, accent);
+      ribGrad.addColorStop(1, '#ffe066');
+      roundRectPath(ctx, rx, ry, ribW, ribH, 20);
+      ctx.fillStyle = ribGrad;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+
+      // Top eyebrow pill: "🐉 SPARKY ULTIMATE!"
+      const tagText = `${cutIn.petBadge || '🌟'} ${(cutIn.petName || 'PET').toUpperCase()} ULTIMATE!`;
+      ctx.font = `900 ${isDesktop ? 13 : 11.5}px "Trebuchet MS", "Nunito", sans-serif`;
+      const tagW = Math.min(ribW - 24, ctx.measureText(tagText).width + 26);
+      roundRectPath(ctx, cx - tagW / 2, ry - 15, tagW, 24, 12);
+      ctx.fillStyle = '#4c2b1a';
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffe45c';
+      ctx.fillText(tagText, cx, ry - 3);
+
+      // Main Ultimate Name
+      const titleSize = isDesktop ? 28 : 23;
+      ctx.font = `900 ${titleSize}px "Trebuchet MS", "Nunito", sans-serif`;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = OUTLINE;
+      const ultTitle = `${cutIn.icon || '🌟'} ${cutIn.bannerText}`;
+      ctx.strokeText(ultTitle, cx, ry + ribH * 0.44);
+      ctx.fillStyle = '#fffef0';
+      ctx.fillText(ultTitle, cx, ry + ribH * 0.44);
+
+      // Plain-English effect subtitle
+      ctx.font = `800 ${isDesktop ? 12 : 10.5}px "Trebuchet MS", "Nunito", sans-serif`;
+      ctx.fillStyle = OUTLINE;
+      ctx.fillText(cutIn.subtitle || '', cx, ry + ribH * 0.80);
+
+      ctx.restore();
+      return;
+    }
+
+    // Dramatic Centre-Screen Boss Skill Pop-Out Showcase (shown to ALL players before effect lands!)
+    if (cutIn.kind === 'boss_skill') {
+      const t = Math.max(0, Math.min(1, cutIn.timer / Math.max(0.1, cutIn.duration)));
+      const fadeIn = Math.min(1, t / 0.14);
+      const fadeOut = t > 0.80 ? Math.max(0, 1 - (t - 0.80) / 0.20) : 1;
+      const alpha = fadeIn * fadeOut;
+      const isDesktop = w >= 900;
+      const cx = w * 0.5;
+      const cy = isDesktop ? h * 0.45 : h * 0.42;
+      const popRaw = Math.min(1, t / 0.24);
+      const springScale = popRaw < 1
+        ? 0.45 + 0.68 * Math.sin(popRaw * Math.PI * 0.68)
+        : 1.0 + Math.sin(t * 20) * 0.03;
+      const accent = cutIn.colour || '#4de6c8';
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      const bgGrad = ctx.createRadialGradient(cx, cy, 30, cx, cy, Math.max(w, h) * 0.58);
+      bgGrad.addColorStop(0, 'rgba(34, 18, 46, 0.58)');
+      bgGrad.addColorStop(0.65, 'rgba(26, 14, 34, 0.34)');
+      bgGrad.addColorStop(1, 'rgba(26, 14, 34, 0.08)');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(cx, cy - 12);
+      ctx.rotate(t * 1.15);
+      const rayCount = 12;
+      const rayOuter = isDesktop ? 235 : Math.min(w * 0.52, 195);
+      for (let r = 0; r < rayCount; r++) {
+        const a0 = (r / rayCount) * Math.PI * 2;
+        const a1 = a0 + (Math.PI / rayCount) * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, rayOuter, a0, a1);
+        ctx.closePath();
+        ctx.fillStyle = r % 2 === 0 ? accent : '#ffe45c';
+        ctx.globalAlpha = alpha * (r % 2 === 0 ? 0.36 : 0.28);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy - 16);
+      ctx.scale(springScale, springScale);
+      const medR = isDesktop ? 104 : 84;
+      ctx.beginPath();
+      ctx.arc(0, 0, medR + 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe45c';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+
+      const medGrad = ctx.createRadialGradient(0, -14, 12, 0, 0, medR);
+      medGrad.addColorStop(0, '#fffdf2');
+      medGrad.addColorStop(0.7, '#fff2c2');
+      medGrad.addColorStop(1, accent);
+      ctx.beginPath();
+      ctx.arc(0, 0, medR, 0, Math.PI * 2);
+      ctx.fillStyle = medGrad;
+      ctx.fill();
+
+      const bossAtkImg = assets && (
+        assets[`boss_${cutIn.bossId}_attack`] ||
+        assets[`boss_${cutIn.bossId}_idle`]
+      );
+      const bossSize = isDesktop ? 212 : 172;
+      if (bossAtkImg) {
+        const wobRot = Math.sin(t * 24) * 0.055;
+        ctx.save();
+        ctx.rotate(wobRot);
+        ctx.drawImage(bossAtkImg, -bossSize / 2, -bossSize / 2 - 4, bossSize, bossSize);
+        ctx.restore();
+      }
+      ctx.restore();
+
+      for (let s = 0; s < 6; s++) {
+        const ang = (s / 6) * Math.PI * 2 + t * 2.4;
+        const dist = (isDesktop ? 132 : 106) + Math.sin(t * 14 + s) * 8;
+        drawStar(ctx, cx + Math.cos(ang) * dist, (cy - 16) + Math.sin(ang) * dist * 0.78, 9, 4, 5);
+        ctx.fillStyle = s % 2 === 0 ? '#ffe45c' : '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+      }
+
+      const ribW = isDesktop ? 420 : Math.min(w - 28, 336);
+      const ribH = isDesktop ? 82 : 74;
+      const rx = cx - ribW / 2;
+      const ry = cy + (isDesktop ? 86 : 68);
+
+      roundRectPath(ctx, rx + 2, ry + 6, ribW, ribH, 20);
+      ctx.fillStyle = 'rgba(42, 22, 10, 0.42)';
+      ctx.fill();
+      const ribGrad = ctx.createLinearGradient(rx, ry, rx, ry + ribH);
+      ribGrad.addColorStop(0, '#fff9e6');
+      ribGrad.addColorStop(0.55, accent);
+      ribGrad.addColorStop(1, '#ffcf5c');
+      roundRectPath(ctx, rx, ry, ribW, ribH, 20);
+      ctx.fillStyle = ribGrad;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+
+      const tagText = `${cutIn.bossBadge || '👑'} ${(cutIn.bossName || 'BOSS').toUpperCase()} CASTS!`;
+      ctx.font = `900 ${isDesktop ? 13 : 11.5}px "Trebuchet MS", "Nunito", sans-serif`;
+      const tagW = Math.min(ribW - 24, ctx.measureText(tagText).width + 26);
+      roundRectPath(ctx, cx - tagW / 2, ry - 15, tagW, 24, 12);
+      ctx.fillStyle = '#4c2b1a';
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffe45c';
+      ctx.fillText(tagText, cx, ry - 3);
+
+      const titleSize = isDesktop ? 28 : 23;
+      ctx.font = `900 ${titleSize}px "Trebuchet MS", "Nunito", sans-serif`;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = OUTLINE;
+      const moveTitle = `${cutIn.icon || '💥'} ${cutIn.bannerText}`;
+      ctx.strokeText(moveTitle, cx, ry + ribH * 0.44);
+      ctx.fillStyle = '#fffef0';
+      ctx.fillText(moveTitle, cx, ry + ribH * 0.44);
+
+      ctx.font = `800 ${isDesktop ? 13 : 11.5}px "Trebuchet MS", "Nunito", sans-serif`;
+      ctx.fillStyle = OUTLINE;
+      ctx.fillText(cutIn.subtitle || 'Hurling random blocks!', cx, ry + ribH * 0.80);
+
+      ctx.restore();
+      return;
+    }
 
     // v2.2 Compact Side/Bottom Callout: NEVER dims or covers the playable board!
     const t = Math.max(0, Math.min(1, cutIn.timer / cutIn.duration));

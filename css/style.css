@@ -1079,10 +1079,10 @@ input {
 /* TOP ~12%: Co-op Boss Banner (Slime King + HP + Team Hearts + Starlight Zone + Teammates) */
 .boss-banner {
   order: 1;
-  flex: 0 0 clamp(78px, 11.8dvh, 100px);
+  flex: 0 0 clamp(92px, 13.4dvh, 114px);
   display: flex;
   align-items: stretch;
-  gap: 5px;
+  gap: 6px;
   padding: 4px 6px;
   margin-block-end: 3px;
   border: 2.5px solid var(--outline);
@@ -1097,25 +1097,28 @@ input {
   min-inline-size: 0;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .boss-sprite-wrap {
   position: relative;
-  flex: 0 0 60px;
-  inline-size: 60px;
-  block-size: 60px;
+  flex: 0 0 80px;
+  inline-size: 80px;
+  block-size: 80px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 13px;
-  background: radial-gradient(circle, rgba(255, 250, 232, 0.92) 0%, rgba(162, 244, 212, 0.32) 100%);
+  border: 2px solid rgba(76, 43, 26, 0.35);
+  border-radius: 18px;
+  background: radial-gradient(circle, rgba(255, 252, 238, 0.96) 0%, rgba(162, 244, 212, 0.44) 100%);
+  box-shadow: 0 2px 0 rgba(76, 43, 26, 0.28);
   transition: box-shadow 0.2s ease, background 0.2s ease;
+  overflow: visible;
 }
 
 .boss-sprite-img {
-  inline-size: 56px;
-  block-size: 56px;
+  inline-size: 84px;
+  block-size: 84px;
   object-fit: contain;
   transform-origin: center bottom;
 }
@@ -1164,10 +1167,16 @@ input {
     animation: bossTelegraphShake 0.36s ease-in-out infinite;
   }
   .boss-sprite-wrap.boss-attack-lunge .boss-sprite-img {
-    animation: bossAttackLunge 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: bossAttackLunge 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .boss-sprite-wrap.boss-hit-wobble {
-    animation: bossHitWobble 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    animation: bossHitWobbleA 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+  .boss-sprite-wrap.boss-hit-wobble-b {
+    animation: bossHitWobbleB 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+  .boss-hp-track.hp-hit-flash {
+    animation: bossHpHitFlash 0.32s ease-out both;
   }
   .boss-speech-bubble:not(.hidden) {
     animation: bossBubblePop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
@@ -1176,24 +1185,26 @@ input {
 
 @keyframes bossIdleBounce {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1.03, 0.97); }
-  45% { transform: translate3d(0, -4px, 0) scale(0.96, 1.05); }
+  45% { transform: translate3d(0, -5px, 0) scale(0.95, 1.06); }
   75% { transform: translate3d(0, 1px, 0) scale(1.04, 0.95); }
 }
 
 @keyframes bossEnragedBounce {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1.07, 0.93); }
-  45% { transform: translate3d(0, -6px, 0) scale(0.93, 1.09); }
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.08, 0.92); }
+  45% { transform: translate3d(0, -7px, 0) scale(0.92, 1.1); }
 }
 
 @keyframes bossTelegraphShake {
-  0%, 100% { transform: translate3d(0, -2px, 0) scale(1.12, 1.06) rotate(-3deg); }
-  50% { transform: translate3d(2px, -3px, 0) scale(1.15, 1.03) rotate(3deg); }
+  0%, 100% { transform: translate3d(0, -3px, 0) scale(1.13, 1.06) rotate(-4deg); }
+  50% { transform: translate3d(3px, -4px, 0) scale(1.16, 1.02) rotate(4deg); }
 }
 
 @keyframes bossAttackLunge {
-  0% { transform: translate3d(0, -5px, 0) scale(1.15, 0.92); }
-  45% { transform: translate3d(0, 5px, 0) scale(0.94, 1.14); }
-  100% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  0% { transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg); }
+  22% { transform: translate3d(-6px, -10px, 0) scale(1.16, 0.88) rotate(-10deg); }
+  52% { transform: translate3d(8px, 14px, 0) scale(1.26, 0.86) rotate(9deg); }
+  76% { transform: translate3d(-2px, -3px, 0) scale(0.95, 1.08) rotate(-3deg); }
+  100% { transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg); }
 }
 
 @keyframes bossBubblePop {
@@ -1201,11 +1212,406 @@ input {
   100% { opacity: 1; transform: translateX(-50%) scale(1); }
 }
 
-@keyframes bossHitWobble {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
-  20% { transform: translate3d(-5px, -3px, 0) scale(1.14, 0.88) rotate(-9deg); }
-  50% { transform: translate3d(5px, 2px, 0) scale(0.9, 1.1) rotate(8deg); }
-  75% { transform: translate3d(-3px, 0, 0) scale(1.05, 0.95) rotate(-4deg); }
+@keyframes bossHitWobbleA {
+  0% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); filter: brightness(1); }
+  18% { transform: translate3d(-10px, -6px, 0) scale(1.22, 0.8) rotate(-14deg); filter: brightness(1.42) saturate(1.25); }
+  44% { transform: translate3d(9px, 4px, 0) scale(0.86, 1.16) rotate(12deg); filter: brightness(1.15); }
+  72% { transform: translate3d(-5px, -2px, 0) scale(1.08, 0.94) rotate(-6deg); filter: brightness(1); }
+  100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); filter: brightness(1); }
+}
+
+@keyframes bossHitWobbleB {
+  0% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); filter: brightness(1); }
+  18% { transform: translate3d(10px, -6px, 0) scale(1.22, 0.8) rotate(14deg); filter: brightness(1.42) saturate(1.25); }
+  44% { transform: translate3d(-9px, 4px, 0) scale(0.86, 1.16) rotate(-12deg); filter: brightness(1.15); }
+  72% { transform: translate3d(5px, -2px, 0) scale(1.08, 0.94) rotate(6deg); filter: brightness(1); }
+  100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); filter: brightness(1); }
+}
+
+@keyframes bossHpHitFlash {
+  0% { transform: translateX(0); filter: brightness(1.55); }
+  35% { transform: translateX(-3px); filter: brightness(1.3); }
+  70% { transform: translateX(3px); filter: brightness(1.12); }
+  100% { transform: translateX(0); filter: brightness(1); }
+}
+
+/* Call for Help (SOS) & Urgent Teammate Save Styling */
+.sos-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  inline-size: 100%;
+  margin-block-start: 4px;
+  padding: 4px 8px;
+  border: 2px solid var(--outline);
+  border-radius: 99px;
+  background: linear-gradient(180deg, #ff9ab0 0%, #ff5c7c 100%);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  text-shadow: 0 1px 1px rgba(76, 43, 26, 0.65);
+  box-shadow: 0 2px 0 rgba(76, 43, 26, 0.45);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sos-help-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(76, 43, 26, 0.45);
+}
+
+.sos-help-btn.is-active {
+  background: linear-gradient(180deg, #ffe45c 0%, #ff8a47 100%);
+  color: var(--outline);
+  text-shadow: none;
+  animation: sosPulse 0.65s ease-in-out infinite;
+}
+
+.sos-help-btn.cooling {
+  opacity: 0.62;
+  background: linear-gradient(180deg, #e7d9c2 0%, #cbbba2 100%);
+  color: #5c4030;
+  text-shadow: none;
+}
+
+.boss-teammate-chip.is-sos,
+.rival-card.is-sos {
+  border-color: #ff4769;
+  box-shadow: 0 0 0 2px #ffe45c, 0 0 12px rgba(255, 71, 105, 0.85);
+  animation: sosPulse 0.65s ease-in-out infinite;
+}
+
+.toss-helper-pill.is-sos-urgent {
+  background: linear-gradient(180deg, #ff859d 0%, #ff4268 100%) !important;
+  color: #ffffff !important;
+  border-color: var(--outline) !important;
+  animation: sosPulse 0.6s ease-in-out infinite;
+}
+
+@keyframes sosPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+/* ============================================================================
+   PORTRAIT PHONE OPTION A CO-OP BOSS LAYOUT (Zero-Waste Right-Column Boss Stage)
+   ============================================================================ */
+.mobile-boss-slot {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .arena-layout.mode-coop-boss .boss-banner {
+    flex: 0 0 clamp(78px, 11.4dvh, 96px);
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 3px;
+    padding: 4px 6px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-strip {
+    order: 1;
+    flex: 1 1 auto;
+    justify-content: space-between;
+    gap: 5px;
+    inline-size: 100%;
+  }
+
+  .arena-layout.mode-coop-boss .boss-team-row {
+    order: 2;
+    flex: 0 0 auto;
+    inline-size: 100%;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-chip {
+    flex: 1 1 0;
+    inline-size: auto;
+    max-inline-size: 124px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 2px 5px;
+    border-radius: 11px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-canvas {
+    inline-size: 28px;
+    block-size: 46px;
+    flex: 0 0 auto;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-meta {
+    flex: 1 1 auto;
+    max-inline-size: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    text-align: left;
+    font-size: 10px;
+  }
+
+  .arena-layout.mode-coop-boss .boss-teammate-chip .toss-helper-pill {
+    font-size: 9px;
+    padding: 2px 4px;
+    letter-spacing: 0;
+  }
+
+  .arena-layout.mode-coop-boss .side-column {
+    flex: 0 0 clamp(106px, 31vw, 124px);
+    gap: 3px;
+  }
+
+  /* Slim horizontal NEXT strip (half the old height!) */
+  .arena-layout.mode-coop-boss .next-card {
+    flex: 0 0 46px;
+    min-block-size: 44px;
+    max-block-size: 48px;
+    padding: 1px 4px 2px;
+    border-radius: 11px;
+  }
+
+  .arena-layout.mode-coop-boss .next-title {
+    font-size: 8.5px;
+    line-height: 1.1;
+  }
+
+  /* BIG Boss Stage docked right beside the board! */
+  .arena-layout.mode-coop-boss .mobile-boss-slot:not(.hidden) {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    padding: 6px 5px 6px;
+    border: 2.5px solid var(--outline);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(255, 250, 232, 0.96) 0%, rgba(235, 248, 238, 0.95) 100%);
+    box-shadow: 0 3px 0 rgba(76, 43, 26, 0.48);
+    overflow: visible;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-top-main {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    inline-size: 100%;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-sprite-wrap {
+    flex: 0 0 112px;
+    inline-size: 112px;
+    block-size: 112px;
+    border-radius: 24px;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-sprite-img {
+    inline-size: 118px;
+    block-size: 118px;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-info-col {
+    inline-size: 100%;
+    gap: 3px;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-header-row {
+    gap: 2px;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-name {
+    font-size: 10px;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-attack-pill {
+    font-size: 8.5px;
+    padding: 1px 4px;
+    max-inline-size: 46%;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-hp-track {
+    block-size: 15px;
+  }
+
+  .arena-layout.mode-coop-boss .mobile-boss-slot .boss-hp-text {
+    font-size: 9px;
+  }
+
+  .arena-layout.mode-coop-boss .portrait-self-pills {
+    display: none;
+  }
+
+  .arena-layout.mode-coop-boss .pet-stage-wrap {
+    flex: 1 1 92px;
+    min-block-size: 86px;
+    max-block-size: 132px;
+  }
+
+  .arena-layout.mode-coop-boss .pet-canvas {
+    max-block-size: 86px;
+  }
+
+  .arena-layout.mode-coop-boss .sos-help-btn {
+    margin-block-start: 0;
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+
+  /* Option 2: ONE slim horizontal bottom power bar (Coins + 2 Tricks + 2 Skills!) */
+  .arena-layout.mode-coop-boss .action-strip {
+    gap: 4px;
+    padding: 3px 5px;
+    align-items: stretch;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .coin-pouch {
+    flex: 0 0 auto;
+    padding: 2px 6px;
+    min-inline-size: 44px;
+    font-size: 12px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .coin-svg {
+    inline-size: 16px;
+    block-size: 16px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .trick-shop-row {
+    flex: 1.15 1 0;
+    gap: 4px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .trick-btn {
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 1px;
+    padding: 2px 3px;
+    min-block-size: 38px;
+    block-size: 40px;
+    border-radius: 10px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .trick-main {
+    gap: 2px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .trick-icon {
+    font-size: 14px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .trick-name {
+    font-size: 8.5px;
+    max-inline-size: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .trick-cost {
+    font-size: 8.5px;
+    padding: 0 4px;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-buttons-row {
+    flex: 1 1 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    inline-size: auto;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-btn {
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 1px;
+    padding: 2px 2px;
+    block-size: 40px;
+    border-radius: 10px;
+    font-size: 8.5px;
+    text-align: center;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-btn .skill-left {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-btn .skill-icon {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-btn .skill-name {
+    font-size: 8px;
+    line-height: 1.05;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-btn.ready .skill-cd-badge {
+    display: none;
+  }
+
+  .arena-layout.mode-coop-boss .action-strip .skill-btn .skill-cd-badge {
+    position: static;
+    font-size: 7.5px;
+    padding: 0 3px;
+  }
+}
+
+/* Pet Ultimate Charge Bar & Ready Glow */
+.pet-stage-wrap.ult-ready {
+  cursor: pointer;
+}
+
+.pet-stage-wrap.ult-ready .pet-canvas {
+  filter: drop-shadow(0 0 8px rgba(255, 217, 74, 0.92));
+}
+
+.pet-ult-bar {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: 94%;
+  max-inline-size: 112px;
+  block-size: 17px;
+  margin-top: 2px;
+  padding: 0;
+  border: 2px solid var(--outline);
+  border-radius: 99px;
+  background: #2f2042;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.pet-ult-fill {
+  block-size: 100%;
+  background: linear-gradient(90deg, #ff8a47 0%, #ffe45c 100%);
+  transition: width 0.2s ease-out;
+}
+
+.pet-ult-bar.is-ready {
+  box-shadow: 0 0 10px rgba(255, 220, 64, 0.95);
+  animation: sosPulse 0.65s ease-in-out infinite;
+}
+
+.pet-ult-bar.is-ready .pet-ult-fill {
+  background: linear-gradient(90deg, #ff78c8 0%, #ffe45c 50%, #6ce077 100%);
+}
+
+.pet-ult-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 2px var(--outline);
+  pointer-events: none;
 }
 
 .boss-info-col {
@@ -1339,11 +1745,11 @@ input {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  padding: 2px 3px;
+  padding: 2px 2px;
   border: 1.8px solid var(--outline);
   border-radius: 9px;
   background: rgba(255, 250, 232, 0.94);
-  inline-size: 42px;
+  inline-size: 45px;
 }
 
 .boss-teammate-chip.is-ko {
@@ -1361,9 +1767,19 @@ input {
   font-size: 8.5px;
   font-weight: 900;
   white-space: nowrap;
-  max-inline-size: 40px;
+  inline-size: 100%;
+  max-inline-size: 43px;
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.boss-teammate-chip .toss-helper-pill {
+  font-size: 7.5px;
+  padding: 1px 2px;
+  inline-size: 100%;
+  justify-content: center;
+  letter-spacing: -0.2px;
 }
 
 .boss-tm-badge {
@@ -3188,14 +3604,14 @@ input {
   }
 
   .arena-layout.mode-coop-boss .boss-sprite-wrap {
-    flex: 0 0 148px;
-    inline-size: 148px;
-    block-size: 148px;
+    flex: 0 0 176px;
+    inline-size: 176px;
+    block-size: 176px;
   }
 
   .arena-layout.mode-coop-boss .boss-sprite-img {
-    inline-size: 140px;
-    block-size: 140px;
+    inline-size: 172px;
+    block-size: 172px;
   }
 
   .arena-layout.mode-coop-boss .boss-teammate-strip {

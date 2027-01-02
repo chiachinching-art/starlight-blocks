@@ -1306,10 +1306,14 @@ test('test_v21_animated_coop_boss_lifecycle', () => {
   assertEqual(m.boss.enraged, true, 'Below 50% HP sets enraged state');
   assert(m.boss.bubbleText.toLowerCase().includes('my crown!'), 'Below 50% HP pops "My Crown!" Phase 2 bubble');
 
-  // Uncountered telegraph fires attackPoseTimer & turquoise slime_blob projectiles
+  // Uncountered telegraph triggers Boss Skill Pop-Out Showcase first, then fires attackPoseTimer, thrown blocks & slime_blob projectiles
   m.boss.telegraphTimer = 0.05;
   M.stepMatch(m, 0.1);
+  assert(m.boss.castShowcaseTimer > 0.5, 'Uncountered telegraph enters Boss Skill Pop-Out showcase');
+  assert(m.cutIns.some((c) => c.kind === 'boss_skill'), 'Boss Skill Pop-Out cut-in appears on all screens');
+  for (let s = 0; s < 14; s++) M.stepMatch(m, 0.1);
   assert(m.boss.attackPoseTimer > 0.5, 'Boss attack swaps to attack pose');
+  assert(m.spellArcs.some((a) => a.fromId === 'boss' && a.kind === 'boss_thrown_block'), 'Boss hurls tumbling random blocks');
   assert(m.spellArcs.some((a) => a.fromId === 'boss' && a.kind === 'slime_blob'), 'Boss lobs turquoise slime blobs');
 
   // Defeating Boss bursts victory confetti & cheers Pets
@@ -1899,6 +1903,7 @@ test('Task 1: Dragon Blast rescue-immunity guard & Slime King slime_drop coats s
   cm.boss.nextMove = C.BOSS_CONFIG.slime_king.moves[0]; // slime_drop
   cm.boss.telegraphTimer = 0.05;
   M.stepMatch(cm, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(cm, 0.1);
   let coated = 0;
   for (let y = 0; y < C.TOTAL_ROWS; y++) {
     for (let x = 0; x < C.COLS; x++) if (cp1.board.slimeGrid[y][x]) coated++;
@@ -2255,9 +2260,10 @@ test('Task 5: Boss Phase 2 (<50% HP) unlocks Crown Bounce! move and 15% brisker 
   assert(cm.boss.attackIntervalSec < baseInterval * 0.9, 'Phase 2 speeds up Boss attack cadence by ~15%');
   assertEqual(cm.boss.nextMove.id, 'crown_bounce', 'Slime King Phase 2 queues Crown Bounce! move');
 
-  // Execute Crown Bounce! -> coats sticky slime + queues 1 gentle warning row
+  // Execute Crown Bounce! -> Boss Cast Pop-Out then coats sticky slime + queues 1 gentle warning row
   cm.boss.telegraphTimer = 0.05;
   M.stepMatch(cm, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(cm, 0.1);
   let slimed = 0;
   for (let y = 0; y < C.TOTAL_ROWS; y++) {
     for (let x = 0; x < C.COLS; x++) if (p1.board.slimeGrid[y][x]) slimed++;
@@ -2353,16 +2359,17 @@ test('Task 6: M.tossTeammateHelper coin/cooldown/pureClassic guards, 1x1 + hole 
   assertEqual(rCd.ok, false, 'Toss a Helper enforces 10s per-sender cooldown');
   assertEqual(rCd.reason, 'cooldown', 'Cooldown failure reports reason: cooldown');
 
-  // Friendly Co-op bot automatically tosses helper when human stack >= 13 and bot has >= 6 coins
+  // Friendly Co-op bot automatically rescues struggling human teammate (free cooldown skill!)
   b1.coins = 7;
-  b1.helperTossCooldown = 0;
+  b1.rescueSkillCooldown = 0;
   for (let y = C.TOTAL_ROWS - 1; y >= C.TOTAL_ROWS - 14; y--) p1.board.grid[y][0] = 2;
   const botCtrl = Bot.createBotController('b1', 'family');
   botCtrl.powerTimer = 0.01;
   botCtrl.pauseTimer = 10;
   Bot.stepBot(botCtrl, cm, 0.05);
-  assertEqual(b1.coins, 3, 'Co-op bot spends 4 coins to toss a Helper to struggling human teammate');
-  assertEqual(p1.board.nextQueue[0], 'H1', 'Struggling human teammate receives bot-tossed Golden 1x1');
+  assert(b1.rescueSkillCooldown > 0, 'Co-op bot uses free Team Rescue skill (with cooldown) on struggling human teammate');
+  assertEqual(p1.board.nextQueue[0], 'H1', 'Struggling human teammate receives bot-rescued Golden 1x1');
+  assertEqual(p1.board.bubbleShield, true, 'Struggling human teammate receives Rescue Bubble Shield');
 });
 
 test('Task 6: M.tapSidelineCheer 5-tap Cheer Spark (cosmetic-only in Versus vs +2 coins + H1 in Co-op Boss)', () => {
@@ -2459,6 +2466,7 @@ test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Ph
   arctic.boss.nextMove = C.BOSSES.frost_yeti.moves[0];
   arctic.boss.telegraphTimer = 0.05;
   M.stepMatch(arctic, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(arctic, 0.1);
   assertEqual(ap1.board.frostLockDrops, 2, 'Frost Yeti Snowball Freeze freezes Family bottom rows for 2 drops');
   assertEqual(ap2.board.frostLockDrops, 1, 'Frost Yeti Snowball Freeze freezes Kid bottom rows for 1 drop');
 
@@ -2466,6 +2474,7 @@ test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Ph
   arctic.boss.nextMove = C.BOSSES.frost_yeti.moves[1];
   arctic.boss.telegraphTimer = 0.05;
   M.stepMatch(arctic, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(arctic, 0.1);
   assert(ap1.board.mysteryRibbonRemaining >= 1, 'Frost Yeti Icicle Tumble wraps next piece in Mystery Ribbon');
 
   // Phase 2: Blizzard Roar! -> frost lock + 1 snowy warning row
@@ -2475,6 +2484,7 @@ test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Ph
   assertEqual(arctic.boss.nextMove.id, 'blizzard_roar', 'Frost Yeti Phase 2 queues Blizzard Roar!');
   arctic.boss.telegraphTimer = 0.05;
   M.stepMatch(arctic, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(arctic, 0.1);
   assert(ap1.board.frostLockDrops >= 1, 'Blizzard Roar applies frost lock');
   assert(B.getPendingGarbageTotal(ap1.board) >= 1, 'Blizzard Roar queues snowy warning row');
 
@@ -2500,12 +2510,14 @@ test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Ph
   mush.boss.nextMove = C.BOSSES.truffle_toad.moves[0];
   mush.boss.telegraphTimer = 0.05;
   M.stepMatch(mush, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(mush, 0.1);
   assert(mp1.board.giggleTwistFx && mp1.board.giggleTwistFx.timer > 0, 'Truffle Toad Giggle Spores triggers Giggle Twist');
 
   // Move 2: Bouncy Caps! -> rowScrambleFx
   mush.boss.nextMove = C.BOSSES.truffle_toad.moves[1];
   mush.boss.telegraphTimer = 0.05;
   M.stepMatch(mush, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(mush, 0.1);
   assert(mp1.board.rowScrambleFx && mp1.board.rowScrambleFx.timer > 0, 'Truffle Toad Bouncy Caps triggers Row Scrambler');
 
   // Phase 2: Mega Toad Hop! -> side-bump + slimed blocks
@@ -2513,6 +2525,7 @@ test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Ph
   assertEqual(mush.boss.nextMove.id, 'mega_toad_hop', 'Truffle Toad Phase 2 queues Mega Toad Hop!');
   mush.boss.telegraphTimer = 0.05;
   M.stepMatch(mush, 0.1);
+  for (let s = 0; s < 14; s++) M.stepMatch(mush, 0.1);
   let mushSlime = 0;
   for (let y = 0; y < C.TOTAL_ROWS; y++) {
     for (let x = 0; x < C.COLS; x++) if (mp1.board.slimeGrid[y][x]) mushSlime++;
@@ -2685,6 +2698,7 @@ test('60. v3.1 2v2 knocked-out Cheer defaults to partner, Frost Shield never fre
   cm.boss.nextMove = C.BOSS_CONFIG.frost_yeti.moves[0]; // snowball_freeze
   cm.boss.telegraphTimer = 0.05;
   M.stepMatch(cm, 0.08);
+  for (let s = 0; s < 14; s++) M.stepMatch(cm, 0.1);
   assertEqual(hero.board.bubbleShield, false, 'Bubble Shield consumed blocking Snowball Freeze');
   assertEqual(hero.board.frostLockDrops, 0, 'FROZEN never applied when Bubble Shield blocked Snowball Freeze');
 
@@ -2693,6 +2707,7 @@ test('60. v3.1 2v2 knocked-out Cheer defaults to partner, Frost Shield never fre
   cm.boss.nextMove = C.BOSS_CONFIG.frost_yeti.phase2Move; // blizzard_roar
   cm.boss.telegraphTimer = 0.05;
   M.stepMatch(cm, 0.08);
+  for (let s = 0; s < 14; s++) M.stepMatch(cm, 0.1);
   assertEqual(hero.board.bubbleShield, false, 'Bubble Shield consumed blocking Blizzard Roar');
   assertEqual(hero.board.frostLockDrops, 0, 'FROZEN never applied when Bubble Shield blocked Blizzard Roar');
 
@@ -2802,6 +2817,144 @@ test('test_v32_skill_balance_golden_twins_rainbow_shave_slime_puddles', () => {
   assertEqual(kidSlime.puddlesPlaced, 2, 'Kid target receives 2 slime puddles');
   assertEqual(kidSlime.drops, 1, 'Kid slime puddles last 1 drop');
   assert(kidSlime.puddles.every((pt) => pt.row >= 4), 'Slime puddles never spawn in top 4 visible spawn rows');
+});
+
+test('test_v33_boss_cast_showcase_thrown_blocks_hit_sprites_and_team_rescue', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  // 1. All 3 Bosses have dedicated < 80 KB hit sprites
+  const hitFiles = ['boss_slime_king_hit.webp', 'boss_frost_yeti_hit.webp', 'boss_truffle_toad_hit.webp'];
+  for (const f of hitFiles) {
+    const p = path.join(ROOT, 'assets', f);
+    assert(fs.existsSync(p), `Boss hit sprite exists: ${f}`);
+    const sz = fs.statSync(p).size;
+    assert(sz > 2000 && sz < 80 * 1024, `${f} is compressed < 80 KB (${Math.round(sz / 1024)} KB)`);
+  }
+  assertEqual(C.BOSS_CONFIG.frost_yeti.hitSrc, 'assets/boss_frost_yeti_hit.webp', 'Frost Yeti uses dedicated hit sprite');
+  assertEqual(C.BOSS_CONFIG.truffle_toad.hitSrc, 'assets/boss_truffle_toad_hit.webp', 'Truffle Toad uses dedicated hit sprite');
+
+  // 2. Boss hit increments hitSeq, triggers impactFlashTimer & fires player_boss_strike arc
+  const m = M.createMatch({
+    gameMode: 'coop_boss',
+    arena: 'arctic_pairs',
+    seats: [
+      { id: 'p1', name: 'Mum', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Dad', petId: 'bloop', difficulty: 'family' },
+    ],
+    seed: 3301,
+  });
+  m.countdownTimer = 0;
+  m.status = 'playing';
+  const p1 = M.getPlayer(m, 'p1');
+  const p2 = M.getPlayer(m, 'p2');
+  p1.board.bubbleShield = false;
+  p2.board.bubbleShield = false;
+
+  M.dealBossDamage(m, p1, 14);
+  assertEqual(m.boss.hitSeq, 1, 'Boss hit increments hitSeq');
+  assert(m.boss.impactFlashTimer > 0.2, 'Boss hit triggers impactFlashTimer');
+  assert(m.spellArcs.some((a) => a.kind === 'player_boss_strike' && a.toId === 'boss'), 'Player hit fires strike bolt into Boss');
+
+  // 3. Boss Skill Pop-Out plays BEFORE effect lands, then Boss hurls 3 tumbling random blocks per player!
+  m.boss.nextMove = C.BOSS_CONFIG.frost_yeti.moves[0]; // snowball_freeze
+  m.boss.telegraphTimer = 0.05;
+  M.stepMatch(m, 0.1);
+  assert(m.boss.castShowcaseTimer > 0.5, 'Boss enters cast showcase before landing effect');
+  assert(m.cutIns.some((c) => c.kind === 'boss_skill' && c.bossId === 'frost_yeti'), 'Boss Skill Pop-Out cut-in active');
+  assertEqual(p1.board.frostLockDrops, 0, 'Effect does NOT land until Boss Cast Pop-Out finishes');
+  for (let s = 0; s < 14; s++) M.stepMatch(m, 0.1);
+  const thrown = m.spellArcs.filter((a) => a.kind === 'boss_thrown_block' && a.toId === 'p1');
+  assertEqual(thrown.length, 3, 'Boss hurls 3 tumbling random blocks at each player');
+  assertEqual(p1.board.frostLockDrops, 2, 'Snowball Freeze lands immediately after Cast Pop-Out');
+
+  // 4. Call for Help (SOS) + Free Cooldown Team Rescue skill
+  const sos1 = M.callForHelp(m, 'p1');
+  assertEqual(sos1.ok, true, 'Player can Call for Help in Co-op Boss');
+  assert(p1.sosTimer > 5, 'Call for Help activates SOS beacon timer');
+  assertEqual(p1.sosCooldown, C.SOS_COOLDOWN_SEC, 'Call for Help sets 15s cooldown');
+  const sosSpam = M.callForHelp(m, 'p1');
+  assertEqual(sosSpam.ok, false, 'Call for Help respects cooldown');
+
+  // Stack p1 high & frost-locked, then p2 saves p1 for free!
+  for (let y = C.TOTAL_ROWS - 1; y >= C.TOTAL_ROWS - 8; y--) p1.board.grid[y][2] = 3;
+  p2.coins = 0;
+  const saveRes = M.rescueTeammate(m, 'p2', 'p1');
+  assertEqual(saveRes.ok, true, 'Teammate Rescue works for free (0 coins)');
+  assertEqual(saveRes.wasSos, true, 'Rescue detects active SOS call');
+  assertEqual(p2.rescueSkillCooldown, C.RESCUE_SKILL_SOS_COOLDOWN_SEC, 'Answering SOS uses brisker 12s rescue cooldown');
+  assertEqual(p1.sosTimer, 0, 'Rescue clears target SOS beacon');
+  assertEqual(p1.board.frostLockDrops, 0, 'Rescue cleanses frost lock');
+  assertEqual(saveRes.rowsCleared, 2, 'Rescue shaves top 2 messy rows on high stack');
+  assertEqual(p1.board.nextQueue[0], 'H1', 'Rescue queues a Golden 1x1 Helper cube');
+  assertEqual(p1.board.bubbleShield, true, 'Rescue grants a temporary Rescue Bubble Shield');
+  const saveCd = M.rescueTeammate(m, 'p2', 'p1');
+  assertEqual(saveCd.ok, false, 'Team Rescue enforces cooldown');
+});
+
+test('test_v34_four_unique_pet_ultimates_charge_cast_and_zero_carryover', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    gameMode: 'coop_boss',
+    arena: 'windmill_meadow',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family' },
+      { id: 'p3', name: 'C', petId: 'mocha', difficulty: 'family' },
+      { id: 'p4', name: 'D', petId: 'rexy', difficulty: 'family' },
+    ],
+    seed: 3401,
+  });
+  m.countdownTimer = 0;
+  m.status = 'playing';
+  const [p1, p2, p3, p4] = m.players;
+  assertEqual(p1.petUltMeter, 0, 'Pet Ultimate starts at 0% (zero carryover)');
+  assertEqual(M.usePetUltimate(m, 'p1').ok, false, 'Cannot cast Pet Ultimate before 100%');
+
+  // 1. Sparky — Dragon Nova (top 2 shave + heavy Boss damage)
+  p1.petUltMeter = 100;
+  p1.board.grid[C.TOTAL_ROWS - 3][2] = 2;
+  const hp1 = m.boss.hp;
+  const u1 = M.usePetUltimate(m, 'p1');
+  assertEqual(u1.ok, true, 'Sparky Dragon Nova casts at 100%');
+  assertEqual(p1.petUltMeter, 0, 'Pet Ultimate resets to 0% after cast');
+  assert(hp1 - m.boss.hp >= 26, 'Sparky Dragon Nova deals heavy Boss damage');
+
+  // 2. Bloop — Royal Surge (washes 2 messiest rows + whole-team Bubble Shield + Boss splash)
+  p2.petUltMeter = 100;
+  p1.board.bubbleShield = false;
+  p2.board.bubbleShield = false;
+  p2.board.grid[C.TOTAL_ROWS - 2][3] = 2;
+  p2.board.grid[C.TOTAL_ROWS - 1][4] = 2;
+  const hp2 = m.boss.hp;
+  const u2 = M.usePetUltimate(m, 'p2');
+  assertEqual(u2.ok, true, 'Bloop Royal Surge casts');
+  assertEqual(u2.detail.rowsCleared, 2, 'Bloop Royal Surge washes 2 messy rows');
+  assertEqual(p1.board.bubbleShield, true, 'Bloop Royal Surge shields teammates');
+  assertEqual(p2.board.bubbleShield, true, 'Bloop Royal Surge shields caster');
+  assert(hp2 - m.boss.hp >= 16, 'Bloop Royal Surge splashes Boss for damage');
+
+  // 3. Mocha — Starlight Fix (patches trapped holes + 2 Golden 1x1 + Boss hit)
+  p3.petUltMeter = 100;
+  p3.board.grid[C.TOTAL_ROWS - 2][2] = 3;
+  p3.board.grid[C.TOTAL_ROWS - 1][2] = 0;
+  const u3 = M.usePetUltimate(m, 'p3');
+  assertEqual(u3.ok, true, 'Mocha Starlight Fix casts');
+  assert(u3.detail.holesPatched >= 1, 'Mocha patches trapped holes');
+  assertEqual(p3.board.nextQueue[0], 'H1', 'Mocha queues 1st Golden 1x1');
+  assertEqual(p3.board.nextQueue[1], 'H1', 'Mocha queues 2nd Golden 1x1');
+
+  // 4. Rexy — Dino Stomp (stomps bottom 2 rows + heavy Boss damage)
+  p4.petUltMeter = 100;
+  for (let x = 0; x < 5; x++) p4.board.grid[C.TOTAL_ROWS - 1][x] = 4;
+  const hp4 = m.boss.hp;
+  const u4 = M.usePetUltimate(m, 'p4');
+  assertEqual(u4.ok, true, 'Rexy Dino Stomp casts');
+  assert(hp4 - m.boss.hp >= 26, 'Rexy Dino Stomp deals heavy Boss damage');
 });
 
 // ============================================================================

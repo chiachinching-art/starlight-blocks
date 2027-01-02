@@ -2290,6 +2290,140 @@
     return { patched: false };
   }
 
+  function applyTeamRescue(board) {
+    if (!board || !board.grid) return { rowsCleared: 0, holesPatched: 0, slimePopped: 0, unfrozen: false };
+    let rowsCleared = 0;
+    let holesPatched = 0;
+    let slimePopped = 0;
+    let unfrozen = false;
+
+    // 1. Cleanse frost lock & slime puddles across the board
+    if ((board.frostLockDrops || 0) > 0) {
+      board.frostLockDrops = 0;
+      unfrozen = true;
+      if (typeof triggerFrostShatter === 'function') triggerFrostShatter(board);
+    }
+    if (board.slimeGrid) {
+      for (let y = 0; y < C.TOTAL_ROWS; y++) {
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.slimeGrid[y][x] > 0) {
+            board.slimeGrid[y][x] = 0;
+            slimePopped++;
+          }
+        }
+      }
+      board.slimeSplatDrops = 0;
+    }
+
+    // 2. If stack is high (>= 6), shave the top 2 occupied rows; otherwise patch up to 2 trapped holes
+    const height = getStackHeight(board);
+    if (height >= 6) {
+      let topY = -1;
+      for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) {
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.grid[y][x] !== 0) {
+            topY = y;
+            break;
+          }
+        }
+        if (topY !== -1) break;
+      }
+      if (topY !== -1) {
+        const targetYs = [topY];
+        if (topY + 1 < C.TOTAL_ROWS) targetYs.push(topY + 1);
+        for (let r = 0; r < targetYs.length; r++) {
+          const y = targetYs[r];
+          const visRow = y - C.BUFFER_ROWS;
+          let hadAny = false;
+          for (let x = 0; x < C.COLS; x++) {
+            if (board.grid[y][x] !== 0) {
+              board.grid[y][x] = 0;
+              if (board.paintGrid && board.paintGrid[y]) board.paintGrid[y][x] = 0;
+              hadAny = true;
+            }
+          }
+          if (hadAny) {
+            rowsCleared++;
+            board.sparkleBursts.push({ row: visRow, timer: 0.6, maxTimer: 0.6 });
+          }
+        }
+      }
+    } else {
+      for (let k = 0; k < 2; k++) {
+        const pRes = patchSingleTrappedHole(board);
+        if (pRes && pRes.patched) holesPatched++;
+      }
+    }
+
+    // 3. Queue a Golden 1x1 Helper Cube to help tidy up
+    applyGoldenDrop(board, 1);
+    triggerSkillImpactPunch(board, '#ff85b3', { hitStop: 0.04, jolt: 0.16 });
+    return { rowsCleared, holesPatched, slimePopped, unfrozen };
+  }
+
+  function applyMessyRowWash(board, maxRows) {
+    if (!board || !board.grid) return { rowsCleared: 0, slimePopped: 0, unfrozen: false };
+    const limit = Math.max(1, maxRows || 2);
+    let slimePopped = 0;
+    let unfrozen = false;
+    if ((board.frostLockDrops || 0) > 0) {
+      board.frostLockDrops = 0;
+      unfrozen = true;
+      if (typeof triggerFrostShatter === 'function') triggerFrostShatter(board);
+    }
+    if (board.slimeGrid) {
+      for (let y = 0; y < C.TOTAL_ROWS; y++) {
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.slimeGrid[y][x] > 0) {
+            board.slimeGrid[y][x] = 0;
+            slimePopped++;
+          }
+        }
+      }
+      board.slimeSplatDrops = 0;
+    }
+
+    // Score each occupied row by trapped holes (empty cells under blocks) + height so the messiest rows wash away!
+    const candidates = [];
+    for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) {
+      let filled = 0;
+      let holes = 0;
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0) {
+          filled++;
+        } else {
+          for (let ay = C.BUFFER_ROWS; ay < y; ay++) {
+            if (board.grid[ay][x] !== 0) { holes++; break; }
+          }
+        }
+      }
+      if (filled > 0) {
+        candidates.push({ y, score: holes * 10 + (C.TOTAL_ROWS - y) * 0.4 + (C.COLS - filled) });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    const toClear = candidates.slice(0, limit).map((c) => c.y).sort((a, b) => a - b);
+    let rowsCleared = 0;
+    for (let i = 0; i < toClear.length; i++) {
+      const y = toClear[i];
+      const visRow = y - C.BUFFER_ROWS;
+      board.grid.splice(y, 1);
+      board.grid.unshift(new Array(C.COLS).fill(0));
+      if (board.paintGrid) {
+        board.paintGrid.splice(y, 1);
+        board.paintGrid.unshift(new Array(C.COLS).fill(0));
+      }
+      if (board.slimeGrid) {
+        board.slimeGrid.splice(y, 1);
+        board.slimeGrid.unshift(new Array(C.COLS).fill(0));
+      }
+      board.sparkleBursts.push({ row: visRow, timer: 0.62, maxTimer: 0.62 });
+      rowsCleared++;
+    }
+    triggerSkillImpactPunch(board, '#4fd2ff', { hitStop: 0.055, jolt: 0.24 });
+    return { rowsCleared, slimePopped, unfrozen };
+  }
+
   return {
     createBoard,
     spawnNextPiece,
@@ -2326,6 +2460,8 @@
     applyGiggleTwist,
     applyRescueClear,
     patchSingleTrappedHole,
+    applyTeamRescue,
+    applyMessyRowWash,
     getStackHeight,
     isBoardEmpty,
     getDangerLevel,

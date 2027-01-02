@@ -600,6 +600,27 @@
       const others = match.players.filter((p) => p.id !== localId);
       rivalBand.classList.toggle('hidden', isCoop || isSkillLab);
       if (bossBanner) bossBanner.classList.toggle('hidden', !isCoop);
+      syncBossDockPosition(isCoop);
+
+      ['portraitSosBtn', 'desktopSosBtn'].forEach((btnId) => {
+        const sosBtn = el(btnId);
+        if (sosBtn && !sosBtn.dataset.boundSos) {
+          sosBtn.dataset.boundSos = '1';
+          sosBtn.addEventListener('click', () => {
+            if (handlers.onCallForHelp) handlers.onCallForHelp();
+          });
+        }
+      });
+      ['petUltBtn', 'petStageWrap'].forEach((ultId) => {
+        const uEl = el(ultId);
+        if (uEl && !uEl.dataset.boundUlt) {
+          uEl.dataset.boundUlt = '1';
+          uEl.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (handlers.onUsePetUltimate) handlers.onUsePetUltimate();
+          });
+        }
+      });
 
       if (isCoop) {
         const strip = el('bossTeammateStrip');
@@ -626,16 +647,18 @@
             const tossBtn = document.createElement('button');
             tossBtn.type = 'button';
             tossBtn.className = 'toss-helper-pill';
-            tossBtn.textContent = '🎁 4🪙';
-            tossBtn.title = `Toss a Golden Helper to ${tm.name} (4 coins)`;
+            tossBtn.textContent = '💖 Save';
+            tossBtn.title = `Rescue ${tm.name} (clear messy top rows + Bubble Shield + Golden Helper)`;
             tossBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
-              if (handlers.onTossHelper) handlers.onTossHelper(tm.id);
+              if (handlers.onRescueTeammate) handlers.onRescueTeammate(tm.id);
+              else if (handlers.onTossHelper) handlers.onTossHelper(tm.id);
             });
             lbl.appendChild(tossBtn);
             chip.appendChild(lbl);
             chip.addEventListener('click', () => {
-              if (handlers.onTossHelper) handlers.onTossHelper(tm.id);
+              if (handlers.onRescueTeammate) handlers.onRescueTeammate(tm.id);
+              else if (handlers.onTossHelper) handlers.onTossHelper(tm.id);
             });
             strip.appendChild(chip);
             rivalCanvases.set(tm.id, { card: chip, canvas: cvs, isTeammate: true, tossBtn });
@@ -688,11 +711,12 @@
             tossBtn = document.createElement('button');
             tossBtn.type = 'button';
             tossBtn.className = 'toss-helper-pill';
-            tossBtn.textContent = '🎁 4🪙';
-            tossBtn.title = `Toss a Golden Helper to partner ${rv.name} (4 coins)`;
+            tossBtn.textContent = '💖 Save';
+            tossBtn.title = `Rescue partner ${rv.name} (clear messy top rows + Bubble Shield + Golden Helper)`;
             tossBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
-              if (handlers.onTossHelper) handlers.onTossHelper(rv.id);
+              if (handlers.onRescueTeammate) handlers.onRescueTeammate(rv.id);
+              else if (handlers.onTossHelper) handlers.onTossHelper(rv.id);
             });
             meta.appendChild(tossBtn);
           }
@@ -825,11 +849,47 @@
       el('roundBanner').classList.add('hidden');
     }
 
+    function syncBossDockPosition(isCoop) {
+      const bossTop = el('bossTopMain');
+      const mobileSlot = el('mobileBossSlot');
+      const bossBanner = el('bossBanner');
+      const skillRow = el('skillButtonsRow');
+      const actionStrip = el('actionStrip');
+      const sideCol = document.querySelector('.side-column');
+      if (!bossTop || !mobileSlot || !bossBanner) return;
+      const isPortraitCoop = !!isCoop && (typeof window !== 'undefined' ? window.innerWidth < 900 : false);
+      if (isPortraitCoop) {
+        if (bossTop.parentElement !== mobileSlot) {
+          mobileSlot.appendChild(bossTop);
+          cachedAnchors = null;
+          if (R.invalidateLayoutCache) R.invalidateLayoutCache();
+        }
+        mobileSlot.classList.remove('hidden');
+        // Option 2: Dock the 2 Skills into the slim bottom Action Strip beside Coins & Tricks!
+        if (skillRow && actionStrip && skillRow.parentElement !== actionStrip) {
+          actionStrip.appendChild(skillRow);
+          cachedAnchors = null;
+        }
+      } else {
+        if (bossTop.parentElement !== bossBanner) {
+          bossBanner.insertBefore(bossTop, bossBanner.firstChild);
+          cachedAnchors = null;
+          if (R.invalidateLayoutCache) R.invalidateLayoutCache();
+        }
+        mobileSlot.classList.add('hidden');
+        if (skillRow && sideCol && skillRow.parentElement !== sideCol) {
+          sideCol.appendChild(skillRow);
+          cachedAnchors = null;
+        }
+      }
+    }
+
     function updateMatchHUD(match, localId, assets, timeSec) {
       const me = M.getPlayer(match, localId);
       if (!me) return;
 
       const isCoop = match.mode === 'coop_boss';
+      syncBossDockPosition(isCoop);
 
       // Top clock / round badge / Boss HP summary
       if (isCoop && match.boss) {
@@ -1059,6 +1119,48 @@
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
       R.renderPetStage(el('petStageCanvas'), me, assets, timeSec);
 
+      // Update Pet Ultimate Charge Bar
+      const petDef = C.PETS[me.petId] || C.PETS.sparky;
+      const ultDef = petDef.ultimate || { icon: '🔥', name: 'Ultimate', desc: '' };
+      const ultBtn = el('petUltBtn');
+      const ultFill = el('petUltFill');
+      const ultText = el('petUltText');
+      const petWrap = el('petStageWrap');
+      const showUlt = !match.pureClassic && !me.ko;
+      const ultMax = C.PET_ULT_MAX || 100;
+      const ultPct = Math.max(0, Math.min(100, ((me.petUltMeter || 0) / ultMax) * 100));
+      const ultReady = ultPct >= 100 || !!match.isSkillLab;
+      if (ultBtn) {
+        ultBtn.classList.toggle('hidden', !showUlt);
+        ultBtn.classList.toggle('is-ready', showUlt && ultReady);
+        ultBtn.title = `${ultDef.icon} ${ultDef.name} [R]: ${ultDef.desc || ''}`;
+      }
+      if (ultFill) ultFill.style.width = `${ultPct.toFixed(0)}%`;
+      if (ultText) {
+        ultText.textContent = ultReady ? `${ultDef.icon} TAP ULT!` : `${ultDef.icon} ${Math.floor(ultPct)}%`;
+      }
+      if (petWrap) petWrap.classList.toggle('ult-ready', showUlt && ultReady);
+
+      // Update Call for Help (SOS) button in Co-op Boss & 2v2 Teams
+      const showSos = (isCoop || !!match.isTeams) && !match.pureClassic && !match.isSkillLab && !me.ko;
+      const sosActive = (me.sosTimer || 0) > 0;
+      const sosCd = Math.ceil(me.sosCooldown || 0);
+      ['portraitSosBtn', 'desktopSosBtn'].forEach((btnId) => {
+        const btn = el(btnId);
+        if (!btn) return;
+        btn.classList.toggle('hidden', !showSos);
+        if (!showSos) return;
+        btn.classList.toggle('is-active', sosActive);
+        btn.classList.toggle('cooling', !sosActive && sosCd > 0);
+        if (sosActive) {
+          btn.textContent = btnId === 'desktopSosBtn' ? `🆘 Calling! (${Math.ceil(me.sosTimer)}s)` : '🆘 Calling!';
+        } else if (sosCd > 0) {
+          btn.textContent = btnId === 'desktopSosBtn' ? `🆘 Help (${sosCd}s)` : `🆘 ${sosCd}s`;
+        } else {
+          btn.textContent = btnId === 'desktopSosBtn' ? '🆘 Call for Help [H]' : '🆘 Help!';
+        }
+      });
+
       // Update Co-op Boss Banner OR Versus Rivals
       if (isCoop && match.boss) {
         const boss = match.boss;
@@ -1091,11 +1193,17 @@
           }
         }
         if (spriteWrap) {
-          spriteWrap.classList.toggle('boss-hit-wobble', isHit);
+          const hitParity = (boss.hitSeq || 0) % 2 === 0;
+          spriteWrap.classList.toggle('boss-hit-wobble', isHit && hitParity);
+          spriteWrap.classList.toggle('boss-hit-wobble-b', isHit && !hitParity);
           spriteWrap.classList.toggle('boss-attack-lunge', isAttacking);
           spriteWrap.classList.toggle('boss-telegraphing', isTelegraphing);
           spriteWrap.classList.toggle('boss-enraged', !!boss.enraged && !boss.defeated);
           spriteWrap.classList.toggle('boss-defeated', !!boss.defeated);
+        }
+        const hpTrack = el('bossHpFill') ? el('bossHpFill').parentElement : null;
+        if (hpTrack) {
+          hpTrack.classList.toggle('hp-hit-flash', (boss.impactFlashTimer || 0) > 0);
         }
         if (speechEl) {
           const showBubble = (boss.bubbleTimer || 0) > 0 && !!boss.bubbleText && !boss.defeated;
@@ -1115,7 +1223,7 @@
             atkPill.title = `${moveName} Clear ${need} ${need === 1 ? 'line' : 'lines'} to counter!`;
             atkPill.classList.add('telegraphing');
           } else {
-            atkPill.textContent = `⏳ Next: ${Math.ceil(boss.attackTimer)}s`;
+            atkPill.textContent = `⏳ ${Math.ceil(boss.attackTimer)}s`;
             atkPill.title = '';
             atkPill.classList.remove('telegraphing');
           }
@@ -1147,15 +1255,18 @@
           const tm = M.getPlayer(match, pid);
           if (!tm) return;
           entry.card.classList.toggle('is-ko', !!tm.ko);
+          const tmSos = (tm.sosTimer || 0) > 0 && !tm.ko;
+          entry.card.classList.toggle('is-sos', tmSos);
           if (entry.tossBtn) {
-            const cd = Math.ceil(me.helperTossCooldown || 0);
+            const cd = Math.ceil(me.rescueSkillCooldown || 0);
             const hide = match.pureClassic || !!tm.ko || !!me.ko;
             entry.tossBtn.classList.toggle('hidden', hide);
             if (!hide) {
-              const canAfford = (me.coins || 0) >= 4 && cd <= 0;
-              entry.tossBtn.classList.toggle('can-afford', canAfford);
-              entry.tossBtn.classList.toggle('cooling', cd > 0);
-              entry.tossBtn.textContent = cd > 0 ? `🎁 ${cd}s` : '🎁 4🪙';
+              const ready = cd <= 0;
+              entry.tossBtn.classList.toggle('can-afford', ready);
+              entry.tossBtn.classList.toggle('cooling', !ready);
+              entry.tossBtn.classList.toggle('is-sos-urgent', ready && tmSos);
+              entry.tossBtn.textContent = cd > 0 ? `💖${cd}s` : (tmSos ? '🆘SAVE' : '💖Save');
             }
           }
           R.renderRivalBoard(entry.canvas, tm, timeSec, tmIdx++);
@@ -1183,15 +1294,18 @@
           if (entry.crownBadge) {
             entry.crownBadge.classList.toggle('hidden', match.pureClassic || !rv.hasStarCrown || !!rv.ko);
           }
+          const rvSos = (rv.sosTimer || 0) > 0 && !rv.ko;
+          entry.card.classList.toggle('is-sos', rvSos);
           if (entry.tossBtn) {
-            const cd = Math.ceil(me.helperTossCooldown || 0);
+            const cd = Math.ceil(me.rescueSkillCooldown || 0);
             const hide = match.pureClassic || !!rv.ko || !!me.ko;
             entry.tossBtn.classList.toggle('hidden', hide);
             if (!hide) {
-              const canAfford = (me.coins || 0) >= 4 && cd <= 0;
-              entry.tossBtn.classList.toggle('can-afford', canAfford);
-              entry.tossBtn.classList.toggle('cooling', cd > 0);
-              entry.tossBtn.textContent = cd > 0 ? `🎁 ${cd}s` : '🎁 4🪙';
+              const ready = cd <= 0;
+              entry.tossBtn.classList.toggle('can-afford', ready);
+              entry.tossBtn.classList.toggle('cooling', !ready);
+              entry.tossBtn.classList.toggle('is-sos-urgent', ready && rvSos);
+              entry.tossBtn.textContent = cd > 0 ? `💖 ${cd}s` : (rvSos ? '🆘 SAVE!' : '💖 Save');
             }
           }
           R.renderRivalBoard(entry.canvas, rv, timeSec, rvIdx++);
@@ -1205,12 +1319,14 @@
         (match.flyingCoins && match.flyingCoins.length) ||
         (match.bossDamagePopups && match.bossDamagePopups.length) ||
         (match.bossSplashParticles && match.bossSplashParticles.length) ||
+        (match.boss && (match.boss.impactFlashTimer || 0) > 0) ||
         (match.victoryConfetti && match.victoryConfetti.length)
       );
       const anchors = hasSpellFx ? computeSpellAnchors(localId) : null;
       R.renderSpellArcs(el('spellOverlayCanvas'), match.spellArcs, match.impactBursts, match.flyingCoins, anchors, timeSec, {
         bossDamagePopups: match.bossDamagePopups,
         bossSplashParticles: match.bossSplashParticles,
+        bossImpactFlash: match.boss ? (match.boss.impactFlashTimer || 0) : 0,
         victoryConfetti: match.victoryConfetti,
         assets,
       });

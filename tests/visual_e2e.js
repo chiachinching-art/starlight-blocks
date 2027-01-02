@@ -211,10 +211,12 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
         if (ox > 1 && oy > 1) overlaps.push(buttons[i] + '<->' + buttons[j]);
       }
     }
-    // Also verify Skill buttons NEVER overlap Action Strip or HOLD/Thumb buttons
+    // Also verify Skill buttons NEVER overlap Action Strip (unless docked inside it in Option 2 Co-op) or HOLD/Thumb buttons
     for (const [aId, bId] of [['skillButtonsRow','actionStrip'],['skillButtonsRow','btnHold'],['mainBoardCanvas','actionStrip']]) {
       const a = rects[aId], b = rects[bId];
       if (!a || !b || a.hidden || b.hidden) continue;
+      const aEl = document.getElementById(aId), bEl = document.getElementById(bId);
+      if (aEl && bEl && (aEl.contains(bEl) || bEl.contains(aEl))) continue;
       const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
       const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
       if (ox > 1 && oy > 1) overlaps.push(aId + '<->' + bId);

@@ -206,24 +206,40 @@
 
   function tryBotPowers(bot, match, player) {
     if (match.pureClassic || player.ko) return;
-    // Friendly Co-op / 2v2 Bot Rescue: toss a Helper if a struggling teammate's stack >= 13 and bot has >= 6 coins!
-    if ((match.mode === 'coop_boss' || player.teamId) && (player.coins || 0) >= 6 && (player.helperTossCooldown || 0) <= 0 && M.tossTeammateHelper) {
+    // Friendly Co-op / 2v2 Bot Rescue: answer a teammate's Call for Help (SOS) or save a struggling stack >= 13!
+    if ((match.mode === 'coop_boss' || player.teamId) && (player.rescueSkillCooldown || 0) <= 0 && M.rescueTeammate) {
       let rescueTarget = null;
       for (let i = 0; i < match.players.length; i++) {
         const tm = match.players[i];
         if (tm.id === player.id || tm.ko) continue;
         const sameTeam = match.mode === 'coop_boss' || (player.teamId && tm.teamId === player.teamId);
         if (!sameTeam) continue;
-        if (B.getStackHeight(tm.board) >= 13) {
-          if (!rescueTarget || (!tm.isBot && rescueTarget.isBot)) rescueTarget = tm;
+        const needsHelp = (tm.sosTimer || 0) > 0 || B.getStackHeight(tm.board) >= 13;
+        if (needsHelp) {
+          if (!rescueTarget) {
+            rescueTarget = tm;
+          } else if ((tm.sosTimer || 0) > 0 && !(rescueTarget.sosTimer > 0)) {
+            rescueTarget = tm;
+          } else if (!tm.isBot && rescueTarget.isBot) {
+            rescueTarget = tm;
+          }
         }
       }
       if (rescueTarget) {
-        const r = M.tossTeammateHelper(match, player.id, rescueTarget.id);
+        const r = M.rescueTeammate(match, player.id, rescueTarget.id);
         if (r && r.ok) return;
       }
     }
     const stackH = B.getStackHeight(player.board);
+    // Unleash Pet Ultimate when 100% charged!
+    if ((player.petUltMeter || 0) >= (C.PET_ULT_MAX || 100) && M.usePetUltimate) {
+      const ur = M.usePetUltimate(match, player.id);
+      if (ur && ur.ok) return;
+    }
+    // Struggling Co-op / 2v2 Bot calls for help when stack climbs dangerously high (>= 15)
+    if ((match.mode === 'coop_boss' || player.teamId) && stackH >= 15 && (player.sosCooldown || 0) <= 0 && M.callForHelp) {
+      M.callForHelp(match, player.id);
+    }
     // Check ready (0s cooldown) skills first with smart tactical triggers
     for (let i = 0; i < 2; i++) {
       const sk = C.SKILLS[player.skills[i]];

@@ -80,7 +80,11 @@
       kind: o.kind || 'spell',
       isBoomerang: !!o.isBoomerang,
       isSkillOrb: !!o.isSkillOrb,
-      timer: -(o.castLead || 0),
+      blockColour: o.blockColour || null,
+      rot: o.rot || 0,
+      vrot: o.vrot || 0,
+      spread: o.spread || 0,
+      timer: -(o.castLead || o.leadDelay || 0),
       duration: o.duration || 0.62,
       impactSpawned: false,
     });
@@ -155,6 +159,10 @@
     player.bossDamage = 0;
     player.rescuesUsed = 0;
     player.helperTossCooldown = 0;
+    player.sosTimer = 0;
+    player.sosCooldown = 0;
+    player.rescueSkillCooldown = 0;
+    player.petUltMeter = 0;
     player.cheerSparkCount = 0;
     player.cheerTargetId = null;
     player.supporterSparkCooldown = 0;
@@ -200,7 +208,11 @@
       hp: maxHp,
       phase: 1,
       hitTimer: 0,
+      hitSeq: 0,
+      impactFlashTimer: 0,
       attackPoseTimer: 0,
+      castShowcaseTimer: 0,
+      pendingCastMove: null,
       baseAttackIntervalSec: attackIntervalSec,
       attackIntervalSec,
       attackTimer: attackIntervalSec,
@@ -446,7 +458,11 @@
     const mult = (match.starlightZoneTimer || 0) > 0 ? 2 : 1;
     const dealt = Math.max(1, Math.round(rawDmg * mult));
     match.boss.hp = Math.max(0, match.boss.hp - dealt);
-    match.boss.hitTimer = 0.78;
+    match.boss.hitTimer = 0.85;
+    match.boss.hitSeq = (match.boss.hitSeq || 0) + 1;
+    match.boss.impactFlashTimer = 0.36;
+    const bossCfgForFx = C.BOSS_CONFIG[match.boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
+    const bossAccent = (bossCfgForFx && bossCfgForFx.accent) || '#4de6c8';
     if (match.bossDamagePopups) {
       match.bossDamagePopups.push({
         id: ++match.arcSeq,
@@ -460,28 +476,31 @@
       if (match.bossDamagePopups.length > 8) match.bossDamagePopups.shift();
     }
     if (match.bossSplashParticles) {
-      for (let k = 0; k < 8; k++) {
-        const ang = (k / 8) * Math.PI * 2 + match.rng() * 0.5;
-        const spd = 48 + match.rng() * 68;
+      const dropletCount = dealt >= 15 ? 14 : 10;
+      for (let k = 0; k < dropletCount; k++) {
+        const ang = (k / dropletCount) * Math.PI * 2 + match.rng() * 0.5;
+        const spd = 56 + match.rng() * 88;
         match.bossSplashParticles.push({
           vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - 26,
-          r: 3.5 + match.rng() * 3.8,
-          colour: k % 3 === 0 ? '#b8fff0' : '#4de6c8',
+          vy: Math.sin(ang) * spd - 32,
+          r: 3.8 + match.rng() * 4.4,
+          colour: k % 3 === 0 ? '#ffe45c' : (k % 2 === 0 ? '#ffffff' : bossAccent),
+          isStar: k % 3 === 0,
           timer: 0,
-          duration: 0.55 + match.rng() * 0.2,
+          duration: 0.58 + match.rng() * 0.22,
         });
       }
-      if (match.bossSplashParticles.length > 40) match.bossSplashParticles.splice(0, match.bossSplashParticles.length - 40);
+      if (match.bossSplashParticles.length > 48) match.bossSplashParticles.splice(0, match.bossSplashParticles.length - 48);
     }
     if (attacker) {
       attacker.bossDamage = (attacker.bossDamage || 0) + dealt;
       const pet = C.PETS[attacker.petId] || C.PETS.sparky;
       spawnSpellArc(match, attacker.id, 'boss', {
-        icon: o.icon || '✨',
+        icon: o.icon || '💥',
         colour: o.colour || (mult > 1 ? '#ffd94a' : pet.accent),
         label: `-${dealt}`,
-        duration: 0.56,
+        kind: 'player_boss_strike',
+        duration: 0.48,
       });
     }
     if (!match.boss.halfHpTriggered && match.boss.hp > 0 && match.boss.hp <= match.boss.maxHp * 0.5) {
@@ -989,6 +1008,12 @@
     }
     if (res.linesCleared > 0) {
       const pet = C.PETS[player.petId];
+      if (!match.pureClassic && !player.ko) {
+        const ultTable = C.PET_ULT_PER_LINE || [0, 18, 34, 52, 75];
+        const ultMax = C.PET_ULT_MAX || 100;
+        const ultGain = ultTable[Math.min(4, res.linesCleared)] || 18;
+        player.petUltMeter = Math.min(ultMax, (player.petUltMeter || 0) + ultGain + (res.allClear ? 25 : 0));
+      }
       if (player.stats) {
         player.stats.maxCombo = Math.max(player.stats.maxCombo || 0, player.board.combo || 0);
         if (res.linesCleared >= 4) player.stats.starlightClears = (player.stats.starlightClears || 0) + 1;
@@ -1533,6 +1558,207 @@
     return { ok: true, fromId: sender.id, targetId: target.id, patched: !!patchRes.patched };
   }
 
+  function callForHelp(match, playerId) {
+    if (!match || match.status !== 'playing' || match.pureClassic || match.isSkillLab) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    const isTeamMode = match.mode === 'coop_boss' || !!match.isTeams;
+    if (!isTeamMode) return { ok: false, reason: 'not_team_mode' };
+    const player = getPlayer(match, playerId);
+    if (!player || player.ko) return { ok: false, reason: 'invalid_player' };
+    if ((player.sosCooldown || 0) > 0) {
+      return { ok: false, reason: 'cooldown', remaining: player.sosCooldown };
+    }
+    player.sosTimer = C.SOS_ACTIVE_SEC || 8.5;
+    player.sosCooldown = C.SOS_COOLDOWN_SEC || 15;
+    triggerCheer(player, '🆘 Help me!', { hop: true, duration: 2.8 });
+    pushEvent(match, { type: 'call_for_help', playerId: player.id, playerName: player.name });
+    return { ok: true, playerId: player.id, playerName: player.name };
+  }
+
+  function rescueTeammate(match, senderId, targetId) {
+    if (!match || match.status !== 'playing' || match.pureClassic || match.isSkillLab) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    const sender = getPlayer(match, senderId);
+    const target = getPlayer(match, targetId);
+    if (!sender || !target || sender.ko || target.ko || sender.id === target.id) {
+      return { ok: false, reason: 'invalid_target' };
+    }
+    const isTeammate = match.mode === 'coop_boss'
+      || (sender.teamId && target.teamId && sender.teamId === target.teamId);
+    if (!isTeammate) return { ok: false, reason: 'not_teammate' };
+    if ((sender.rescueSkillCooldown || 0) > 0) {
+      return { ok: false, reason: 'cooldown', remaining: sender.rescueSkillCooldown };
+    }
+    const wasSos = (target.sosTimer || 0) > 0;
+    sender.rescueSkillCooldown = wasSos
+      ? (C.RESCUE_SKILL_SOS_COOLDOWN_SEC || 12)
+      : (C.RESCUE_SKILL_COOLDOWN_SEC || 18);
+    target.sosTimer = 0;
+
+    const rescueRes = B.applyTeamRescue
+      ? B.applyTeamRescue(target.board)
+      : { rowsCleared: 0, holesPatched: 0, slimePopped: 0, unfrozen: false };
+
+    // Grant a brief 6-second Rescue Bubble Shield so the Boss can't immediately clobber them again
+    const alreadyPermShield = !!target.board.bubbleShield && !(target.board.tempBubbleTimer > 0);
+    target.board.bubbleShield = true;
+    target.board.bubbleExpandTimer = 0.45;
+    target.board.bubbleExpandMax = 0.45;
+    if (!alreadyPermShield) {
+      target.board.tempBubbleTimer = Math.max(target.board.tempBubbleTimer || 0, 6.0);
+    }
+
+    spawnSpellArc(match, sender.id, target.id, {
+      icon: '💖',
+      colour: '#ff7597',
+      label: 'Rescue!',
+      duration: 0.56,
+    });
+    triggerCheer(sender, `💖 Saved ${target.name}!`, { hop: true, attack: true, duration: 2.0 });
+    triggerCheer(target, `💖 Saved by ${sender.name}!`, { hop: true, duration: 2.6 });
+    pushEvent(match, {
+      type: 'team_rescue',
+      fromId: sender.id,
+      targetId: target.id,
+      wasSos,
+      rowsCleared: rescueRes.rowsCleared || 0,
+      holesPatched: rescueRes.holesPatched || 0,
+    });
+    return {
+      ok: true,
+      fromId: sender.id,
+      targetId: target.id,
+      wasSos,
+      rowsCleared: rescueRes.rowsCleared || 0,
+      holesPatched: rescueRes.holesPatched || 0,
+    };
+  }
+
+  function usePetUltimate(match, playerId) {
+    if (!match || match.status !== 'playing' || match.pureClassic) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    const player = getPlayer(match, playerId);
+    if (!player || player.ko) return { ok: false, reason: 'invalid_player' };
+    const ultMax = C.PET_ULT_MAX || 100;
+    if (!match.isSkillLab && (player.petUltMeter || 0) < ultMax) {
+      return { ok: false, reason: 'not_charged', meter: player.petUltMeter || 0 };
+    }
+    const pet = C.PETS[player.petId] || C.PETS.sparky;
+    const ult = pet.ultimate || { id: 'dragon_nova', name: 'Dragon Nova', icon: '🔥', bannerText: 'DRAGON NOVA!', colour: pet.accent };
+    player.petUltMeter = 0;
+    player.petCastTimer = 0.72;
+    player.petDanceTimer = Math.max(player.petDanceTimer || 0, 1.4);
+    triggerCheer(player, `${ult.icon} ${ult.name}!`, { hop: true, attack: true, duration: 2.5 });
+
+    // Celebratory Centre-Screen Pet Ultimate Showcase!
+    if (match.cutIns) {
+      const dur = match.skillCutIns === 'fast' ? 0.72 : 0.95;
+      match.cutIns.push({
+        id: ++match.arcSeq,
+        kind: 'pet_ultimate',
+        skillId: ult.id,
+        bannerText: ult.bannerText || `${ult.name.toUpperCase()}!`,
+        subtitle: ult.desc || `${pet.name} Ultimate!`,
+        icon: ult.icon,
+        colour: ult.colour || pet.accent,
+        casterId: player.id,
+        casterName: player.name,
+        petId: player.petId,
+        petName: pet.name,
+        petBadge: pet.badge || '🌟',
+        targetId: match.mode === 'coop_boss' ? 'boss' : player.id,
+        isOffensive: true,
+        timer: 0,
+        duration: dur,
+        frozenIds: [player.id],
+      });
+      if (match.cutIns.length > 4) match.cutIns.shift();
+    }
+
+    const detail = { ultId: ult.id, ultName: ult.name, bossDmg: 0, rowsCleared: 0, holesPatched: 0, teamShielded: 0 };
+    const isCoop = match.mode === 'coop_boss';
+
+    if (pet.id === 'sparky') {
+      // 🔥 Dragon Nova: melts top 2 messy rows + blasts heavy Boss damage (or rival pressure in Versus)
+      const rb = B.applyRainbowBeam(player.board);
+      detail.rowsCleared = (rb && rb.rows) ? rb.rows.length : 0;
+      if (isCoop) {
+        const dealt = dealBossDamage(match, player, 26, { icon: '🔥', colour: '#ff7b3b' });
+        detail.bossDmg = dealt.dealt || 0;
+      } else {
+        const tid = resolveTargetId(match, player.id);
+        const target = tid ? getPlayer(match, tid) : null;
+        if (target && !target.ko) {
+          const rows = target.difficulty === 'kid' ? 1 : 2;
+          B.queueGarbage(target.board, rows, { fromId: player.id, style: 'dragon' });
+          spawnSpellArc(match, player.id, target.id, { icon: '🔥', colour: '#ff7b3b', label: 'Dragon Nova!', isSkillOrb: true });
+        }
+      }
+    } else if (pet.id === 'bloop') {
+      // 👑 Royal Surge: washes away 2 messiest rows + cleanses slime/frost + shields whole team + splashes Boss (or +6 coins in Versus)
+      const wash = B.applyMessyRowWash ? B.applyMessyRowWash(player.board, 2) : { rowsCleared: 0 };
+      detail.rowsCleared = wash.rowsCleared || 0;
+      for (let i = 0; i < match.players.length; i++) {
+        const tm = match.players[i];
+        if (tm.ko) continue;
+        const sameSide = isCoop || tm.id === player.id || (player.teamId && tm.teamId === player.teamId);
+        if (!sameSide) continue;
+        const permShield = !!tm.board.bubbleShield && !(tm.board.tempBubbleTimer > 0);
+        tm.board.bubbleShield = true;
+        tm.board.bubbleExpandTimer = 0.45;
+        tm.board.bubbleExpandMax = 0.45;
+        if (!permShield) tm.board.tempBubbleTimer = Math.max(tm.board.tempBubbleTimer || 0, 8.0);
+        detail.teamShielded++;
+        if (tm.id !== player.id) {
+          spawnSpellArc(match, player.id, tm.id, { icon: '🫧', colour: '#4fd2ff', label: 'Shield!' });
+        }
+      }
+      if (isCoop) {
+        const dealt = dealBossDamage(match, player, 16, { icon: '👑', colour: '#4fd2ff' });
+        detail.bossDmg = dealt.dealt || 0;
+      } else {
+        player.coins = (player.coins || 0) + 6;
+        player.coinBounceTimer = 0.4;
+      }
+    } else if (pet.id === 'mocha') {
+      // ✨ Starlight Fix: patches up to 3 trapped holes + queues 2 Golden 1x1 Helper cubes + Boss starlight hit
+      let patched = 0;
+      for (let k = 0; k < 3; k++) {
+        const pr = B.patchSingleTrappedHole ? B.patchSingleTrappedHole(player.board) : null;
+        if (pr && pr.patched) patched++;
+      }
+      detail.holesPatched = patched;
+      B.applyGoldenDrop(player.board, 2);
+      B.triggerSkillImpactPunch(player.board, '#ffd94a', { hitStop: 0.05, jolt: 0.2 });
+      if (isCoop) {
+        const dealt = dealBossDamage(match, player, 16, { icon: '✨', colour: '#ffd94a' });
+        detail.bossDmg = dealt.dealt || 0;
+      }
+    } else {
+      // 🦖 Dino Stomp: stomps bottom 2 rows cleanly off + heavy Boss stomp damage (or rival pressure in Versus)
+      const st = B.applyStarSweep(player.board);
+      detail.rowsCleared = (st && st.clearedRows) ? st.clearedRows.length : 0;
+      if (isCoop) {
+        const dealt = dealBossDamage(match, player, 26, { icon: '🦖', colour: '#63d46d' });
+        detail.bossDmg = dealt.dealt || 0;
+      } else {
+        const tid = resolveTargetId(match, player.id);
+        const target = tid ? getPlayer(match, tid) : null;
+        if (target && !target.ko) {
+          const rows = target.difficulty === 'kid' ? 1 : 2;
+          B.queueGarbage(target.board, rows, { fromId: player.id, style: 'slime' });
+          spawnSpellArc(match, player.id, target.id, { icon: '🦖', colour: '#63d46d', label: 'Dino Stomp!', isSkillOrb: true });
+        }
+      }
+    }
+
+    pushEvent(match, { type: 'pet_ultimate', playerId: player.id, petId: pet.id, ultId: ult.id, ultName: ult.name });
+    return { ok: true, petId: pet.id, ultId: ult.id, ultName: ult.name, detail };
+  }
+
   function getDefaultCheerTarget(match, sender) {
     const standing = getStandingPlayers(match);
     if (!standing.length) return null;
@@ -1813,6 +2039,9 @@
       if (p.coinBounceTimer > 0) p.coinBounceTimer = Math.max(0, p.coinBounceTimer - safeDt);
       if (p.supporterCooldown > 0) p.supporterCooldown = Math.max(0, p.supporterCooldown - safeDt);
       if ((p.helperTossCooldown || 0) > 0) p.helperTossCooldown = Math.max(0, p.helperTossCooldown - safeDt);
+      if ((p.sosTimer || 0) > 0) p.sosTimer = Math.max(0, p.sosTimer - safeDt);
+      if ((p.sosCooldown || 0) > 0) p.sosCooldown = Math.max(0, p.sosCooldown - safeDt);
+      if ((p.rescueSkillCooldown || 0) > 0) p.rescueSkillCooldown = Math.max(0, p.rescueSkillCooldown - safeDt);
       if ((p.supporterSparkCooldown || 0) > 0) p.supporterSparkCooldown = Math.max(0, p.supporterSparkCooldown - safeDt);
       if (p.petStickerCooldown > 0) p.petStickerCooldown = Math.max(0, p.petStickerCooldown - safeDt);
       if (p.botAttackCooldown > 0) p.botAttackCooldown = Math.max(0, p.botAttackCooldown - safeDt);
@@ -1887,10 +2116,11 @@
       if (match.status !== 'playing') break;
     }
 
-    // Co-op Boss: tick Slime King hit wobble, attack pose, speech bubble, Starlight Zone burst, and telegraphed Boss moves
+    // Co-op Boss: tick hit wobble, impact flash, attack pose, cast pop-out showcase, speech bubble, Starlight Zone, and Boss moves
     if (match.status === 'playing' && match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
       const boss = match.boss;
       if (boss.hitTimer > 0) boss.hitTimer = Math.max(0, boss.hitTimer - safeDt);
+      if ((boss.impactFlashTimer || 0) > 0) boss.impactFlashTimer = Math.max(0, boss.impactFlashTimer - safeDt);
       if (boss.attackPoseTimer > 0) boss.attackPoseTimer = Math.max(0, boss.attackPoseTimer - safeDt);
       if (boss.bubbleTimer > 0) {
         boss.bubbleTimer = Math.max(0, boss.bubbleTimer - safeDt);
@@ -1905,26 +2135,43 @@
           }
         }
       }
-      if (boss.telegraphTimer > 0) {
-        boss.telegraphTimer = Math.max(0, boss.telegraphTimer - safeDt);
-        if (boss.telegraphTimer === 0) {
-          // Execute Boss attack on standing players (supports Slime King, Frost Yeti & Truffle Toad!)
+      if ((boss.castShowcaseTimer || 0) > 0) {
+        boss.castShowcaseTimer = Math.max(0, boss.castShowcaseTimer - safeDt);
+        if (boss.castShowcaseTimer === 0) {
+          // Cast Pop-Out finished! Now hurl random blocks & land the Boss skill effect!
           const bCfg = C.BOSS_CONFIG[boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
           const standing = getStandingPlayers(match);
-          const move = boss.nextMove || bCfg.moves[0];
+          const move = boss.pendingCastMove || boss.nextMove || bCfg.moves[0];
+          boss.pendingCastMove = null;
           const rows = boss.weakenedNextWave ? 1 : 2;
           boss.weakenedNextWave = false;
-          boss.attackPoseTimer = 0.95;
+          boss.attackPoseTimer = 1.05;
+          const blockPalette = ['#ff7597', '#ffad47', '#ffe052', '#6ce077', '#4fd2ff', '#c27dff'];
           for (let i = 0; i < standing.length; i++) {
             const tp = standing[i];
             if (tp.isRemote) continue;
             const isKid = tp.difficulty === 'kid';
+            // Boss visibly throws 3 tumbling random blocks onto each player's board!
+            for (let bIdx = 0; bIdx < 3; bIdx++) {
+              const randCol = blockPalette[Math.floor(match.rng() * blockPalette.length)];
+              spawnSpellArc(match, 'boss', tp.id, {
+                icon: move.icon,
+                colour: move.throwColour || boss.accent || '#4de6c8',
+                blockColour: randCol,
+                kind: 'boss_thrown_block',
+                rot: match.rng() * Math.PI * 2,
+                vrot: (match.rng() < 0.5 ? -1 : 1) * (8 + match.rng() * 7),
+                spread: (bIdx - 1) * 34,
+                leadDelay: bIdx * 0.065,
+                duration: 0.54,
+              });
+            }
             spawnSpellArc(match, 'boss', tp.id, {
               icon: move.icon,
-              colour: boss.accent || '#4de6c8',
+              colour: move.throwColour || boss.accent || '#4de6c8',
               label: move.name,
               kind: 'slime_blob',
-              duration: 0.62,
+              duration: 0.58,
             });
             // Non-garbage specialty Boss moves first check Bubble Shield / Rescue Immunity cleanly
             const isPureSpecial = move.id === 'snowball_freeze' || move.id === 'icicle_tumble'
@@ -1989,6 +2236,43 @@
           boss.nextMove = movePool[boss.nextMoveIdx];
           boss.attackTimer = boss.attackIntervalSec || bCfg.attackIntervalSec;
           boss.attackCounterProgress = 0;
+        }
+      } else if (boss.telegraphTimer > 0) {
+        boss.telegraphTimer = Math.max(0, boss.telegraphTimer - safeDt);
+        if (boss.telegraphTimer === 0) {
+          // Stage 1: Pop out dramatic Boss Skill Casting animation on ALL players' screens!
+          const bCfg = C.BOSS_CONFIG[boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
+          const standing = getStandingPlayers(match);
+          const move = boss.nextMove || bCfg.moves[0];
+          const castDur = C.BOSS_CAST_SHOWCASE_SEC || 1.15;
+          boss.castShowcaseTimer = castDur;
+          boss.pendingCastMove = move;
+          boss.attackPoseTimer = castDur + 0.85;
+          boss.bubbleText = `${move.icon || '⚡'} ${move.name}`;
+          boss.bubbleTimer = castDur + 1.1;
+          if (!match.pureClassic && match.cutIns) {
+            match.cutIns.push({
+              id: ++match.arcSeq,
+              kind: 'boss_skill',
+              bossId: boss.bossId || 'slime_king',
+              bossName: boss.name || bCfg.name,
+              bossBadge: bCfg.badge || '👑',
+              moveId: move.id,
+              bannerText: (move.name || 'BOSS SKILL!').toUpperCase(),
+              subtitle: move.subtitle || 'Hurling random blocks!',
+              icon: move.icon || '💥',
+              colour: move.throwColour || boss.accent || '#4de6c8',
+              casterId: 'boss',
+              casterName: boss.name || bCfg.name,
+              targetId: 'all',
+              isOffensive: true,
+              timer: 0,
+              duration: castDur,
+              frozenIds: standing.map((p) => p.id),
+            });
+            if (match.cutIns.length > 4) match.cutIns.shift();
+          }
+          pushEvent(match, { type: 'boss_cast_start', bossId: boss.bossId, moveId: move.id, moveName: move.name });
         }
       } else {
         boss.attackTimer = Math.max(0, boss.attackTimer - safeDt);
@@ -2456,6 +2740,9 @@
     buyTrick,
     applyIncomingPower,
     tossTeammateHelper,
+    callForHelp,
+    rescueTeammate,
+    usePetUltimate,
     getDefaultCheerTarget,
     tapSidelineCheer,
     sendSupporterSticker,
