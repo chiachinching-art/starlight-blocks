@@ -1,4 +1,4 @@
-/* js/devtools.js — Starlight Blocks v2.6 Future-Proof Developer Testing Toolbox (100% British English) */
+/* js/devtools.js — Starlight Blocks v2.7 Future-Proof Developer Skill Lab (100% British English) */
 (function (root, factory) {
   const C = (typeof module === 'object' && module.exports)
     ? require('./constants.js')
@@ -88,13 +88,6 @@
       });
     });
 
-    const bossCoreActions = [
-      { id: 'hit_25', name: 'Hit Boss -25% HP', icon: '⚔️' },
-      { id: 'boss_attack', name: 'Boss Attack', icon: '💥' },
-      { id: 'starlight_zone', name: 'Starlight Zone x2 DMG', icon: '🌟' },
-      { id: 'instant_win', name: 'Instant Boss Win', icon: '👑' },
-    ];
-
     return {
       skills,
       tricks,
@@ -103,7 +96,6 @@
       pieces,
       partyEvents,
       bossMoves,
-      bossCoreActions,
     };
   }
 
@@ -113,13 +105,10 @@
 
     const state = {
       unlocked: false,
-      drawerOpen: false,
       activeTab: 'skills',
-      zeroCooldown: false,
-      skillTarget: 'rival',
-      trickTarget: 'rival',
       kidVariantPreview: false,
-      pauseFalling: false,
+      autoFall: false,
+      mobileMode: 'effects', // 'effects' | 'play'
       liveRoomBlocked: false,
     };
 
@@ -174,7 +163,7 @@
     }
 
     function selectTab(tabId) {
-      const valid = ['skills', 'tricks', 'board', 'events'];
+      const valid = ['skills', 'tricks', 'board'];
       if (!valid.includes(tabId)) return;
       state.activeTab = tabId;
       const tabs = document.querySelectorAll('#devTabList [role="tab"]');
@@ -189,36 +178,40 @@
       });
     }
 
-    function closeDrawer() {
-      state.drawerOpen = false;
-      const drawer = el('devDrawer');
-      if (drawer) drawer.classList.add('hidden');
-      syncUI();
+    function setMobileMode(mode) {
+      const next = mode === 'play' ? 'play' : 'effects';
+      state.mobileMode = next;
+      const arena = el('arenaLayout');
+      if (arena) arena.dataset.labMobile = next;
+      const fxBtn = el('labModeEffectsBtn');
+      const playBtn = el('labModePlayBtn');
+      if (fxBtn) {
+        fxBtn.classList.toggle('active', next === 'effects');
+        fxBtn.setAttribute('aria-pressed', next === 'effects' ? 'true' : 'false');
+      }
+      if (playBtn) {
+        playBtn.classList.toggle('active', next === 'play');
+        playBtn.setAttribute('aria-pressed', next === 'play' ? 'true' : 'false');
+      }
       notifyChange();
     }
 
-    function openDrawer(tabId) {
+    function enterLab() {
       if (state.liveRoomBlocked || !state.unlocked) return false;
-      if (tabId) selectTab(tabId);
+      state.autoFall = false;
+      setMobileMode('effects');
       refreshRosters();
-      state.drawerOpen = true;
-      const drawer = el('devDrawer');
-      if (drawer) drawer.classList.remove('hidden');
+      if (typeof h.onEnterSkillLab === 'function') h.onEnterSkillLab();
       syncUI();
       notifyChange();
       return true;
-    }
-
-    function toggleDrawer() {
-      if (state.drawerOpen) closeDrawer();
-      else openDrawer();
     }
 
     function requestUnlockOrOpen() {
       if (state.liveRoomBlocked) return false;
       if (typeof h.closeSettings === 'function') h.closeSettings();
       if (state.unlocked) {
-        return openDrawer();
+        return enterLab();
       }
       return openPinDialog();
     }
@@ -239,27 +232,19 @@
       }
       state.unlocked = true;
       closePinDialog();
-      refreshRosters();
-      syncUI();
-      openDrawer();
-      if (typeof h.onToast === 'function') h.onToast('🛠️ Developer Mode unlocked');
-      notifyChange();
+      enterLab();
+      if (typeof h.onToast === 'function') h.onToast('🛠️ Welcome to Skill Lab!');
       return { ok: true };
     }
 
     function lockAndExit(silent) {
       const wasUnlocked = state.unlocked;
       state.unlocked = false;
-      state.drawerOpen = false;
-      state.zeroCooldown = false;
-      state.skillTarget = 'rival';
-      state.trickTarget = 'rival';
       state.kidVariantPreview = false;
-      state.pauseFalling = false;
+      state.autoFall = false;
+      state.mobileMode = 'effects';
       closePinDialog();
-      const drawer = el('devDrawer');
-      if (drawer) drawer.classList.add('hidden');
-      if (typeof h.onResetDevOverrides === 'function') h.onResetDevOverrides();
+      if (typeof h.onExitSkillLab === 'function') h.onExitSkillLab(true);
       syncUI();
       if (wasUnlocked && !silent && typeof h.onToast === 'function') {
         h.onToast('🔒 Developer Mode locked');
@@ -270,11 +255,17 @@
     function setLiveRoomBlocked(blocked) {
       const next = !!blocked;
       state.liveRoomBlocked = next;
-      if (next && (state.unlocked || state.drawerOpen)) {
+      if (next && state.unlocked) {
         lockAndExit(true);
       } else {
         syncUI();
       }
+    }
+
+    function flashButton(btn) {
+      if (!btn || !btn.classList) return;
+      btn.classList.add('lab-just-fired');
+      setTimeout(() => btn.classList.remove('lab-just-fired'), 260);
     }
 
     function makeActionBtn(label, icon, extraClass, onClick, attrs) {
@@ -293,7 +284,10 @@
       textSpan.textContent = label;
       btn.appendChild(iconSpan);
       btn.appendChild(textSpan);
-      btn.addEventListener('click', onClick);
+      btn.addEventListener('click', () => {
+        flashButton(btn);
+        onClick(btn);
+      });
       return btn;
     }
 
@@ -302,7 +296,7 @@
       const rosters = getLiveRosters(C);
       const ctx = typeof h.getContext === 'function' ? h.getContext() : {};
 
-      // Tab 1: Auto-populated Skills
+      // Tab 1: Auto-populated Skills (every current & future Skill hits your own board!)
       const skillsGrid = el('devSkillsGrid');
       if (skillsGrid) {
         skillsGrid.innerHTML = '';
@@ -312,9 +306,7 @@
             sk.icon,
             sk.category === 'mischief' ? 'dev-btn-mischief' : 'dev-btn-defence',
             () => {
-              const target = sk.category === 'mischief' ? state.skillTarget : 'self';
-              const res = typeof h.onTriggerSkill === 'function' ? h.onTriggerSkill(sk.id, target) : null;
-              if (res && res.ok) closeDrawer();
+              if (typeof h.onTriggerSkill === 'function') h.onTriggerSkill(sk.id, 'self');
             },
             { 'data-dev-skill': sk.id }
           );
@@ -322,7 +314,7 @@
         });
       }
 
-      // Tab 2: Auto-populated Tricks
+      // Tab 2: Auto-populated Tricks (every current & future Trick hits your own board!)
       const tricksGrid = el('devTricksGrid');
       if (tricksGrid) {
         tricksGrid.innerHTML = '';
@@ -332,11 +324,9 @@
             tr.icon,
             'dev-btn-trick',
             () => {
-              const target = tr.id === 'magnet_fix' ? 'self' : state.trickTarget;
-              const res = typeof h.onTriggerTrick === 'function'
-                ? h.onTriggerTrick(tr.id, target, state.kidVariantPreview)
-                : null;
-              if (res && res.ok) closeDrawer();
+              if (typeof h.onTriggerTrick === 'function') {
+                h.onTriggerTrick(tr.id, 'self', state.kidVariantPreview);
+              }
             },
             { 'data-dev-trick': tr.id }
           );
@@ -344,81 +334,7 @@
         });
       }
 
-      // Tab 3: Auto-populated Spawn Next Piece buttons
-      const piecesGrid = el('devPiecesGrid');
-      if (piecesGrid) {
-        piecesGrid.innerHTML = '';
-        rosters.pieces.forEach((pc) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'dev-piece-btn';
-          btn.setAttribute('data-dev-piece', pc.id);
-          const swatch = document.createElement('span');
-          swatch.className = 'dev-piece-swatch';
-          swatch.style.background = pc.fill;
-          const lbl = document.createElement('span');
-          lbl.textContent = pc.name;
-          btn.appendChild(swatch);
-          btn.appendChild(lbl);
-          btn.addEventListener('click', () => {
-            if (typeof h.onSpawnPiece === 'function') h.onSpawnPiece(pc.id);
-          });
-          piecesGrid.appendChild(btn);
-        });
-      }
-
-      // Tab 4: Auto-populated Party Events
-      const eventsGrid = el('devPartyEventsGrid');
-      if (eventsGrid) {
-        eventsGrid.innerHTML = '';
-        rosters.partyEvents.forEach((ev) => {
-          const btn = makeActionBtn(
-            ev.name,
-            ev.icon,
-            'dev-btn-event',
-            () => {
-              const res = typeof h.onTriggerPartyEvent === 'function' ? h.onTriggerPartyEvent(ev.id) : null;
-              if (res && res.ok) closeDrawer();
-            },
-            { 'data-dev-event': ev.id }
-          );
-          eventsGrid.appendChild(btn);
-        });
-      }
-
-      // Tab 4: Auto-populated Boss Core Actions + Live Boss Moves
-      const bossGrid = el('devBossActionsGrid');
-      if (bossGrid) {
-        bossGrid.innerHTML = '';
-        rosters.bossCoreActions.forEach((act) => {
-          const btn = makeActionBtn(
-            act.name,
-            act.icon,
-            'dev-btn-boss',
-            () => {
-              const res = typeof h.onTriggerBossAction === 'function' ? h.onTriggerBossAction(act.id) : null;
-              if (res && res.ok) closeDrawer();
-            },
-            { 'data-dev-boss-action': act.id }
-          );
-          bossGrid.appendChild(btn);
-        });
-        rosters.bossMoves.forEach((mv) => {
-          const btn = makeActionBtn(
-            mv.name,
-            mv.icon,
-            'dev-btn-boss-move',
-            () => {
-              const res = typeof h.onTriggerBossMove === 'function' ? h.onTriggerBossMove(mv.id) : null;
-              if (res && res.ok) closeDrawer();
-            },
-            { 'data-dev-boss-move': mv.id }
-          );
-          bossGrid.appendChild(btn);
-        });
-      }
-
-      // Tab 4: Auto-populated Pets
+      // Tab 3: Auto-populated Pets
       const petsGrid = el('devPetsGrid');
       if (petsGrid) {
         petsGrid.innerHTML = '';
@@ -438,7 +354,7 @@
         });
       }
 
-      // Tab 4: Auto-populated Arenas
+      // Tab 3: Auto-populated Arenas
       const arenasGrid = el('devArenasGrid');
       if (arenasGrid) {
         arenasGrid.innerHTML = '';
@@ -462,20 +378,17 @@
     function syncUI() {
       if (typeof document === 'undefined') return;
       const ctx = typeof h.getContext === 'function' ? h.getContext() : {};
-      const showBadge = state.unlocked && !state.liveRoomBlocked;
-
-      const matchBadge = el('matchDevBadgeBtn');
-      if (matchBadge) matchBadge.classList.toggle('hidden', !showBadge);
+      const showLobbyPill = state.unlocked && !state.liveRoomBlocked;
 
       const lobbyBadge = el('lobbyDevBadgeBtn');
-      if (lobbyBadge) lobbyBadge.classList.toggle('hidden', !showBadge);
+      if (lobbyBadge) lobbyBadge.classList.toggle('hidden', !showLobbyPill);
 
       const settingsDevRow = el('settingsDevRow');
       if (settingsDevRow) settingsDevRow.classList.toggle('hidden', state.liveRoomBlocked);
 
       const settingsDevBtn = el('openDevModeBtn');
       if (settingsDevBtn) {
-        settingsDevBtn.textContent = state.unlocked ? 'Open' : 'Unlock';
+        settingsDevBtn.textContent = state.unlocked ? 'Open Lab' : 'Unlock';
         settingsDevBtn.classList.toggle('active', state.unlocked);
       }
 
@@ -485,54 +398,28 @@
         lobbyVersionBtn.classList.toggle('dev-disabled', state.liveRoomBlocked);
       }
 
-      const zeroCdBtn = el('devZeroCdBtn');
-      if (zeroCdBtn) {
-        zeroCdBtn.textContent = state.zeroCooldown ? 'Zero Cooldown: On' : 'Zero Cooldown: Off';
-        zeroCdBtn.classList.toggle('active', state.zeroCooldown);
-      }
-
-      const skillTargetRival = el('devSkillTargetRival');
-      const skillTargetSelf = el('devSkillTargetSelf');
-      if (skillTargetRival) skillTargetRival.classList.toggle('active', state.skillTarget === 'rival');
-      if (skillTargetSelf) skillTargetSelf.classList.toggle('active', state.skillTarget === 'self');
-
-      const trickTargetRival = el('devTrickTargetRival');
-      const trickTargetSelf = el('devTrickTargetSelf');
-      if (trickTargetRival) trickTargetRival.classList.toggle('active', state.trickTarget === 'rival');
-      if (trickTargetSelf) trickTargetSelf.classList.toggle('active', state.trickTarget === 'self');
-
       const kidVarBtn = el('devKidVariantBtn');
       if (kidVarBtn) {
-        kidVarBtn.textContent = state.kidVariantPreview ? 'Kid Variant Preview: On' : 'Kid Variant Preview: Off';
+        kidVarBtn.textContent = state.kidVariantPreview ? 'Kid Variant: On' : 'Kid Variant: Off';
         kidVarBtn.classList.toggle('active', state.kidVariantPreview);
       }
 
-      const pauseFallBtn = el('devPauseFallingBtn');
-      if (pauseFallBtn) {
-        pauseFallBtn.textContent = state.pauseFalling ? 'Pause Falling Piece: On' : 'Pause Falling Piece: Off';
-        pauseFallBtn.classList.toggle('active', state.pauseFalling);
+      const autoFallBtn = el('devPauseFallingBtn');
+      if (autoFallBtn) {
+        autoFallBtn.textContent = state.autoFall ? 'Auto-Fall: On' : 'Auto-Fall: Off';
+        autoFallBtn.classList.toggle('active', state.autoFall);
       }
 
       const fpsBtn = el('devPerfOverlayBtn');
       if (fpsBtn) {
         const perfOn = !!ctx.perfVisible;
-        fpsBtn.textContent = perfOn ? 'FPS / Quality Overlay: On' : 'FPS / Quality Overlay: Off';
+        fpsBtn.textContent = perfOn ? 'FPS Overlay: On' : 'FPS Overlay: Off';
         fpsBtn.classList.toggle('active', perfOn);
       }
 
-      const lobbyNotice = el('devLobbyHint');
-      if (lobbyNotice) {
-        lobbyNotice.classList.toggle('hidden', !!ctx.inMatch);
-      }
-
-      const eventsHint = el('devPartyEventsHint');
-      if (eventsHint) {
-        eventsHint.classList.toggle('hidden', !ctx.inMatch || ctx.matchMode !== 'coop_boss');
-      }
-
-      const bossHint = el('devBossModeHint');
-      if (bossHint) {
-        bossHint.classList.toggle('hidden', !ctx.inMatch || ctx.matchMode === 'coop_boss');
+      const arena = el('arenaLayout');
+      if (arena && ctx.matchMode === 'skill_lab') {
+        arena.dataset.labMobile = state.mobileMode;
       }
     }
 
@@ -546,11 +433,8 @@
       const lobbyVersionBtn = el('lobbyVersionBtn');
       if (lobbyVersionBtn) lobbyVersionBtn.addEventListener('click', () => requestUnlockOrOpen());
 
-      const matchBadge = el('matchDevBadgeBtn');
-      if (matchBadge) matchBadge.addEventListener('click', () => toggleDrawer());
-
       const lobbyBadge = el('lobbyDevBadgeBtn');
-      if (lobbyBadge) lobbyBadge.addEventListener('click', () => toggleDrawer());
+      if (lobbyBadge) lobbyBadge.addEventListener('click', () => enterLab());
 
       const pinForm = el('devPinForm');
       if (pinForm) {
@@ -564,8 +448,13 @@
       const pinCancel = el('devPinCancelBtn');
       if (pinCancel) pinCancel.addEventListener('click', () => closePinDialog());
 
-      const closeBtn = el('devDrawerCloseBtn');
-      if (closeBtn) closeBtn.addEventListener('click', () => closeDrawer());
+      const backLobbyBtn = el('labBackLobbyBtn');
+      if (backLobbyBtn) {
+        backLobbyBtn.addEventListener('click', () => {
+          if (typeof h.onExitSkillLab === 'function') h.onExitSkillLab(false);
+          syncUI();
+        });
+      }
 
       const lockBtn = el('devLockExitBtn');
       if (lockBtn) lockBtn.addEventListener('click', () => lockAndExit(false));
@@ -574,38 +463,13 @@
       tabs.forEach((btn) => {
         btn.addEventListener('click', () => {
           selectTab(btn.dataset.tab);
-          if (typeof btn.scrollIntoView === 'function') {
-            btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-          }
         });
       });
 
-      // Tab 1 controls
-      const zeroCdBtn = el('devZeroCdBtn');
-      if (zeroCdBtn) {
-        zeroCdBtn.addEventListener('click', () => {
-          state.zeroCooldown = !state.zeroCooldown;
-          if (typeof h.onSetZeroCooldown === 'function') h.onSetZeroCooldown(state.zeroCooldown);
-          syncUI();
-          notifyChange();
-        });
-      }
-      const skillTargetRival = el('devSkillTargetRival');
-      const skillTargetSelf = el('devSkillTargetSelf');
-      if (skillTargetRival) skillTargetRival.addEventListener('click', () => { state.skillTarget = 'rival'; syncUI(); });
-      if (skillTargetSelf) skillTargetSelf.addEventListener('click', () => { state.skillTarget = 'self'; syncUI(); });
-
-      // Tab 2 controls
-      const addCoinsBtn = el('devAddCoinsBtn');
-      if (addCoinsBtn) addCoinsBtn.addEventListener('click', () => { if (typeof h.onAddCoins === 'function') h.onAddCoins(50); });
-
-      const rotateShopBtn = el('devRotateShopBtn');
-      if (rotateShopBtn) rotateShopBtn.addEventListener('click', () => { if (typeof h.onRotateShop === 'function') h.onRotateShop(); });
-
-      const trickTargetRival = el('devTrickTargetRival');
-      const trickTargetSelf = el('devTrickTargetSelf');
-      if (trickTargetRival) trickTargetRival.addEventListener('click', () => { state.trickTarget = 'rival'; syncUI(); });
-      if (trickTargetSelf) trickTargetSelf.addEventListener('click', () => { state.trickTarget = 'self'; syncUI(); });
+      const fxModeBtn = el('labModeEffectsBtn');
+      const playModeBtn = el('labModePlayBtn');
+      if (fxModeBtn) fxModeBtn.addEventListener('click', () => setMobileMode('effects'));
+      if (playModeBtn) playModeBtn.addEventListener('click', () => setMobileMode('play'));
 
       const kidVarBtn = el('devKidVariantBtn');
       if (kidVarBtn) {
@@ -616,67 +480,41 @@
         });
       }
 
-      // Tab 3 controls
-      const fillRowsBtn = el('devFillRowsBtn');
-      if (fillRowsBtn) fillRowsBtn.addEventListener('click', () => { if (typeof h.onFillTestRows === 'function') h.onFillTestRows(5); });
-
-      const clearBoardBtn = el('devClearBoardBtn');
-      if (clearBoardBtn) clearBoardBtn.addEventListener('click', () => { if (typeof h.onClearBoard === 'function') h.onClearBoard(); });
-
-      const warn2Btn = el('devWarn2Btn');
-      if (warn2Btn) warn2Btn.addEventListener('click', () => { if (typeof h.onAddWarningRows === 'function') h.onAddWarningRows(2); });
-
-      const warn4Btn = el('devWarn4Btn');
-      if (warn4Btn) warn4Btn.addEventListener('click', () => { if (typeof h.onAddWarningRows === 'function') h.onAddWarningRows(4); });
-
-      const pauseFallBtn = el('devPauseFallingBtn');
-      if (pauseFallBtn) {
-        pauseFallBtn.addEventListener('click', () => {
-          state.pauseFalling = !state.pauseFalling;
-          if (typeof h.onSetPauseFalling === 'function') h.onSetPauseFalling(state.pauseFalling);
+      const autoFallBtn = el('devPauseFallingBtn');
+      if (autoFallBtn) {
+        autoFallBtn.addEventListener('click', () => {
+          state.autoFall = !state.autoFall;
+          if (typeof h.onSetAutoFall === 'function') h.onSetAutoFall(state.autoFall);
           syncUI();
           notifyChange();
         });
       }
 
-      const rescueBtn = el('devHeartRescueBtn');
-      if (rescueBtn) {
-        rescueBtn.addEventListener('click', () => {
-          const res = typeof h.onTriggerHeartRescue === 'function' ? h.onTriggerHeartRescue() : null;
-          if (res && res.ok) closeDrawer();
+      const fillRowsBtn = el('devFillRowsBtn');
+      if (fillRowsBtn) {
+        fillRowsBtn.addEventListener('click', () => {
+          if (typeof h.onResetLabStack === 'function') h.onResetLabStack(5);
         });
       }
 
-      const sunsetBtn = el('devSunsetFeverBtn');
-      if (sunsetBtn) {
-        sunsetBtn.addEventListener('click', () => {
-          const res = typeof h.onTriggerSunsetFever === 'function' ? h.onTriggerSunsetFever() : null;
-          if (res && res.ok) closeDrawer();
+      const testHitBtn = el('devTestHitBtn');
+      if (testHitBtn) {
+        testHitBtn.addEventListener('click', () => {
+          if (typeof h.onSendTestHit === 'function') h.onSendTestHit(2);
         });
       }
 
-      const winBtn = el('devMatchWinBtn');
-      if (winBtn) {
-        winBtn.addEventListener('click', () => {
-          const res = typeof h.onTriggerMatchWin === 'function' ? h.onTriggerMatchWin() : null;
-          if (res && res.ok) closeDrawer();
+      const clearLineBtn = el('devClearLineBtn');
+      if (clearLineBtn) {
+        clearLineBtn.addEventListener('click', () => {
+          if (typeof h.onClearBottomLine === 'function') h.onClearBottomLine();
         });
       }
 
-      const koBtn = el('devMatchKoBtn');
-      if (koBtn) {
-        koBtn.addEventListener('click', () => {
-          const res = typeof h.onTriggerMatchKo === 'function' ? h.onTriggerMatchKo() : null;
-          if (res && res.ok) closeDrawer();
-        });
-      }
-
-      // Tab 4 controls
-      const petCheerBtn = el('devPetCheerBtn');
-      if (petCheerBtn) {
-        petCheerBtn.addEventListener('click', () => {
-          const res = typeof h.onTriggerPetCheer === 'function' ? h.onTriggerPetCheer() : null;
-          if (res && res.ok) closeDrawer();
+      const clearBoardBtn = el('devClearBoardBtn');
+      if (clearBoardBtn) {
+        clearBoardBtn.addEventListener('click', () => {
+          if (typeof h.onClearBoard === 'function') h.onClearBoard();
         });
       }
 
@@ -699,17 +537,15 @@
       openPinDialog,
       closePinDialog,
       submitPasscode,
-      openDrawer,
-      closeDrawer,
-      toggleDrawer,
+      enterLab,
       selectTab,
+      setMobileMode,
       lockAndExit,
       setLiveRoomBlocked,
       refreshRosters,
       syncUI,
       getState,
       isUnlocked: () => state.unlocked && !state.liveRoomBlocked,
-      isDrawerOpen: () => state.drawerOpen && state.unlocked && !state.liveRoomBlocked,
     };
   }
 

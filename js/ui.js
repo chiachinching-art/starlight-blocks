@@ -436,12 +436,26 @@
       el('matchView').classList.remove('hidden');
 
       const isCoop = match.mode === 'coop_boss';
-      if (el('arenaLayout')) el('arenaLayout').classList.toggle('mode-coop-boss', isCoop);
-      const modeLabel = isCoop
-        ? '👑 Co-op Boss'
-        : (match.pureClassic
-          ? (match.mode === 'knockout_bo3' ? '👑 Pure Classic KO' : '💛 Pure Classic')
-          : (match.mode === 'knockout_bo3' ? '👑 Knockout Bo3' : '💛 Heart Rescue'));
+      const isSkillLab = !!match.isSkillLab || match.mode === 'skill_lab';
+      if (el('matchView')) el('matchView').classList.toggle('mode-skill-lab', isSkillLab);
+      if (el('arenaLayout')) {
+        el('arenaLayout').classList.toggle('mode-coop-boss', isCoop);
+        el('arenaLayout').classList.toggle('mode-skill-lab', isSkillLab);
+        if (isSkillLab && !el('arenaLayout').dataset.labMobile) {
+          el('arenaLayout').dataset.labMobile = 'effects';
+        }
+      }
+      if (el('skillLabPanel')) el('skillLabPanel').classList.toggle('hidden', !isSkillLab);
+      if (el('labMobileSwitch')) el('labMobileSwitch').classList.toggle('hidden', !isSkillLab);
+      if (el('labBackLobbyBtn')) el('labBackLobbyBtn').classList.toggle('hidden', !isSkillLab);
+      if (el('devLockExitBtn')) el('devLockExitBtn').classList.toggle('hidden', !isSkillLab);
+      const modeLabel = isSkillLab
+        ? '🛠️ Skill Lab'
+        : (isCoop
+          ? '👑 Co-op Boss'
+          : (match.pureClassic
+            ? (match.mode === 'knockout_bo3' ? '👑 Pure Classic KO' : '💛 Pure Classic')
+            : (match.mode === 'knockout_bo3' ? '👑 Knockout Bo3' : '💛 Heart Rescue')));
       el('matchModeBadge').textContent = modeLabel;
       const roomPill = el('matchRoomPill');
       if (roomCode) {
@@ -452,8 +466,8 @@
       }
 
       // Show Solo Pause button in Solo mode only; show Strategy Pill in 3-4P Versus only
-      if (el('matchPauseBtn')) el('matchPauseBtn').classList.toggle('hidden', !!roomCode);
-      if (el('targetStrategyBtn')) el('targetStrategyBtn').classList.toggle('hidden', isCoop || match.players.length < 3);
+      if (el('matchPauseBtn')) el('matchPauseBtn').classList.toggle('hidden', !!roomCode || isSkillLab);
+      if (el('targetStrategyBtn')) el('targetStrategyBtn').classList.toggle('hidden', isCoop || isSkillLab || match.players.length < 3);
 
       // Apply selected Arena backdrop class on appShell
       const shell = el('appShell');
@@ -468,11 +482,11 @@
       if (el('petStickerPopover')) el('petStickerPopover').classList.add('hidden');
       clearToasts();
 
-      // Pure Classic hides Trick Shop, Coin Pouch, Skill buttons, and Desktop Controls power keys cleanly!
-      el('actionStrip').classList.toggle('hidden', !!match.pureClassic);
-      el('skillButtonsRow').classList.toggle('hidden', !!match.pureClassic);
+      // Pure Classic (and Skill Lab) hides Trick Shop, Coin Pouch, Skill buttons, and Desktop Controls power keys cleanly!
+      el('actionStrip').classList.toggle('hidden', !!match.pureClassic || isSkillLab);
+      el('skillButtonsRow').classList.toggle('hidden', !!match.pureClassic || isSkillLab);
       document.querySelectorAll('.powers-only-key').forEach((node) => {
-        node.classList.toggle('hidden', !!match.pureClassic);
+        node.classList.toggle('hidden', !!match.pureClassic || isSkillLab);
       });
 
       // Build 4 Safe 1-Tap Pet Stickers inside popover
@@ -498,7 +512,7 @@
       rivalBand.innerHTML = '';
       rivalCanvases.clear();
       const others = match.players.filter((p) => p.id !== localId);
-      rivalBand.classList.toggle('hidden', isCoop);
+      rivalBand.classList.toggle('hidden', isCoop || isSkillLab);
       if (bossBanner) bossBanner.classList.toggle('hidden', !isCoop);
 
       if (isCoop) {

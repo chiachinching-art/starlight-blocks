@@ -430,14 +430,24 @@
     ui.closeHowToPlayDialog();
     ui.setupMatchDOM(match, localPlayerId, roomCode);
     ui.applyComfortClasses(prefs, match.arena);
-    if (devTools && !roomCtrl) {
-      const ds = devTools.getState();
-      match.devZeroCooldown = !!ds.zeroCooldown;
-      const meP = M.getPlayer(match, localPlayerId);
-      if (meP && meP.board) meP.board.devPauseFalling = !!ds.pauseFalling;
-    }
     syncDevRoomGuard();
     ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+  }
+
+  function startSkillLab() {
+    if (roomCtrl) return;
+    const seats = [
+      Object.assign({ id: 'p1', isBot: false }, getLocalProfile()),
+    ];
+    startMatchFromSeats(seats, false, Date.now() % 1e9, 'p1', null, {
+      gameMode: 'skill_lab',
+      skipCountdown: true,
+      partyEventsEnabled: false,
+    });
+    if (devTools) {
+      devTools.refreshRosters();
+      devTools.syncUI();
+    }
   }
 
   function restartSoloMatch() {
@@ -1106,6 +1116,7 @@
       const code = e.code;
       if (code === 'Escape' || code === 'KeyP') {
         e.preventDefault();
+        if (match && match.isSkillLab) return;
         const dlg = document.getElementById('settingsDialog');
         if (dlg.open) {
           ui.closeSettingsDialog();
@@ -1587,98 +1598,76 @@
     onToast(msg) {
       ui.showToast(msg);
     },
-    onResetDevOverrides() {
-      if (match) {
-        match.devZeroCooldown = false;
-        const me = M.getPlayer(match, localPlayerId);
-        if (me && me.board) me.board.devPauseFalling = false;
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
+    onEnterSkillLab() {
+      if (roomCtrl) return;
+      startSkillLab();
     },
-    onSetZeroCooldown(on) {
-      if (match && !roomCtrl) {
-        match.devZeroCooldown = !!on;
-        const me = M.getPlayer(match, localPlayerId);
-        if (on && me && Array.isArray(me.skillCooldowns)) {
-          me.skillCooldowns[0] = 0;
-          me.skillCooldowns[1] = 0;
-        }
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
+    onExitSkillLab() {
+      clearAllRepeats();
+      match = null;
+      isPaused = false;
+      ui.showLobbyView();
+      refreshLobby();
     },
-    onTriggerSkill(skillId, targetChoice) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to test Skills!');
-        return { ok: false };
-      }
-      if (match.status !== 'playing') return { ok: false };
+    onTriggerSkill(skillId) {
+      if (!match || roomCtrl || match.status !== 'playing') return { ok: false };
       if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      const res = M.devTriggerSkill(match, localPlayerId, skillId, targetChoice);
+      const res = M.devTriggerSkill(match, localPlayerId, skillId, 'self');
       if (res.ok) {
         A.playSkill();
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
       return res;
     },
-    onAddCoins(amount) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to add Match Coins!');
-        return { ok: false };
-      }
-      const me = M.getPlayer(match, localPlayerId);
-      if (!me) return { ok: false };
-      me.coins = (me.coins || 0) + (amount || 50);
-      me.coinBounceTimer = 0.35;
-      A.playButton();
-      ui.showToast(`🪙 +${amount || 50} Match Coins!`);
-      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      return { ok: true, coins: me.coins };
-    },
-    onRotateShop() {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to rotate the Trick Shop!');
-        return { ok: false };
-      }
-      const res = M.devRotateTrickShop(match, localPlayerId);
-      if (res.ok) {
-        A.playButton();
-        ui.showToast('🔄 Trick Shop rotated!');
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
-      return res;
-    },
-    onTriggerTrick(trickId, targetChoice, forceKidVariant) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to test Tricks!');
-        return { ok: false };
-      }
-      if (match.status !== 'playing') return { ok: false };
+    onTriggerTrick(trickId, _targetChoice, forceKidVariant) {
+      if (!match || roomCtrl || match.status !== 'playing') return { ok: false };
       if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      const res = M.devTriggerTrick(match, localPlayerId, trickId, targetChoice, forceKidVariant);
+      const res = M.devTriggerTrick(match, localPlayerId, trickId, 'self', forceKidVariant);
       if (res.ok) {
         A.playTrick();
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
       return res;
     },
-    onFillTestRows(rows) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to edit the board!');
-        return { ok: false };
+    onResetLabStack(rows) {
+      if (!match || roomCtrl) return { ok: false };
+      const res = M.devResetLabStack(match, localPlayerId, rows || 5);
+      if (res && res.ok) {
+        A.playButton();
+        ui.showToast('🔄 Sample stack reset!');
+        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
-      const me = M.getPlayer(match, localPlayerId);
-      if (!me) return { ok: false };
-      const res = B.fillTestRows(me.board, rows || 5);
-      A.playButton();
-      ui.showToast(`🧱 Filled ${res.rows} test rows!`);
-      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      return res;
+    },
+    onSendTestHit(rows) {
+      if (!match || roomCtrl) return { ok: false };
+      const res = M.devSendTestHit(match, localPlayerId, rows || 2);
+      if (res && res.ok) {
+        if (res.blockedByShield) {
+          A.playSkill();
+          ui.showToast('🫧 Bubble Shield blocked the Test Hit!');
+        } else {
+          A.playTrick();
+          ui.showToast(`💥 Test Hit delivered (+${res.appliedRows} rows)!`);
+        }
+        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      }
+      return res;
+    },
+    onClearBottomLine() {
+      if (!match || roomCtrl) return { ok: false };
+      const res = M.devClearBottomLine(match, localPlayerId);
+      if (res && res.ok) {
+        A.playLineClear(res.paintBlasted > 0 ? 4 : 1);
+        ui.showToast(res.paintBlasted > 0
+          ? `🌈 Rainbow Pop! Cleared line + ${res.paintBlasted} painted blocks!`
+          : '✨ Bottom line cleared!');
+        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
+      }
       return res;
     },
     onClearBoard() {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to clear the board!');
-        return { ok: false };
-      }
+      if (!match || roomCtrl) return { ok: false };
       const me = M.getPlayer(match, localPlayerId);
       if (!me) return { ok: false };
       const res = B.clearBoardGrid(me.board);
@@ -1687,185 +1676,12 @@
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       return res;
     },
-    onAddWarningRows(rows) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to add warning rows!');
-        return { ok: false };
-      }
-      const me = M.getPlayer(match, localPlayerId);
-      if (!me) return { ok: false };
-      B.queueGarbage(me.board, rows || 2, { fromId: 'dev' });
-      A.playButton();
-      ui.showToast(`⚠️ Added +${rows || 2} warning rows!`);
-      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      return { ok: true };
-    },
-    onSpawnPiece(pieceId) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to spawn a next piece!');
-        return { ok: false };
-      }
-      const me = M.getPlayer(match, localPlayerId);
-      if (!me) return { ok: false };
-      const res = B.queueNextPiece(me.board, pieceId);
-      if (res.ok) {
-        A.playButton();
-        ui.showToast(`🧩 Next piece queued: ${pieceId === 'H1' ? '1×1 Helper' : pieceId}`);
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
-      return res;
-    },
-    onSetPauseFalling(paused) {
+    onSetAutoFall(autoFallOn) {
       if (!match || roomCtrl) return;
       const me = M.getPlayer(match, localPlayerId);
-      if (me && me.board) me.board.devPauseFalling = !!paused;
+      if (me && me.board) me.board.devPauseFalling = !autoFallOn;
       A.playButton();
-      ui.showToast(paused ? '⏸ Falling piece paused' : '▶ Falling piece resumed');
-    },
-    onTriggerHeartRescue() {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to test Heart Rescue!');
-        return { ok: false };
-      }
-      if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      const res = M.devTriggerHeartRescue(match, localPlayerId);
-      if (res.ok) {
-        A.playRescue();
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
-      return res;
-    },
-    onTriggerSunsetFever() {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a Versus match to test Sunset Fever!');
-        return { ok: false };
-      }
-      if (match.mode === 'coop_boss') {
-        ui.showToast('Sunset Fever is for Versus mode!');
-        return { ok: false };
-      }
-      if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      const res = M.devTriggerSunsetFever(match);
-      if (res.ok) {
-        A.playButton();
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
-      return res;
-    },
-    onTriggerMatchWin() {
-      if (!match || roomCtrl) return { ok: false };
-      if (match.mode === 'coop_boss' && match.boss) {
-        const me = M.getPlayer(match, localPlayerId);
-        M.dealBossDamage(match, me, match.boss.hp + 10);
-      } else {
-        match.status = 'finished';
-        match.winnerId = localPlayerId;
-        match.finishReason = 'last_standing';
-      }
-      victoryShown = true;
-      victoryOpenedAt = performance.now();
-      ui.showVictoryDialog(match, false);
-      return { ok: true };
-    },
-    onTriggerMatchKo() {
-      if (!match || roomCtrl) return { ok: false };
-      const me = M.getPlayer(match, localPlayerId);
-      if (!me) return { ok: false };
-      if (match.mode === 'coop_boss') {
-        match.teamHearts = 0;
-        match.players.forEach((p) => { p.ko = true; p.whiteFlag = true; });
-        match.status = 'finished';
-        match.bossVictory = false;
-        match.finishReason = 'boss_defeated_team';
-        victoryShown = true;
-        victoryOpenedAt = performance.now();
-        ui.showVictoryDialog(match, false);
-      } else {
-        me.hearts = 0;
-        M.handlePlayerTopOut(match, me.id);
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      }
-      return { ok: true };
-    },
-    onTriggerPartyEvent(eventId) {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a Versus match to test Party Events!');
-        return { ok: false };
-      }
-      if (match.mode === 'coop_boss' || match.pureClassic) {
-        ui.showToast('Switch to Versus (non-Classic) for Party Events!');
-        return { ok: false };
-      }
-      if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      match.partyEventsEnabled = true;
-      const ev = M.triggerPartyEvent(match, eventId);
-      if (ev) {
-        A.playButton();
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-        return { ok: true, eventId: ev.id };
-      }
-      return { ok: false };
-    },
-    onTriggerBossAction(actionId) {
-      if (!match || roomCtrl || match.mode !== 'coop_boss' || !match.boss) {
-        ui.showToast('Switch to Co-op Boss mode for Boss triggers!');
-        return { ok: false };
-      }
-      if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      const me = M.getPlayer(match, localPlayerId);
-      if (actionId === 'hit_25') {
-        const dmg = Math.max(1, Math.ceil(match.boss.maxHp * 0.25));
-        M.dealBossDamage(match, me, dmg, { icon: '⚔️', colour: '#ff9642' });
-        A.playSkill();
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-        return { ok: true };
-      }
-      if (actionId === 'boss_attack') {
-        const res = M.devTriggerBossAttack(match);
-        A.playTrick();
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-        return res;
-      }
-      if (actionId === 'starlight_zone') {
-        M.advanceStarlightMeter(match, 100);
-        A.playSkill();
-        ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-        return { ok: true };
-      }
-      if (actionId === 'instant_win') {
-        M.dealBossDamage(match, me, match.boss.hp + 10);
-        victoryShown = true;
-        victoryOpenedAt = performance.now();
-        ui.showVictoryDialog(match, false);
-        return { ok: true };
-      }
-      return { ok: false };
-    },
-    onTriggerBossMove(moveId) {
-      if (!match || roomCtrl || match.mode !== 'coop_boss' || !match.boss) {
-        ui.showToast('Switch to Co-op Boss mode for Boss moves!');
-        return { ok: false };
-      }
-      if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
-      const res = M.devTriggerBossAttack(match, moveId);
-      A.playTrick();
-      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      return res;
-    },
-    onTriggerPetCheer() {
-      if (!match || roomCtrl) {
-        ui.showToast('Start a match to trigger a Pet cheer!');
-        return { ok: false };
-      }
-      const me = M.getPlayer(match, localPlayerId);
-      if (!me) return { ok: false };
-      const pet = C.PETS[me.petId] || C.PETS.sparky;
-      const cheer = (pet.cheers && pet.cheers[Math.floor(Math.random() * pet.cheers.length)]) || 'Brilliant!';
-      M.triggerCheer(me, cheer, { hop: true, attack: true, duration: 2.6 });
-      me.petDanceTimer = 1.4;
-      A.playButton();
-      ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      return { ok: true };
+      ui.showToast(autoFallOn ? '▶ Auto-Fall On' : '⏸ Auto-Fall Off');
     },
     onSwitchPet(petId) {
       if (!C.PETS[petId]) return;
