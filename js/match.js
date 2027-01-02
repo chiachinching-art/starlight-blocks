@@ -179,18 +179,23 @@
 
   function createMatch(opts) {
     const o = opts || {};
-    const seats = Array.isArray(o.seats) && o.seats.length >= 2
-      ? o.seats.slice(0, 4)
-      : [
-          { id: 'p1', name: 'Star Player', petId: 'sparky', difficulty: 'family' },
-          { id: 'bot1', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
-        ];
-    const isCoopBoss = o.gameMode === 'coop_boss' || o.mode === 'coop_boss';
-    const pureClassic = isCoopBoss ? false : !!o.pureClassic;
+    const isSkillLab = o.gameMode === 'skill_lab' || o.mode === 'skill_lab';
+    const seats = isSkillLab
+      ? (Array.isArray(o.seats) && o.seats.length >= 1
+          ? [o.seats[0]]
+          : [{ id: 'p1', name: 'Star Player', petId: 'sparky', difficulty: 'family' }])
+      : (Array.isArray(o.seats) && o.seats.length >= 2
+          ? o.seats.slice(0, 4)
+          : [
+              { id: 'p1', name: 'Star Player', petId: 'sparky', difficulty: 'family' },
+              { id: 'bot1', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
+            ]);
+    const isCoopBoss = !isSkillLab && (o.gameMode === 'coop_boss' || o.mode === 'coop_boss');
+    const pureClassic = (isCoopBoss || isSkillLab) ? false : !!o.pureClassic;
     const allPro = seats.every((s) => (s.difficulty || 'family') === 'pro');
-    const mode = isCoopBoss ? 'coop_boss' : (allPro ? 'knockout_bo3' : 'heart_rescue');
+    const mode = isSkillLab ? 'skill_lab' : (isCoopBoss ? 'coop_boss' : (allPro ? 'knockout_bo3' : 'heart_rescue'));
     const arena = C.ARENAS && C.ARENAS[o.arena] ? o.arena : 'windmill_meadow';
-    const partyEventsEnabled = !isCoopBoss && !pureClassic && !!o.partyEventsEnabled;
+    const partyEventsEnabled = !isSkillLab && !isCoopBoss && !pureClassic && !!o.partyEventsEnabled;
     const skillCutIns = o.skillCutIns === 'fast' ? 'fast' : 'on';
     const seed = o.seed != null ? Number(o.seed) : Math.floor(Math.random() * 1e9);
     const rng = makeRng(seed);
@@ -204,12 +209,16 @@
         petId,
         difficulty,
         skills: sanitizeSkills(s.skills),
-        isBot: !!s.isBot,
-        isRemote: !!s.isRemote,
+        isBot: isSkillLab ? false : !!s.isBot,
+        isRemote: isSkillLab ? false : !!s.isRemote,
         crowns: 0,
         starPoints: 0,
       };
       initPlayerForRound(p, mode, pureClassic, makeRng(seed + (idx + 1) * 997));
+      if (isSkillLab) {
+        B.resetLabBoard(p.board, 5);
+        p.board.devPauseFalling = true;
+      }
       return p;
     });
 
@@ -217,7 +226,8 @@
 
     return {
       mode,
-      gameMode: isCoopBoss ? 'coop_boss' : 'versus',
+      gameMode: isSkillLab ? 'skill_lab' : (isCoopBoss ? 'coop_boss' : 'versus'),
+      isSkillLab,
       arena,
       pureClassic,
       partyEventsEnabled,
@@ -235,7 +245,7 @@
       seed,
       rng,
       status: 'playing', // 'playing' | 'round_over' | 'finished'
-      countdownTimer: o.countdown ? C.COUNTDOWN_TOTAL_SEC : 0,
+      countdownTimer: isSkillLab ? 0 : (o.countdown ? C.COUNTDOWN_TOTAL_SEC : 0),
       roundNumber: 1,
       roundTransitionTimer: 0,
       timerRemaining: mode === 'heart_rescue' ? C.MIXED_MATCH_SECONDS : 0,
@@ -671,6 +681,13 @@
     if (match.status !== 'playing') return { rescued: false, ko: false };
     const p = getPlayer(match, playerId);
     if (!p || p.ko) return { rescued: false, ko: false };
+
+    if (match.isSkillLab || match.mode === 'skill_lab') {
+      B.resetLabBoard(p.board, 5);
+      triggerCheer(p, 'Fresh sample stack!', { hop: true, duration: 2.0 });
+      pushEvent(match, { type: 'lab_auto_reset', playerId: p.id });
+      return { rescued: true, ko: false, labReset: true };
+    }
 
     if (match.mode === 'coop_boss') {
       if ((match.teamHearts || 0) > 0) {
@@ -1676,6 +1693,16 @@
       }
       if (skillId === 'dragon_blast') {
         B.applyDragonBlastImpact(p.board);
+        if (match.isSkillLab) {
+          const gRes = B.queueGarbage(p.board, 2, { fromId: 'lab_skill', style: 'dragon' });
+          if (gRes.blockedByShield) {
+            p.shieldPopTimer = 0.85;
+            triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+          } else {
+            B.applyPendingGarbage(p.board);
+            if (p.board.topOut) handlePlayerTopOut(match, p.id);
+          }
+        }
         p.board.garbageRiseTimer = 0.36;
         p.board.garbageRiseMax = 0.36;
         p.board.garbageRiseRows = 2;
@@ -1686,6 +1713,16 @@
       }
       if (skillId === 'thunder_zap') {
         B.applyThunderZapImpact(p.board);
+        if (match.isSkillLab) {
+          const gRes = B.queueGarbage(p.board, 2, { fromId: 'lab_skill', style: 'thunder' });
+          if (gRes.blockedByShield) {
+            p.shieldPopTimer = 0.85;
+            triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+          } else {
+            B.applyPendingGarbage(p.board);
+            if (p.board.topOut) handlePlayerTopOut(match, p.id);
+          }
+        }
         markTargetHit(p);
         triggerCheer(p, '⚡ Thunder Zap!', { hop: true, attack: true });
         return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
@@ -1900,6 +1937,46 @@
     return { ok: true };
   }
 
+  function devResetLabStack(match, playerId, rows) {
+    if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    const p = getPlayer(match, playerId);
+    if (!p || !p.board) return { ok: false, reason: 'no_player' };
+    return B.resetLabBoard(p.board, rows || 5);
+  }
+
+  function devSendTestHit(match, playerId, rows) {
+    if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    const p = getPlayer(match, playerId);
+    if (!p || !p.board) return { ok: false, reason: 'no_player' };
+    const count = Math.max(1, Math.min(4, rows || 2));
+    const res = B.queueGarbage(p.board, count, { fromId: 'lab_test' });
+    if (res.blockedByShield) {
+      p.shieldPopTimer = 0.85;
+      triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+      return { ok: true, blockedByShield: true, appliedRows: 0 };
+    }
+    const applied = B.applyPendingGarbage(p.board);
+    p.board.thumpTimer = C.BOARD_THUMP_SEC;
+    p.board.joltTimer = 0.34;
+    p.board.joltMax = 0.34;
+    markTargetHit(p);
+    if (p.board.topOut) {
+      handlePlayerTopOut(match, p.id);
+    }
+    return { ok: true, blockedByShield: false, appliedRows: applied || res.queued || count };
+  }
+
+  function devClearBottomLine(match, playerId) {
+    if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    const p = getPlayer(match, playerId);
+    if (!p || !p.board) return { ok: false, reason: 'no_player' };
+    const res = B.clearBottomLineForLab(p.board);
+    if (res.ok && res.paintBlasted > 0) {
+      triggerCheer(p, 'Rainbow Pop!', { hop: true });
+    }
+    return res;
+  }
+
   return {
     createMatch,
     getPlayer,
@@ -1932,5 +2009,8 @@
     devTriggerBossAttack,
     devTriggerHeartRescue,
     devTriggerSunsetFever,
+    devResetLabStack,
+    devSendTestHit,
+    devClearBottomLine,
   };
 });

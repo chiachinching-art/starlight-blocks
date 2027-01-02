@@ -1660,6 +1660,70 @@ test('v2.6 Developer Toolbox passcode, live auto-populating rosters, engine dev 
     'devtools.js uses 100% British English');
 });
 
+test('test_v27_skill_lab_mode_and_helpers', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const lab = M.createMatch({
+    gameMode: 'skill_lab',
+    arena: 'windmill_meadow',
+    seats: [
+      { id: 'p1', name: 'Tester', petId: 'sparky', difficulty: 'family' },
+    ],
+    seed: 2701,
+  });
+
+  assertEqual(lab.mode, 'skill_lab', 'Match mode is skill_lab');
+  assertEqual(lab.isSkillLab, true, 'isSkillLab flag is true');
+  assertEqual(lab.players.length, 1, 'Skill Lab has exactly 1 solo player and 0 bots');
+  assertEqual(lab.countdownTimer, 0, 'Skill Lab starts immediately with 0 countdown');
+
+  const p1 = M.getPlayer(lab, 'p1');
+  assertEqual(p1.board.devPauseFalling, true, 'Auto-Fall defaults to paused in Skill Lab');
+  assert(B.getStackHeight(p1.board) >= 5, 'Skill Lab starts pre-filled with 5 sample rows');
+
+  // Stepping for 10 seconds does not end match or trigger Sunset Fever
+  for (let i = 0; i < 100; i++) M.stepMatch(lab, 0.1);
+  assertEqual(lab.status, 'playing', 'Skill Lab never ends from match timer');
+  assertEqual(lab.sunsetFever, false, 'Skill Lab never triggers Sunset Fever');
+
+  // Every live Skill fires cleanly on own board
+  for (const skillId of Object.keys(C.SKILLS)) {
+    M.devResetLabStack(lab, 'p1', 5);
+    const res = M.devTriggerSkill(lab, 'p1', skillId, 'self');
+    assert(res && res.ok && res.targetId === 'p1', `Skill ${skillId} fires cleanly on self in Skill Lab`);
+  }
+
+  // Bubble Shield + Test Hit blocks and pops the shield
+  M.devResetLabStack(lab, 'p1', 5);
+  M.devTriggerSkill(lab, 'p1', 'bubble_shield', 'self');
+  assertEqual(p1.board.bubbleShield, true, 'Bubble Shield activates bubbleShield');
+  const hitRes = M.devSendTestHit(lab, 'p1', 2);
+  assertEqual(hitRes.ok, true, 'devSendTestHit succeeds');
+  assertEqual(hitRes.blockedByShield, true, 'Test Hit is visibly blocked by active Bubble Shield');
+  assertEqual(p1.board.bubbleShield, false, 'Bubble Shield consumed on block');
+
+  // Test Hit without shield adds real warning/garbage rows
+  const hit2 = M.devSendTestHit(lab, 'p1', 2);
+  assertEqual(hit2.ok, true, 'Unshielded Test Hit succeeds');
+  assertEqual(hit2.blockedByShield, false, 'Unshielded Test Hit is not blocked');
+  assert(hit2.appliedRows >= 2 || B.getPendingGarbageTotal(p1.board) >= 2, 'Unshielded Test Hit delivers rows');
+
+  // Magic Paintbrush + Clear Line runs real line clear + rainbow paint chain-pop
+  M.devResetLabStack(lab, 'p1', 5);
+  M.devTriggerSkill(lab, 'p1', 'magic_paintbrush', 'self');
+  const clrRes = M.devClearBottomLine(lab, 'p1');
+  assertEqual(clrRes.ok, true, 'devClearBottomLine succeeds');
+  assert(clrRes.cleared >= 1, 'devClearBottomLine clears at least 1 real line');
+
+  // Top-out in Skill Lab auto-resets sample stack instead of ending match
+  const topRes = M.handlePlayerTopOut(lab, 'p1');
+  assertEqual(topRes.ko, false, 'Skill Lab never KOs the tester');
+  assertEqual(lab.status, 'playing', 'Skill Lab stays playing after top-out');
+  assert(B.getStackHeight(p1.board) >= 5, 'Skill Lab auto-restores 5-row sample stack on top-out');
+});
+
 // ============================================================================
 // Runner Summary
 // ============================================================================

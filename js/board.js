@@ -1685,6 +1685,121 @@
     return { ok: true, pieceType };
   }
 
+  function resetLabBoard(board, rowCount) {
+    if (!board) return { ok: false, rows: 0 };
+    clearBoardGrid(board);
+    board.bubbleShield = false;
+    board.bubbleBounceTimer = 0;
+    board.giggleTwistTimer = 0;
+    board.topOut = false;
+    return fillTestRows(board, rowCount || 5);
+  }
+
+  function clearBottomLineForLab(board) {
+    if (!board) return { ok: false, cleared: 0, paintBlasted: 0 };
+    // Pick a row touching any painted block (so Magic Paintbrush chain-pop triggers cleanly), else bottom row
+    let targetRow = C.TOTAL_ROWS - 1;
+    if (board.paintGrid) {
+      for (let y = C.TOTAL_ROWS - 1; y >= C.BUFFER_ROWS; y--) {
+        let hasPaint = false;
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.paintGrid[y][x]) { hasPaint = true; break; }
+        }
+        if (hasPaint) { targetRow = y; break; }
+      }
+    }
+    const palette = [1, 2, 3, 4, 5, 6, 7];
+    for (let x = 0; x < C.COLS; x++) {
+      if (board.grid[targetRow][x] === 0) {
+        board.grid[targetRow][x] = palette[(x + targetRow) % palette.length];
+      }
+    }
+    const fullRows = [targetRow];
+    board.clearFlashTimer = C.CLEAR_FLASH_SEC;
+    board.clearFlashRows = fullRows.slice();
+
+    let touchesPaint = false;
+    if (board.paintGrid) {
+      for (let dy = -1; dy <= 1 && !touchesPaint; dy++) {
+        const cy = targetRow + dy;
+        if (cy < 0 || cy >= C.TOTAL_ROWS) continue;
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.paintGrid[cy][x]) { touchesPaint = true; break; }
+        }
+      }
+    }
+
+    const visRow = targetRow - C.BUFFER_ROWS;
+    const blocks = [];
+    for (let x = 0; x < C.COLS; x++) {
+      if (board.grid[targetRow][x] !== 0) {
+        blocks.push({ x, code: board.grid[targetRow][x] });
+      }
+    }
+    board.peelingRows.push({ row: visRow, blocks, timer: 0.46, maxTimer: 0.46 });
+    board.sparkleBursts.push({ row: visRow, timer: 0.48, maxTimer: 0.48 });
+    if (board.peelingRows.length > 8) board.peelingRows.splice(0, board.peelingRows.length - 8);
+
+    board.grid.splice(targetRow, 1);
+    board.grid.unshift(new Array(C.COLS).fill(0));
+    if (board.paintGrid) {
+      board.paintGrid.splice(targetRow, 1);
+      board.paintGrid.unshift(new Array(C.COLS).fill(0));
+    }
+
+    let paintBlasted = 0;
+    if (touchesPaint && board.paintGrid) {
+      const popped = [];
+      for (let y = 0; y < C.TOTAL_ROWS; y++) {
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.paintGrid[y][x]) {
+            board.paintGrid[y][x] = 0;
+            if (board.grid[y][x] !== 0) {
+              popped.push({ x, row: y - C.BUFFER_ROWS, code: board.grid[y][x] });
+              board.grid[y][x] = 0;
+              paintBlasted++;
+            }
+          }
+        }
+      }
+      if (popped.length > 0) {
+        board.paintChainFx.push({ timer: 0.68, maxTimer: 0.68, blocks: popped });
+        for (let pi = 0; pi < popped.length; pi++) {
+          const pb = popped[pi];
+          const dist = Math.abs(pb.row - visRow);
+          addFlyingBlock(board, pb.x, pb.row, pb.code, {
+            vx: (pb.x - 4.5) * 0.65 + (board.rng() - 0.5) * 2.2,
+            vy: -6.2 - board.rng() * 3.0,
+            vrot: (board.rng() - 0.5) * 14,
+            delay: Math.min(0.24, dist * 0.055 + pi * 0.025),
+            maxTimer: 0.52,
+            flashCol: '#ff7ad9',
+            confetti: true,
+          });
+        }
+        triggerSkillImpactPunch(board, '#ff7ad9', { hitStop: 0.055, jolt: 0.24 });
+        board.callouts.push({
+          text: 'RAINBOW POP!',
+          colour: '#ff7ad9',
+          accent: '#fffbe0',
+          row: Math.max(4, popped[0].row),
+          timer: C.CALLOUT_SEC,
+          maxTimer: C.CALLOUT_SEC,
+          big: true,
+        });
+      }
+    }
+
+    board.rowDropBounce = {
+      rowsDropped: 1,
+      cutoffVisRow: Math.max(0, visRow),
+      timer: 0.28,
+      maxTimer: 0.28,
+    };
+    board.linesClearedTotal = (board.linesClearedTotal || 0) + 1;
+    return { ok: true, cleared: 1, paintBlasted };
+  }
+
   return {
     createBoard,
     spawnNextPiece,
@@ -1726,5 +1841,7 @@
     fillTestRows,
     clearBoardGrid,
     queueNextPiece,
+    resetLabBoard,
+    clearBottomLineForLab,
   };
 });
