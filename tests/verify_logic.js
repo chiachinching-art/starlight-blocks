@@ -111,7 +111,7 @@ test('test_constants_spec_values', () => {
   assertEqual(C.getSkillCooldownSec('dragon_blast'), 35, '35s Heavy Hitter cooldown');
   assertEqual(C.getSkillCooldownSec('thunder_zap'), 35, '35s Heavy Hitter cooldown');
   assertEqual(Object.keys(C.ARENAS).length, 3, '3 storybook arenas');
-  assertEqual(Object.keys(C.PARTY_EVENTS).length, 3, '3 party events');
+  assertEqual(Object.keys(C.PARTY_EVENTS).length, 6, '6 party events (v2.10)');
 
   assertEqual(C.TRICKS.giggle_twist.cost, 3, 'Giggle Twist cost');
   assertEqual(C.TRICKS.mystery_ribbon.cost, 4, 'Mystery Ribbon cost');
@@ -1302,7 +1302,7 @@ test('test_v21_animated_coop_boss_lifecycle', () => {
   // Crossing 50% HP triggers "My crown!" bubble & enraged bounce
   M.dealBossDamage(m, m.players[0], Math.ceil(m.boss.maxHp * 0.45));
   assertEqual(m.boss.enraged, true, 'Below 50% HP sets enraged state');
-  assertEqual(m.boss.bubbleText, 'My crown!', 'Below 50% HP pops "My crown!" bubble');
+  assert(m.boss.bubbleText.toLowerCase().includes('my crown!'), 'Below 50% HP pops "My Crown!" Phase 2 bubble');
 
   // Uncountered telegraph fires attackPoseTimer & turquoise slime_blob projectiles
   m.boss.telegraphTimer = 0.05;
@@ -2173,6 +2173,126 @@ test('Task 4: M.computeMatchAwards returns cheerful British English badges for e
   assertEqual(awards.p1.title, 'Starlight Sweeper', 'Player with 4-line clears gets Starlight Sweeper');
   assertEqual(awards.p2.title, 'Cheeky Trickster', 'Player buying most tricks gets Cheeky Trickster');
   assertEqual(awards.p3.title, 'Bubble Hero', 'Player blocking with Bubble Shield gets Bubble Hero');
+});
+
+// ============================================================================
+// Task 5 (v2.10): Kid-vs-Pro Adaptive Boss Scaling, Phase 2 Moves & 3 New Party Events
+// ============================================================================
+test('Task 5: Adaptive Co-op Boss scaling (Kid vs Family vs Pro) & +1 Kid bonus Golden Heart', () => {
+  const M = require('../js/match.js');
+
+  const kidTeam = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'Kid1', petId: 'sparky', difficulty: 'kid' },
+      { id: 'p2', name: 'Kid2', petId: 'bloop', difficulty: 'kid', isBot: true },
+    ],
+    seed: 2101,
+  });
+  const famTeam = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'Fam1', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Fam2', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2102,
+  });
+  const proTeam = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'Pro1', petId: 'sparky', difficulty: 'pro' },
+      { id: 'p2', name: 'Pro2', petId: 'bloop', difficulty: 'pro', isBot: true },
+    ],
+    seed: 2103,
+  });
+
+  assert(kidTeam.boss.maxHp < famTeam.boss.maxHp, 'All-Kid team faces lower Boss HP than Family team');
+  assert(famTeam.boss.maxHp < proTeam.boss.maxHp, 'All-Pro team faces higher Boss HP than Family team');
+  assertEqual(kidTeam.boss.attackIntervalSec, 14.5, 'All-Kid Boss attack interval is 14.5s');
+  assertEqual(famTeam.boss.attackIntervalSec, 12, 'Family Boss attack interval is 12s');
+  assertEqual(proTeam.boss.attackIntervalSec, 10.2, 'All-Pro Boss attack interval is 10.2s');
+  assertEqual(kidTeam.teamHeartsMax, 5, '2-player team with a Kid gets +1 bonus Golden Heart (4 -> 5)');
+  assertEqual(famTeam.teamHeartsMax, 4, '2-player all-Family team gets standard 4 Golden Hearts');
+});
+
+test('Task 5: Boss Phase 2 (<50% HP) unlocks Crown Bounce! move and 15% brisker cadence', () => {
+  const C = require('../js/constants.js');
+  const B = require('../js/board.js');
+  const M = require('../js/match.js');
+
+  const cm = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2104,
+  });
+  cm.countdownTimer = 0;
+  cm.status = 'playing';
+  const p1 = M.getPlayer(cm, 'p1');
+  p1.board.bubbleShield = false;
+  for (let x = 0; x < 6; x++) p1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+
+  const baseInterval = cm.boss.attackIntervalSec;
+  M.dealBossDamage(cm, p1, Math.ceil(cm.boss.maxHp * 0.55));
+  assertEqual(cm.boss.phase, 2, 'Boss enters Phase 2 at <= 50% HP');
+  assert(cm.boss.bubbleText.includes('Phase 2'), 'Boss announces Phase 2 callout');
+  assert(cm.boss.attackIntervalSec < baseInterval * 0.9, 'Phase 2 speeds up Boss attack cadence by ~15%');
+  assertEqual(cm.boss.nextMove.id, 'crown_bounce', 'Slime King Phase 2 queues Crown Bounce! move');
+
+  // Execute Crown Bounce! -> coats sticky slime + queues 1 gentle warning row
+  cm.boss.telegraphTimer = 0.05;
+  M.stepMatch(cm, 0.1);
+  let slimed = 0;
+  for (let y = 0; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) if (p1.board.slimeGrid[y][x]) slimed++;
+  }
+  assert(slimed >= 1, 'Crown Bounce! coats blocks in sticky slime');
+  assert(B.getPendingGarbageTotal(p1.board) >= 1, 'Crown Bounce! queues 1 gentle warning row');
+});
+
+test('Task 5: 3 New Party Events (Bubble Blessing, Spark Bonanza, Rainbow Rush) work in Versus & Co-op Boss', () => {
+  const C = require('../js/constants.js');
+  const M = require('../js/match.js');
+
+  assert(C.PARTY_EVENTS.bubble_blessing, 'bubble_blessing exists in PARTY_EVENTS');
+  assert(C.PARTY_EVENTS.spark_bonanza, 'spark_bonanza exists in PARTY_EVENTS');
+  assert(C.PARTY_EVENTS.rainbow_rush, 'rainbow_rush exists in PARTY_EVENTS');
+
+  const cm = M.createMatch({
+    gameMode: 'coop_boss',
+    partyEventsEnabled: true,
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family', skills: ['star_sweep', 'golden_drop'] },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family', skills: ['star_sweep', 'golden_drop'], isBot: true },
+    ],
+    seed: 2105,
+  });
+  cm.countdownTimer = 0;
+  cm.status = 'playing';
+  assertEqual(cm.partyEventsEnabled, true, 'Co-op Boss supports partyEventsEnabled');
+
+  const p1 = M.getPlayer(cm, 'p1');
+  p1.board.bubbleShield = false;
+  const ev1 = M.triggerPartyEvent(cm, 'bubble_blessing');
+  assert(ev1 && ev1.id === 'bubble_blessing', 'Bubble Blessing triggers in Co-op Boss');
+  assertEqual(p1.board.bubbleShield, true, 'Bubble Blessing grants temporary Bubble Shield');
+
+  const ev2 = M.triggerPartyEvent(cm, 'spark_bonanza');
+  assert(ev2 && ev2.id === 'spark_bonanza', 'Spark Bonanza triggers');
+  assertEqual(p1.board.nextQueue[0], 'BOMB', 'Spark Bonanza queues aimable Spark Bomb next');
+
+  const ev3 = M.triggerPartyEvent(cm, 'rainbow_rush');
+  assert(ev3 && ev3.id === 'rainbow_rush', 'Rainbow Rush triggers');
+  assertEqual(ev3.timer, 15, 'Rainbow Rush lasts 15 seconds');
+  p1.coins = 0;
+  p1.board.piecesPlaced = 0;
+  p1.board.grid[C.TOTAL_ROWS - 2][5] = 1;
+  for (let x = 1; x < C.COLS; x++) p1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  p1.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(cm, 'p1', 'hard');
+  assertEqual(p1.coins, (C.LINE_COIN_TABLE[1] || 2) * 2, 'Rainbow Rush awards 2x Match Coins on line clears');
 });
 
 // ============================================================================

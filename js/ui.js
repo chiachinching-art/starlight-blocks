@@ -450,10 +450,10 @@
       const versusRow = el('versusOptionsRow');
       if (partyToggle) {
         partyToggle.checked = !!prefs.partyEventsEnabled && !prefs.pureClassic;
-        partyToggle.disabled = !!prefs.pureClassic || isCoop;
+        partyToggle.disabled = !!prefs.pureClassic;
       }
       if (partyLabel) {
-        partyLabel.classList.toggle('hidden', !!prefs.pureClassic || isCoop);
+        partyLabel.classList.toggle('hidden', !!prefs.pureClassic);
       }
       if (versusRow) {
         const pureLbl = el('pureClassicToggle').closest('.toggle-label');

@@ -521,6 +521,27 @@
       title: 'Lucky Mystery Tricks!',
       desc: 'Tricks cost 2 coins less!',
     },
+    bubble_blessing: {
+      id: 'bubble_blessing',
+      icon: '🫧',
+      title: 'Bubble Blessing!',
+      desc: 'Free 1-hit Bubble Shield for 12s!',
+      durationSec: 12,
+    },
+    spark_bonanza: {
+      id: 'spark_bonanza',
+      icon: '💣',
+      title: 'Spark Bonanza!',
+      desc: 'Free aimable Spark Bomb next!',
+      durationSec: 12,
+    },
+    rainbow_rush: {
+      id: 'rainbow_rush',
+      icon: '🌈',
+      title: 'Rainbow Rush!',
+      desc: '2× Match Coins & rainbow bursts for 15s!',
+      durationSec: 15,
+    },
   };
 
   const BOSS_CONFIG = {
@@ -539,6 +560,7 @@
         { id: 'slime_drop', name: 'Slime Drop!', icon: '🟢' },
         { id: 'messy_wave', name: "King's Quake!", icon: '🌊' },
       ],
+      phase2Move: { id: 'crown_bounce', name: 'Crown Bounce!', icon: '👑' },
     },
   };
 

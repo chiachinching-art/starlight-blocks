@@ -165,23 +165,44 @@
     };
   }
 
-  function createBossState(playerCount) {
+  function createBossState(seatsOrCount) {
     const cfg = C.BOSS_CONFIG.slime_king;
-    const maxHp = cfg.baseHp + Math.max(2, playerCount || 2) * cfg.hpPerPlayer;
+    const isList = Array.isArray(seatsOrCount);
+    const count = isList ? Math.max(2, seatsOrCount.length) : Math.max(2, seatsOrCount || 2);
+    const weights = { kid: 0.72, family: 1.0, pro: 1.28 };
+    let avgWeight = 1.0;
+    if (isList && seatsOrCount.length > 0) {
+      let sum = 0;
+      for (let i = 0; i < seatsOrCount.length; i++) {
+        const d = (seatsOrCount[i] && seatsOrCount[i].difficulty) || 'family';
+        sum += weights[d] != null ? weights[d] : 1.0;
+      }
+      avgWeight = sum / seatsOrCount.length;
+    }
+    const rawHp = cfg.baseHp + count * cfg.hpPerPlayer;
+    const maxHp = Math.max(50, Math.round(rawHp * avgWeight));
+    const baseInterval = avgWeight <= 1.0
+      ? 12.0 + ((1.0 - avgWeight) / 0.28) * 2.5
+      : 12.0 - ((avgWeight - 1.0) / 0.28) * 1.8;
+    const attackIntervalSec = Math.max(9.5, Math.min(15.0, Number(baseInterval.toFixed(1))));
     return {
       id: 'boss',
+      bossId: 'slime_king',
       name: cfg.name,
       maxHp,
       hp: maxHp,
+      phase: 1,
       hitTimer: 0,
       attackPoseTimer: 0,
-      attackTimer: cfg.attackIntervalSec,
-      attackMaxTimer: cfg.attackIntervalSec,
+      baseAttackIntervalSec: attackIntervalSec,
+      attackIntervalSec,
+      attackTimer: attackIntervalSec,
+      attackMaxTimer: attackIntervalSec,
       telegraphTimer: 0,
       telegraphMaxTimer: cfg.telegraphSec,
       nextMoveIdx: 0,
       nextMove: cfg.moves[0],
-      attackCounterNeed: Math.max(1, Math.min(3, Math.ceil((playerCount || 2) * 0.75))),
+      attackCounterNeed: Math.max(1, Math.min(3, Math.ceil(count * 0.75))),
       attackCounterProgress: 0,
       halfHpTriggered: false,
       enraged: false,
@@ -210,7 +231,7 @@
     const allPro = seats.every((s) => (s.difficulty || 'family') === 'pro');
     const mode = isSkillLab ? 'skill_lab' : (isCoopBoss ? 'coop_boss' : (allPro ? 'knockout_bo3' : 'heart_rescue'));
     const arena = C.ARENAS && C.ARENAS[o.arena] ? o.arena : 'windmill_meadow';
-    const partyEventsEnabled = !isSkillLab && !isCoopBoss && !pureClassic && !!o.partyEventsEnabled;
+    const partyEventsEnabled = !isSkillLab && !pureClassic && !!o.partyEventsEnabled;
     const skillCutIns = o.skillCutIns === 'fast' ? 'fast' : 'on';
     const seed = o.seed != null ? Number(o.seed) : Math.floor(Math.random() * 1e9);
     const rng = makeRng(seed);
@@ -237,7 +258,8 @@
       return p;
     });
 
-    const teamHeartsMax = isCoopBoss ? Math.min(6, seats.length + 2) : 0;
+    const hasKid = seats.some((s) => (s.difficulty || 'family') === 'kid');
+    const teamHeartsMax = isCoopBoss ? Math.min(6, seats.length + 2 + (hasKid ? 1 : 0)) : 0;
 
     return {
       mode,
@@ -251,7 +273,7 @@
       lastPartyEventId: null,
       skillCutIns,
       cutIns: [],
-      boss: isCoopBoss ? createBossState(seats.length) : null,
+      boss: isCoopBoss ? createBossState(seats) : null,
       bossVictory: false,
       teamHearts: teamHeartsMax,
       teamHeartsMax,
@@ -329,7 +351,7 @@
   }
 
   function triggerPartyEvent(match, forcedEventId) {
-    if (!match || match.mode === 'coop_boss' || match.pureClassic) return null;
+    if (!match || match.isSkillLab || match.pureClassic) return null;
     const keys = Object.keys(C.PARTY_EVENTS);
     let pickedId = forcedEventId && C.PARTY_EVENTS[forcedEventId] ? forcedEventId : null;
     if (!pickedId) {
@@ -338,14 +360,15 @@
     }
     const def = C.PARTY_EVENTS[pickedId];
     if (!def) return null;
+    const dur = def.durationSec || C.PARTY_EVENT_DURATION_SEC;
     match.lastPartyEventId = def.id;
     match.activePartyEvent = {
       id: def.id,
       icon: def.icon,
       title: def.title,
       desc: def.desc,
-      timer: C.PARTY_EVENT_DURATION_SEC,
-      maxTimer: C.PARTY_EVENT_DURATION_SEC,
+      timer: dur,
+      maxTimer: dur,
     };
     if (def.id === 'helper_shower') {
       for (let i = 0; i < match.players.length; i++) {
@@ -353,6 +376,33 @@
         if (!p.ko) {
           B.applyGoldenDrop(p.board);
           triggerCheer(p, '🟨 Helper Cube!', { hop: true, duration: 2.0 });
+        }
+      }
+    } else if (def.id === 'bubble_blessing') {
+      for (let i = 0; i < match.players.length; i++) {
+        const p = match.players[i];
+        if (!p.ko) {
+          const alreadyArmed = !!p.board.bubbleShield;
+          p.board.bubbleShield = true;
+          if (!alreadyArmed) p.board.tempBubbleTimer = dur;
+          p.board.bubbleExpandTimer = 0.45;
+          p.board.bubbleExpandMax = 0.45;
+          triggerCheer(p, '🫧 Bubble Blessing!', { hop: true, duration: 2.0 });
+        }
+      }
+    } else if (def.id === 'spark_bonanza') {
+      for (let i = 0; i < match.players.length; i++) {
+        const p = match.players[i];
+        if (!p.ko) {
+          B.applySparkBomb(p.board);
+          triggerCheer(p, '💣 Spark Bomb!', { hop: true, duration: 2.0 });
+        }
+      }
+    } else if (def.id === 'rainbow_rush') {
+      for (let i = 0; i < match.players.length; i++) {
+        const p = match.players[i];
+        if (!p.ko) {
+          triggerCheer(p, '🌈 Rainbow Rush!', { hop: true, duration: 2.0 });
         }
       }
     }
@@ -407,11 +457,20 @@
       });
     }
     if (!match.boss.halfHpTriggered && match.boss.hp > 0 && match.boss.hp <= match.boss.maxHp * 0.5) {
+      const bCfg = C.BOSS_CONFIG[match.boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
       match.boss.halfHpTriggered = true;
       match.boss.enraged = true;
-      match.boss.bubbleText = 'My crown!';
-      match.boss.bubbleTimer = 3.2;
-      pushEvent(match, { type: 'boss_half_hp' });
+      match.boss.phase = 2;
+      match.boss.bubbleText = '👑 Phase 2! My Crown!';
+      match.boss.bubbleTimer = 3.6;
+      const fasterInt = Math.max(7.0, Number(((match.boss.baseAttackIntervalSec || bCfg.attackIntervalSec) * 0.85).toFixed(2)));
+      match.boss.attackIntervalSec = fasterInt;
+      match.boss.attackMaxTimer = fasterInt;
+      if (match.boss.attackTimer > fasterInt) match.boss.attackTimer = fasterInt;
+      if (bCfg && bCfg.phase2Move) {
+        match.boss.nextMove = bCfg.phase2Move;
+      }
+      pushEvent(match, { type: 'boss_half_hp', phase: 2 });
     }
     pushEvent(match, { type: 'boss_hit', playerId: attacker ? attacker.id : null, damage: dealt, hpLeft: match.boss.hp });
     if (match.boss.hp <= 0) {
@@ -801,8 +860,31 @@
     let totalCoins = 0;
     if (!match.pureClassic) {
       const sunsetMult = match.sunsetFever ? 2 : 1;
-      const partyCoinMult = (match.activePartyEvent && match.activePartyEvent.id === 'coin_rain') ? 2 : 1;
+      const evId = match.activePartyEvent ? match.activePartyEvent.id : null;
+      const partyCoinMult = (evId === 'coin_rain' || evId === 'rainbow_rush') ? 2 : 1;
       const lineCoins = (res.lineCoins || 0) * sunsetMult * partyCoinMult;
+      if (evId === 'rainbow_rush' && res.linesCleared > 0 && player.board && player.board.lineConfetti) {
+        const rbCols = ['#ff6b9d', '#ffd94a', '#5cd6ff', '#6ce077', '#c27dff', '#ff9d47'];
+        for (let k = 0; k < 10; k++) {
+          const ang = (k / 10) * Math.PI * 2 + match.rng() * 0.4;
+          const spd = 2.0 + match.rng() * 3.4;
+          player.board.lineConfetti.push({
+            x: 5 + (match.rng() - 0.5) * 3.5,
+            y: Math.max(4, (player.board.lastLockY || 16) - C.BUFFER_ROWS),
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 2.2,
+            rot: match.rng() * Math.PI * 2,
+            vrot: (match.rng() - 0.5) * 10,
+            colour: rbCols[k % rbCols.length],
+            isStar: k % 2 === 0,
+            timer: 0.78,
+            maxTimer: 0.78,
+          });
+        }
+        if (player.board.lineConfetti.length > 32) {
+          player.board.lineConfetti.splice(0, player.board.lineConfetti.length - 32);
+        }
+      }
       const pieceCoins = res.pieceCoins || 0;
       totalCoins = lineCoins + pieceCoins;
       if (totalCoins > 0) {
@@ -869,7 +951,7 @@
           match.boss.attackCounterProgress += res.linesCleared;
           if (match.boss.attackCounterProgress >= match.boss.attackCounterNeed) {
             match.boss.telegraphTimer = 0;
-            match.boss.attackTimer = C.BOSS_CONFIG.slime_king.attackIntervalSec;
+            match.boss.attackTimer = match.boss.attackIntervalSec || C.BOSS_CONFIG.slime_king.attackIntervalSec;
             match.boss.attackCounterProgress = 0;
             dealBossDamage(match, player, 6, { icon: '🪃', colour: '#5cc9ff' });
             triggerCheer(player, 'Boss Countered!', { hop: true, attack: true, duration: 2.2 });
@@ -1359,7 +1441,7 @@
     match.lastPartyEventId = null;
     match.cutIns = [];
     if (match.mode === 'coop_boss') {
-      match.boss = createBossState(match.players.length);
+      match.boss = createBossState(match.players);
       match.bossVictory = false;
       match.teamHearts = match.teamHeartsMax;
       match.starlightMeter = 0;
@@ -1541,6 +1623,13 @@
         }
       }
 
+      if ((p.board.tempBubbleTimer || 0) > 0) {
+        p.board.tempBubbleTimer = Math.max(0, p.board.tempBubbleTimer - safeDt);
+        if (p.board.tempBubbleTimer === 0) {
+          const hasReadyPassive = Array.isArray(p.skills) && p.skills.some((sid, idx) => sid === 'bubble_shield' && (p.skillCooldowns[idx] || 0) <= 0);
+          if (!hasReadyPassive) p.board.bubbleShield = false;
+        }
+      }
       if (p.ko || p.isRemote) continue;
       if (isPlayerFrozenByCutIn(match, p.id)) continue;
       // Decay buffered input TTLs and flush as soon as piece is active & hit-pause ends
@@ -1585,8 +1674,9 @@
         boss.telegraphTimer = Math.max(0, boss.telegraphTimer - safeDt);
         if (boss.telegraphTimer === 0) {
           // Execute Boss attack on standing players!
+          const bCfg = C.BOSS_CONFIG[boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
           const standing = getStandingPlayers(match);
-          const move = boss.nextMove || C.BOSS_CONFIG.slime_king.moves[0];
+          const move = boss.nextMove || bCfg.moves[0];
           const rows = boss.weakenedNextWave ? 1 : 2;
           boss.weakenedNextWave = false;
           boss.attackPoseTimer = 0.95;
@@ -1600,7 +1690,8 @@
               kind: 'slime_blob',
               duration: 0.62,
             });
-            const res = B.queueGarbage(tp.board, move.id === 'slime_drop' ? 1 : rows, { fromId: 'boss', style: 'slime' });
+            const qRows = (move.id === 'slime_drop' || move.id === 'crown_bounce') ? 1 : rows;
+            const res = B.queueGarbage(tp.board, qRows, { fromId: 'boss', style: 'slime' });
             if (res.blockedByShield) {
               consumeBubbleShield(match, tp, 'boss', { kind: 'boss_attack' });
             } else {
@@ -1608,16 +1699,19 @@
               tp.board.thumpTimer = C.BOARD_THUMP_SEC;
               tp.board.joltTimer = 0.36;
               tp.board.joltMax = 0.36;
-              if (move.id === 'slime_drop' && tp.board.rescueImmunityTimer <= 0) {
+              if ((move.id === 'slime_drop' || move.id === 'crown_bounce') && tp.board.rescueImmunityTimer <= 0) {
                 const corner = match.rng() < 0.5 ? 'left' : 'right';
                 B.applySlimeSplatImpact(tp.board, tp.difficulty === 'kid', corner);
               }
             }
           }
           pushEvent(match, { type: 'boss_attack', moveId: move.id, moveName: move.name });
-          boss.nextMoveIdx = (boss.nextMoveIdx + 1) % C.BOSS_CONFIG.slime_king.moves.length;
-          boss.nextMove = C.BOSS_CONFIG.slime_king.moves[boss.nextMoveIdx];
-          boss.attackTimer = C.BOSS_CONFIG.slime_king.attackIntervalSec;
+          const movePool = (boss.phase === 2 && bCfg.phase2Move)
+            ? bCfg.moves.concat([bCfg.phase2Move])
+            : bCfg.moves;
+          boss.nextMoveIdx = (boss.nextMoveIdx + 1) % movePool.length;
+          boss.nextMove = movePool[boss.nextMoveIdx];
+          boss.attackTimer = boss.attackIntervalSec || bCfg.attackIntervalSec;
           boss.attackCounterProgress = 0;
         }
       } else {
@@ -1632,8 +1726,8 @@
       }
     }
 
-    // Optional 30-Second Party Events (Versus Mode, non-Pure-Classic)
-    if (match.status === 'playing' && match.partyEventsEnabled && match.mode !== 'coop_boss' && !match.pureClassic) {
+    // Optional 30-Second Party Events (Versus & Co-op Boss, disabled in Pure Classic & Skill Lab)
+    if (match.status === 'playing' && match.partyEventsEnabled && !match.isSkillLab && !match.pureClassic) {
       if (match.activePartyEvent) {
         match.activePartyEvent.timer = Math.max(0, match.activePartyEvent.timer - safeDt);
         if (match.activePartyEvent.timer === 0) {
