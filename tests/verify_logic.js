@@ -2022,6 +2022,54 @@ test('Task 2: Bot uses discounted trick cost, tactical paintbrush/beam waits, an
 });
 
 // ============================================================================
+// Task 3 (v2.9): Keyboard DAS/ARR, Cosy BGM + 15 Custom SFX & UI Polish
+// ============================================================================
+test('Task 3: StarlightBlocksAudio exports BGM + all 10 Skill, 5 Trick, Pet, Coin & Countdown SFX safely', () => {
+  const C = require('../js/constants.js');
+  const A = require('../js/audio.js');
+  const requiredFns = [
+    'setMusicMuted', 'isMusicMuted', 'startBgm', 'setFeverMode', 'stopBgm',
+    'playCountdown', 'playWarning', 'playCoin', 'playPetChirp', 'playSkillSfx', 'playTrickSfx',
+  ];
+  for (const fn of requiredFns) {
+    assertEqual(typeof A[fn], 'function', `Audio.${fn} is exported`);
+  }
+  A.setMusicMuted(true);
+  assertEqual(A.isMusicMuted(), true, 'setMusicMuted(true) sets musicMuted');
+  A.setMusicMuted(false);
+  assertEqual(A.isMusicMuted(), false, 'setMusicMuted(false) unmutes music');
+  // Calling all SFX/BGM helpers in headless Node must never throw
+  A.startBgm('versus', 'windmill_meadow');
+  A.setFeverMode(true);
+  A.startBgm('coop_boss', 'arctic_pairs');
+  A.stopBgm();
+  A.playCountdown(3);
+  A.playCountdown(0);
+  A.playWarning();
+  A.playCoin();
+  for (const petId of Object.keys(C.PETS)) A.playPetChirp(petId);
+  for (const skillId of Object.keys(C.SKILLS)) A.playSkillSfx(skillId);
+  for (const trickId of Object.keys(C.TRICKS)) A.playTrickSfx(trickId);
+});
+
+test('Task 3: Keyboard DAS/ARR blur cancellation, Music toggle UI, compact Bubble Shield label & Mirror Flip shimmer', () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8');
+  assert(mainSrc.includes("'blur'") || mainSrc.includes('"blur"'), 'main.js clears held repeats on window blur');
+  assert(mainSrc.includes('visibilitychange'), 'main.js clears held repeats on visibilitychange');
+  assert(mainSrc.includes('startKeyRepeat') || mainSrc.includes('kb_left'), 'main.js implements keyboard DAS/ARR repeat helper');
+
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert(htmlSrc.includes('toggleMusicDialogBtn'), 'index.html has Music On/Off toggle in Comfort Settings');
+
+  const devSrc = fs.readFileSync(path.join(ROOT, 'js', 'devtools.js'), 'utf8');
+  assert(!devSrc.includes('s Auto`'), 'devtools.js uses compact "Bubble Shield (28s)" label without overflow suffix');
+
+  const rendSrc = fs.readFileSync(path.join(ROOT, 'js', 'renderer.js'), 'utf8');
+  assert(rendSrc.includes('setLineDash'), 'renderer.js draws dotted empty HOLD hint');
+  assert(rendSrc.includes('isSkillLab'), 'renderer.js docks mobile Skill Lab callout over upper board clear of tabs');
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

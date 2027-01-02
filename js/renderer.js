@@ -2187,7 +2187,25 @@
       ctx.lineWidth = 3;
       ctx.strokeStyle = '#e0b3ff';
       ctx.stroke();
-      // Shimmering diagonal storybook mirror flash during card-flip intro
+      // Shimmering diagonal storybook mirror flash + bright midpoint shimmer during 3D card-flip intro
+      if (mirrorIntro) {
+        const ip = 1 - board.mirrorFlipIntroTimer / (board.mirrorFlipIntroMax || 0.62);
+        const edgeProx = Math.max(0, 1 - Math.abs(Math.cos(ip * Math.PI)) / 0.32);
+        if (edgeProx > 0.02) {
+          ctx.save();
+          roundRectPath(ctx, gx, gy, gridW, gridH, 5);
+          ctx.clip();
+          const midX = gx + gridW * 0.5;
+          const beamW = Math.max(14, gridW * (0.14 + edgeProx * 0.24));
+          const mGrad = ctx.createLinearGradient(midX - beamW, gy, midX + beamW, gy);
+          mGrad.addColorStop(0, 'rgba(232, 196, 255, 0)');
+          mGrad.addColorStop(0.5, `rgba(255, 250, 255, ${(0.78 * edgeProx).toFixed(3)})`);
+          mGrad.addColorStop(1, 'rgba(232, 196, 255, 0)');
+          ctx.fillStyle = mGrad;
+          ctx.fillRect(midX - beamW, gy, beamW * 2, gridH);
+          ctx.restore();
+        }
+      }
       if (board.mirrorSheenTimer > 0) {
         const sp = 1 - board.mirrorSheenTimer / (board.mirrorSheenMax || 0.65);
         ctx.save();
@@ -2725,7 +2743,23 @@
     if (canvasDirtyCache.get(canvas) === sig) return;
     canvasDirtyCache.set(canvas, sig);
     ctx.clearRect(0, 0, w, h);
-    if (!holdType) return;
+    if (!holdType) {
+      // Subtle warm dotted HOLD hint box when empty
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = 'rgba(130, 82, 46, 0.34)';
+      ctx.lineWidth = 1.6;
+      roundRectPath(ctx, 5, 5, Math.max(8, w - 10), Math.max(8, h - 10), 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(130, 82, 46, 0.42)';
+      ctx.font = `800 ${Math.max(8, Math.min(10, Math.round(h * 0.22)))}px "Trebuchet MS", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('HOLD', w / 2, h / 2);
+      ctx.restore();
+      return;
+    }
     const cell = Math.max(7, Math.min(12, Math.floor(Math.min(w, h) * 0.24)));
     drawMiniPiece(ctx, holdType, w / 2, h / 2, cell, 0);
   }
@@ -3448,7 +3482,7 @@
       : 16;
     const py = isDesktop
       ? 46
-      : Math.round(h * 0.665) + (1 - enterSlide) * 14;
+      : (match.isSkillLab ? 62 : Math.round(h * 0.665) + (1 - enterSlide) * 14);
 
     ctx.save();
     ctx.globalAlpha = alpha;

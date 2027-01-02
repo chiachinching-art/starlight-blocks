@@ -28,6 +28,7 @@
   let elapsedRenderSec = 0;
   let snapshotAccum = 0;
   let lastSeenEventSeq = 0;
+  let lastCountdownStep = -1;
   let softDropHeld = false;
   let lastSkillReplaceInfo = null; // Bug 4: { oldName, newName, newId }
 
@@ -216,11 +217,31 @@
     softDropHeld = false;
   }
 
+  function startKeyRepeat(action) {
+    const key = `kb_${action}`;
+    if (repeatTimers.has(key)) return;
+    if (action === 'left') clearRepeat('kb_right');
+    else if (action === 'right') clearRepeat('kb_left');
+    performAction(action);
+    const timeout = setTimeout(() => {
+      const interval = setInterval(() => {
+        if (!match || isPaused || match.status !== 'playing') {
+          clearRepeat(key);
+          return;
+        }
+        performAction(action);
+      }, 46);
+      repeatTimers.set(key, { timeout: null, interval });
+    }, 135);
+    repeatTimers.set(key, { timeout, interval: null });
+  }
+
   const ui = UIMod.createUI({
     onSelectPet(petId) {
       prefs.petId = petId;
       ui.savePrefs(prefs);
-      A.playButton();
+      if (A.playPetChirp) A.playPetChirp(petId);
+      else A.playButton();
       syncRoomProfile();
       refreshLobby();
     },
@@ -325,6 +346,7 @@
 
   prefs = ui.loadPrefs();
   A.setMuted(prefs.muted);
+  if (A.setMusicMuted) A.setMusicMuted(!!prefs.musicMuted);
   if (R && R.setQuality) {
     const qm = prefs.qualityMode || 'auto';
     R.setQuality(qm === 'auto' ? 'high' : qm);
@@ -373,7 +395,8 @@
     if ((match.countdownTimer || 0) > 0.4) return;
     const res = M.buyTrick(match, localPlayerId, slotIdx);
     if (res.ok) {
-      A.playTrick();
+      if (A.playTrickSfx) A.playTrickSfx(res.trickId);
+      else A.playTrick();
       // Bug 6 Fix: Immediately sync new Trick icon, name & price in the exact same frame!
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
@@ -395,7 +418,10 @@
         A.playButton();
         ui.showToast('🫧 Bubble Shield Auto-Armed!');
       } else {
-        A.playSkill();
+        if (A.playSkillSfx) A.playSkillSfx(res.skillId);
+        else A.playSkill();
+        const meNow = M.getPlayer(match, localPlayerId);
+        if (meNow && A.playPetChirp) A.playPetChirp(meNow.petId);
       }
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       if (!res.passivePulse && roomCtrl && res.targetId && res.targetId !== localPlayerId) {
@@ -431,7 +457,12 @@
     victoryShown = false;
     victoryOpenedAt = 0;
     lastSeenEventSeq = 0;
+    lastCountdownStep = match.countdownTimer > 0 ? Math.ceil(match.countdownTimer) : -1;
     snapshotAccum = 0;
+    if (A.startBgm) {
+      if (match.isSkillLab) A.stopBgm();
+      else A.startBgm(match.mode, match.arena);
+    }
     ui.closeVictoryDialog();
     ui.closeSettingsDialog();
     ui.closeHowToPlayDialog();
@@ -593,6 +624,7 @@
 
   function leaveRoomAndReturn() {
     clearAllRepeats();
+    if (A.stopBgm) A.stopBgm();
     if (roomCtrl) {
       const c = roomCtrl;
       roomCtrl = null;
@@ -639,6 +671,7 @@
         A.playLock();
       } else if (ev.type === 'clear' && ev.playerId === localPlayerId) {
         A.playClear(ev.lines, ev.combo);
+        if (ev.coins && A.playCoin) A.playCoin();
       } else if (ev.type === 'bomb_blast' && ev.playerId === localPlayerId) {
         if (A.playBombBlast) A.playBombBlast();
       } else if (ev.type === 'paint_chain' && ev.playerId === localPlayerId) {
@@ -669,6 +702,9 @@
         }
       } else if (ev.type === 'sunset_fever') {
         A.playSkill();
+        if (A.setFeverMode) A.setFeverMode(true);
+      } else if (ev.type === 'boss_telegraph') {
+        if (A.playWarning) A.playWarning();
       } else if (ev.type === 'boss_hit') {
         if (A.playBossHit) A.playBossHit();
       } else if (ev.type === 'boss_countered') {
@@ -693,6 +729,7 @@
       } else if (ev.type === 'shield_block') {
         ui.showToast('🫧 Bubble Shield blocked an attack!');
       } else if (ev.type === 'match_end') {
+        if (A.stopBgm) A.stopBgm();
         A.playVictory();
       }
     }
@@ -712,6 +749,13 @@
         }
         const softMap = softDropHeld ? { [localPlayerId]: true } : null;
         M.stepMatch(match, dt, softMap);
+        if (match.countdownTimer != null && !match.isSkillLab) {
+          const curStep = match.countdownTimer > 0 ? Math.ceil(match.countdownTimer) : 0;
+          if (lastCountdownStep > 0 && curStep < lastCountdownStep) {
+            if (A.playCountdown) A.playCountdown(curStep);
+            lastCountdownStep = curStep === 0 ? -1 : curStep;
+          }
+        }
         consumeMatchAudioEvents();
 
         if (roomCtrl) {
@@ -927,6 +971,16 @@
     document.getElementById('lobbySoundBtn').addEventListener('click', toggleMute);
     document.getElementById('matchSoundBtn').addEventListener('click', toggleMute);
     document.getElementById('toggleSoundDialogBtn').addEventListener('click', toggleMute);
+    const musicBtn = document.getElementById('toggleMusicDialogBtn');
+    if (musicBtn) {
+      musicBtn.addEventListener('click', () => {
+        prefs.musicMuted = !prefs.musicMuted;
+        if (A.setMusicMuted) A.setMusicMuted(prefs.musicMuted);
+        ui.savePrefs(prefs);
+        ui.applyComfortClasses(prefs, match ? match.arena : null);
+        A.playButton();
+      });
+    }
 
     document.getElementById('howToPlayBtn').addEventListener('click', () => {
       A.playButton();
@@ -1167,9 +1221,9 @@
       }
       if (isPaused || match.status !== 'playing') return;
 
-      if (code === 'ArrowLeft' || code === 'KeyA') { e.preventDefault(); performAction('left'); }
-      else if (code === 'ArrowRight' || code === 'KeyD') { e.preventDefault(); performAction('right'); }
-      else if (code === 'ArrowDown' || code === 'KeyS') { e.preventDefault(); softDropHeld = true; performAction('soft'); }
+      if (code === 'ArrowLeft' || code === 'KeyA') { e.preventDefault(); if (!e.repeat) startKeyRepeat('left'); }
+      else if (code === 'ArrowRight' || code === 'KeyD') { e.preventDefault(); if (!e.repeat) startKeyRepeat('right'); }
+      else if (code === 'ArrowDown' || code === 'KeyS') { e.preventDefault(); softDropHeld = true; if (!e.repeat) startKeyRepeat('soft'); }
       else if (code === 'ArrowUp' || code === 'KeyW' || code === 'KeyX') { e.preventDefault(); if (!e.repeat) performAction('rotCW'); }
       else if (code === 'KeyZ') { e.preventDefault(); if (!e.repeat) performAction('rotCCW'); }
       else if (code === 'Space') { e.preventDefault(); if (!e.repeat) performAction('hard'); }
@@ -1181,7 +1235,16 @@
     });
 
     window.addEventListener('keyup', (e) => {
-      if (e.code === 'ArrowDown' || e.code === 'KeyS') softDropHeld = false;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') clearRepeat('kb_left');
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') clearRepeat('kb_right');
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        softDropHeld = false;
+        clearRepeat('kb_soft');
+      }
+    });
+    window.addEventListener('blur', clearAllRepeats);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearAllRepeats();
     });
   }
 
@@ -1653,7 +1716,8 @@
       if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
       const res = M.devTriggerSkill(match, localPlayerId, skillId, 'self');
       if (res.ok) {
-        A.playSkill();
+        if (A.playSkillSfx) A.playSkillSfx(skillId);
+        else A.playSkill();
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
       return res;
@@ -1663,7 +1727,8 @@
       if ((match.countdownTimer || 0) > 0) match.countdownTimer = 0;
       const res = M.devTriggerTrick(match, localPlayerId, trickId, 'self', forceKidVariant);
       if (res.ok) {
-        A.playTrick();
+        if (A.playTrickSfx) A.playTrickSfx(trickId);
+        else A.playTrick();
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
       return res;

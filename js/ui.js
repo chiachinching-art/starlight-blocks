@@ -27,6 +27,7 @@
         { name: 'Bramble', petId: 'rexy', difficulty: 'pro' },
       ],
       pureClassic: false,
+      musicMuted: false,
       gameMode: 'versus',
       arena: 'windmill_meadow',
       partyEventsEnabled: false,
@@ -176,6 +177,12 @@
       if (dlgSound) {
         dlgSound.textContent = prefs.muted ? 'Off' : 'On';
         dlgSound.classList.toggle('active', !prefs.muted);
+      }
+      const dlgMusic = el('toggleMusicDialogBtn');
+      if (dlgMusic) {
+        const musicOn = !prefs.musicMuted;
+        dlgMusic.textContent = musicOn ? 'On' : 'Off';
+        dlgMusic.classList.toggle('active', musicOn);
       }
     }
 

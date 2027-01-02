@@ -306,7 +306,7 @@
           const catClass = sk.passive
             ? 'dev-btn-passive'
             : (sk.category === 'mischief' ? 'dev-btn-mischief' : 'dev-btn-defence');
-          const cdTag = sk.passive ? `${sk.cooldownSec}s Auto` : `${sk.cooldownSec}s`;
+          const cdTag = `${sk.cooldownSec}s`;
           const labName = sk.id === 'spark_bomb' ? 'Spark Bomb' : (sk.id === 'magic_paintbrush' ? 'Magic Brush' : sk.name);
           const btn = makeActionBtn(
             `${labName} (${cdTag})`,
