@@ -1699,8 +1699,9 @@
             p.shieldPopTimer = 0.85;
             triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
           } else {
-            B.applyPendingGarbage(p.board);
-            if (p.board.topOut) handlePlayerTopOut(match, p.id);
+            for (let gi = 0; gi < p.board.pendingGarbage.length; gi++) p.board.pendingGarbage[gi].timer = 0;
+            const applied = B.applyPendingGarbage(p.board);
+            if (applied && applied.toppedOut) handlePlayerTopOut(match, p.id);
           }
         }
         p.board.garbageRiseTimer = 0.36;
@@ -1719,8 +1720,9 @@
             p.shieldPopTimer = 0.85;
             triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
           } else {
-            B.applyPendingGarbage(p.board);
-            if (p.board.topOut) handlePlayerTopOut(match, p.id);
+            for (let gi = 0; gi < p.board.pendingGarbage.length; gi++) p.board.pendingGarbage[gi].timer = 0;
+            const applied = B.applyPendingGarbage(p.board);
+            if (applied && applied.toppedOut) handlePlayerTopOut(match, p.id);
           }
         }
         markTargetHit(p);
@@ -1955,15 +1957,16 @@
       triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
       return { ok: true, blockedByShield: true, appliedRows: 0 };
     }
+    for (let gi = 0; gi < p.board.pendingGarbage.length; gi++) p.board.pendingGarbage[gi].timer = 0;
     const applied = B.applyPendingGarbage(p.board);
     p.board.thumpTimer = C.BOARD_THUMP_SEC;
     p.board.joltTimer = 0.34;
     p.board.joltMax = 0.34;
     markTargetHit(p);
-    if (p.board.topOut) {
+    if (applied && applied.toppedOut) {
       handlePlayerTopOut(match, p.id);
     }
-    return { ok: true, blockedByShield: false, appliedRows: applied || res.queued || count };
+    return { ok: true, blockedByShield: false, appliedRows: (applied && applied.added) || res.queued || count };
   }
 
   function devClearBottomLine(match, playerId) {

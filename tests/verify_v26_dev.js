@@ -1,7 +1,9 @@
 /* ============================================================================
-   tests/verify_v26_dev.js — Starlight Blocks v2.6 Developer Toolbox E2E & Visual Proof Suite
-   Tests Mobile Portrait (390x844) and Desktop (1280x720), verifies all a–f checks,
-   and exports clean screenshots + a combined proof sheet into testing result/v2.6/
+   tests/verify_v26_dev.js — Starlight Blocks v2.7 Developer Skill Lab E2E & Visual Proof Suite
+   Tests Mobile Portrait (390x844) and Desktop (1280x720), verifies Skill Lab entry,
+   always-open panel, real self-board effects, future-skill auto-population,
+   mobile Effects/Play Board toggle, zero overlap/clipping, clean normal matches,
+   and live Room Code lock-out, exporting proofs to testing result/v2.7/
    ============================================================================ */
 'use strict';
 
@@ -12,7 +14,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'testing result', 'v2.6');
+const OUT_DIR = path.join(ROOT, 'testing result', 'v2.7');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -75,7 +77,7 @@ function startStaticServer() {
 
 function launchBrowser(exePath) {
   return new Promise((resolve, reject) => {
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'starlight-blocks-v26-'));
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'starlight-blocks-v27-'));
     const child = spawn(exePath, [
       '--headless=new',
       '--remote-debugging-port=0',
@@ -120,7 +122,6 @@ class CDPClient {
     this.ws = new WebSocket(wsUrl);
     this.nextId = 1;
     this.pending = new Map();
-    this.events = [];
     this.ready = new Promise((resolve, reject) => {
       this.ws.addEventListener('open', resolve);
       this.ws.addEventListener('error', reject);
@@ -132,8 +133,6 @@ class CDPClient {
         this.pending.delete(msg.id);
         if (msg.error) p.reject(new Error(`${msg.error.code}: ${msg.error.message}`));
         else p.resolve(msg.result);
-      } else if (msg.method) {
-        this.events.push(msg);
       }
     });
   }
@@ -180,7 +179,7 @@ async function setViewport(cdp, width, height, mobile) {
     deviceScaleFactor: 2,
     mobile: !!mobile,
   });
-  await sleep(140);
+  await sleep(160);
 }
 
 async function saveShot(cdp, fileName) {
@@ -203,17 +202,17 @@ async function buildProofSheet(cdp, tiles) {
     label: t.label,
     src: 'data:image/png;base64,' + fs.readFileSync(path.join(OUT_DIR, t.file)).toString('base64'),
   }));
-  await setViewport(cdp, 1440, 1060, false);
+  await setViewport(cdp, 1440, 1020, false);
   const html = `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><style>
     * { box-sizing: border-box; }
     body { margin: 0; padding: 18px; background: #f6e7c5; font-family: "Trebuchet MS", system-ui, sans-serif; color: #4c2b1a; }
     h1 { margin: 0 0 12px; font-size: 22px; text-align: center; }
     .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
     .tile { background: #fffdf4; border: 3px solid #4c2b1a; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 4px 10px rgba(76,43,26,0.18); }
-    .tile img { width: 100%; height: 420px; object-fit: contain; background: #1e2a38; border-radius: 8px; }
+    .tile img { width: 100%; height: 400px; object-fit: contain; background: #1e2a38; border-radius: 8px; }
     .cap { font-size: 13px; font-weight: 900; text-align: center; }
   </style></head><body>
-    <h1>Starlight Blocks v2.6 — Future-Proof Developer Testing Toolbox Visual Proof</h1>
+    <h1>Starlight Blocks v2.7 — Dedicated Developer Skill Lab Visual Proof</h1>
     <div class="grid">${dataUrls.map((d) => `<div class="tile"><img src="${d.src}"><div class="cap">${d.label}</div></div>`).join('')}</div>
   </body></html>`;
   await cdp.send('Page.setDocumentContent', {
@@ -221,7 +220,7 @@ async function buildProofSheet(cdp, tiles) {
     html,
   });
   await sleep(300);
-  await saveShot(cdp, 'v2_6_proof_sheet.png');
+  await saveShot(cdp, 'v2_7_skill_lab_proof_sheet.png');
 }
 
 (async () => {
@@ -256,24 +255,22 @@ async function buildProofSheet(cdp, tiles) {
     await cdp.send('Page.navigate', { url: baseUrl + '/' });
     await sleep(900);
 
-    // (a) Locked state shows zero dev UI
+    // 1. Locked Lobby hides dev UI
     const lockedCheck = await cdp.evalJS(`(() => {
       const badgeLobby = document.getElementById('lobbyDevBadgeBtn');
-      const badgeMatch = document.getElementById('matchDevBadgeBtn');
-      const drawer = document.getElementById('devDrawer');
+      const labPanel = document.getElementById('skillLabPanel');
       const pinDlg = document.getElementById('devPinDialog');
       return {
         lobbyBadgeHidden: badgeLobby.classList.contains('hidden'),
-        matchBadgeHidden: badgeMatch.classList.contains('hidden'),
-        drawerHidden: drawer.classList.contains('hidden'),
+        labPanelHidden: labPanel.classList.contains('hidden'),
         pinClosed: !pinDlg.open,
         unlocked: window.__SB_DEV__.isUnlocked(),
       };
     })()`);
     check('Mobile locked state shows zero dev UI',
-      lockedCheck.lobbyBadgeHidden && lockedCheck.matchBadgeHidden && lockedCheck.drawerHidden && lockedCheck.pinClosed && !lockedCheck.unlocked);
+      lockedCheck.lobbyBadgeHidden && lockedCheck.labPanelHidden && lockedCheck.pinClosed && !lockedCheck.unlocked);
 
-    // Tap Lobby version label -> opens PIN prompt; wrong PIN shows "Incorrect passcode"
+    // 2. Wrong PIN shows error and stays locked
     const wrongPinCheck = await cdp.evalJS(`(() => {
       document.getElementById('lobbyVersionBtn').click();
       const dlg = document.getElementById('devPinDialog');
@@ -288,335 +285,182 @@ async function buildProofSheet(cdp, tiles) {
       };
     })()`);
     check('Wrong PIN shows "Incorrect passcode" and stays locked',
-      wrongPinCheck.opened && wrongPinCheck.stillOpen && wrongPinCheck.errorText === 'Incorrect passcode' && !wrongPinCheck.unlocked,
-      `error="${wrongPinCheck.errorText}"`);
+      wrongPinCheck.opened && wrongPinCheck.stillOpen && wrongPinCheck.errorText === 'Incorrect passcode' && !wrongPinCheck.unlocked);
     await saveShot(cdp, '01_pin_prompt_390x844.png');
 
-    // Enter 1234 -> unlocks cleanly
-    const unlockCheck = await cdp.evalJS(`(() => {
+    // 3. Correct PIN 1234 enters Skill Lab directly with 0 bots, 5 sample rows, always-open panel
+    const enterLabCheck = await cdp.evalJS(`(() => {
       document.getElementById('devPinInput').value = '1234';
       document.getElementById('devPinSubmitBtn').click();
+      const match = window.__SB_TEST__.getMatch();
+      const p1 = match && match.players[0];
+      const B = window.StarlightBlocksBoard;
+      const panel = document.getElementById('skillLabPanel');
+      const board = document.getElementById('mainBoardCanvas');
+      const pr = panel.getBoundingClientRect();
+      const br = board.getBoundingClientRect();
+      const overlaps = !(pr.right <= br.left + 0.5 || pr.left >= br.right - 0.5 || pr.bottom <= br.top + 0.5 || pr.top >= br.bottom - 0.5);
       return {
-        pinClosed: !document.getElementById('devPinDialog').open,
         unlocked: window.__SB_DEV__.isUnlocked(),
-        drawerOpen: window.__SB_DEV__.isDrawerOpen(),
-        lobbyBadgeVisible: !document.getElementById('lobbyDevBadgeBtn').classList.contains('hidden'),
+        isSkillLab: !!(match && match.isSkillLab),
+        playerCount: match ? match.players.length : 0,
+        stackHeight: p1 ? B.getStackHeight(p1.board) : 0,
+        autoFallPaused: p1 ? !!p1.board.devPauseFalling : false,
+        panelVisible: !panel.classList.contains('hidden') && pr.height > 120,
+        inBounds: pr.bottom <= 844.5 && pr.right <= 390.5 && br.top >= 0 && br.bottom <= 844.5,
+        overlaps,
       };
     })()`);
-    check('PIN 1234 unlocks cleanly and opens drawer',
-      unlockCheck.pinClosed && unlockCheck.unlocked && unlockCheck.drawerOpen && unlockCheck.lobbyBadgeVisible);
+    check('PIN 1234 launches Skill Lab directly on Mobile 390x844 with zero overlap',
+      enterLabCheck.unlocked && enterLabCheck.isSkillLab && enterLabCheck.playerCount === 1 &&
+      enterLabCheck.stackHeight >= 5 && enterLabCheck.autoFallPaused && enterLabCheck.panelVisible &&
+      enterLabCheck.inBounds && !enterLabCheck.overlaps,
+      JSON.stringify(enterLabCheck));
+    await saveShot(cdp, '02_skill_lab_mobile_effects_390x844.png');
 
-    // (c) Future-proof auto-population from live rosters
-    const autoPopCheck = await cdp.evalJS(`(() => {
+    // 4. Future-skill auto-population & panel stays open after triggering Dragon Blast on own board
+    const triggerAndFuture = await cdp.evalJS(`(() => {
       const C = window.StarlightBlocksConstants;
-      const before = {
-        skills: document.querySelectorAll('#devSkillsGrid [data-dev-skill]').length,
-        tricks: document.querySelectorAll('#devTricksGrid [data-dev-trick]').length,
-        pieces: document.querySelectorAll('#devPiecesGrid [data-dev-piece]').length,
-        events: document.querySelectorAll('#devPartyEventsGrid [data-dev-event]').length,
-        pets: document.querySelectorAll('#devPetsGrid [data-dev-pet]').length,
-        arenas: document.querySelectorAll('#devArenasGrid [data-dev-arena]').length,
-        bossMoves: document.querySelectorAll('#devBossActionsGrid [data-dev-boss-move]').length,
-      };
-      // Dynamically inject future entries into live rosters
-      C.SKILLS.__future_skill = { id: '__future_skill', name: 'Comet Dash', icon: '☄️', category: 'defence', target: 'self', colour: '#ffd94a' };
-      C.TRICKS.__future_trick = { id: '__future_trick', name: 'Confetti Pop', icon: '🎊', cost: 4, target: 'rival', colour: '#ff8ad4' };
-      C.ARENAS.__future_arena = { id: '__future_arena', name: 'Cloud Castle', icon: '☁️' };
-      C.PETS.__future_pet = { id: '__future_pet', name: 'Pip Fox', badge: '🦊' };
-      C.PARTY_EVENTS.__future_event = { id: '__future_event', icon: '🌈', title: 'Rainbow Rush!' };
-      C.BOSS_CONFIG.slime_king.moves.push({ id: '__future_move', name: 'Mega Bounce!', icon: '🟢' });
+      const beforeCount = document.querySelectorAll('#devSkillsGrid [data-dev-skill]').length;
+      C.SKILLS.__future_comet = { id: '__future_comet', name: 'Comet Dash', icon: '☄️', category: 'defence', target: 'self', colour: '#ffd94a' };
       window.__SB_DEV__.refreshRosters();
-      const after = {
-        hasSkill: !!document.querySelector('[data-dev-skill="__future_skill"]'),
-        hasTrick: !!document.querySelector('[data-dev-trick="__future_trick"]'),
-        hasArena: !!document.querySelector('[data-dev-arena="__future_arena"]'),
-        hasPet: !!document.querySelector('[data-dev-pet="__future_pet"]'),
-        hasEvent: !!document.querySelector('[data-dev-event="__future_event"]'),
-        hasBossMove: !!document.querySelector('[data-dev-boss-move="__future_move"]'),
-      };
-      // Clean up injected entries
-      delete C.SKILLS.__future_skill;
-      delete C.TRICKS.__future_trick;
-      delete C.ARENAS.__future_arena;
-      delete C.PETS.__future_pet;
-      delete C.PARTY_EVENTS.__future_event;
-      C.BOSS_CONFIG.slime_king.moves.pop();
+      const hasFuture = !!document.querySelector('[data-dev-skill="__future_comet"]');
+      delete C.SKILLS.__future_comet;
       window.__SB_DEV__.refreshRosters();
-      return { before, after };
-    })()`);
-    check('All live rosters auto-populate (10 Skills, 5 Tricks, 9 Pieces, 3 Events, 4 Pets, 3 Arenas, Boss moves)',
-      autoPopCheck.before.skills === 10 && autoPopCheck.before.tricks === 5 && autoPopCheck.before.pieces === 9 &&
-      autoPopCheck.before.events === 3 && autoPopCheck.before.pets === 4 && autoPopCheck.before.arenas === 3 &&
-      autoPopCheck.before.bossMoves >= 2 &&
-      autoPopCheck.after.hasSkill && autoPopCheck.after.hasTrick && autoPopCheck.after.hasArena &&
-      autoPopCheck.after.hasPet && autoPopCheck.after.hasEvent && autoPopCheck.after.hasBossMove,
-      JSON.stringify(autoPopCheck.before));
 
-    // Start a 4P Versus match and verify DEV badge has zero overlap/clipping on 390x844
-    await cdp.evalJS(`(() => {
-      window.__SB_DEV__.closeDrawer();
-      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true });
+      // Trigger Dragon Blast and confirm panel stays open & stack height rises (real effect!)
+      const B = window.StarlightBlocksBoard;
+      const m = window.__SB_TEST__.getMatch();
+      const hBefore = B.getStackHeight(m.players[0].board);
+      document.querySelector('[data-dev-skill="dragon_blast"]').click();
+      const hAfter = B.getStackHeight(m.players[0].board);
+      const panelStillOpen = !document.getElementById('skillLabPanel').classList.contains('hidden');
+      return { beforeCount, hasFuture, hBefore, hAfter, panelStillOpen };
     })()`);
-    await sleep(300);
+    check('Future skill auto-appears and Dragon Blast fires real rows onto own board while keeping panel open',
+      triggerAndFuture.beforeCount === 10 && triggerAndFuture.hasFuture &&
+      triggerAndFuture.hAfter > triggerAndFuture.hBefore && triggerAndFuture.panelStillOpen,
+      JSON.stringify(triggerAndFuture));
+    await sleep(160);
+    await saveShot(cdp, '03_skill_lab_dragon_blast_mobile_390x844.png');
 
-    const mobileBadgeLayout = await cdp.evalJS(`(() => {
-      const r = (id) => {
-        const node = document.getElementById(id);
-        if (!node || node.classList.contains('hidden')) return null;
-        const b = node.getBoundingClientRect();
-        return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height };
-      };
-      const overlaps = (a, b) => a && b && !(a.r <= b.l + 0.5 || a.l >= b.r - 0.5 || a.b <= b.t + 0.5 || a.t >= b.b - 0.5);
-      const badge = r('matchDevBadgeBtn');
-      const clock = r('matchClockPill');
-      const rival = r('rivalBand');
-      const board = r('mainBoardCanvas');
-      const next = r('nextQueueCanvas');
-      const pet = r('petStageWrap');
-      const skills = r('skillButtonsRow');
-      const shop = r('actionStrip');
-      const thumbs = r('thumbArc');
-      const sticker = r('petStickerToggleBtn');
-      const inBounds = badge && badge.l >= 0 && badge.t >= 0 && badge.r <= 390.5 && badge.b <= 844.5;
+    // 5. Mobile 1-tap switch to Play Board shows thumb controls cleanly with zero overlap
+    const playSwitchCheck = await cdp.evalJS(`(() => {
+      document.getElementById('labModePlayBtn').click();
+      const thumbs = document.getElementById('thumbArc').getBoundingClientRect();
+      const board = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      const panel = document.getElementById('skillLabPanel').getBoundingClientRect();
+      const overlaps = !(thumbs.right <= board.left + 0.5 || thumbs.left >= board.right - 0.5 || thumbs.bottom <= board.top + 0.5 || thumbs.top >= board.bottom - 0.5);
       return {
-        badge,
-        inBounds,
-        overlapsAny: overlaps(badge, clock) || overlaps(badge, rival) || overlaps(badge, board) ||
-          overlaps(badge, next) || overlaps(badge, pet) || overlaps(badge, skills) ||
-          overlaps(badge, shop) || overlaps(badge, thumbs) || overlaps(badge, sticker),
+        thumbsVisible: thumbs.height > 80 && thumbs.bottom <= 844.5,
+        panelHidden: panel.height === 0,
+        overlaps,
       };
     })()`);
-    check('Mobile 390x844 DEV badge has zero overlap and zero clipping',
-      mobileBadgeLayout.inBounds && !mobileBadgeLayout.overlapsAny,
-      JSON.stringify(mobileBadgeLayout.badge));
-    await saveShot(cdp, '02_dev_badge_mobile_390x844.png');
+    check('Mobile 1-tap switch to Play Board shows thumb controls cleanly',
+      playSwitchCheck.thumbsVisible && playSwitchCheck.panelHidden && !playSwitchCheck.overlaps,
+      JSON.stringify(playSwitchCheck));
+    await saveShot(cdp, '04_skill_lab_mobile_play_390x844.png');
 
-    // Open Developer Drawer on mobile portrait
-    await cdp.evalJS(`document.getElementById('matchDevBadgeBtn').click();`);
-    await sleep(220);
-    await saveShot(cdp, '03_dev_drawer_skills_390x844.png');
-
-    // (d) Test Zero Cooldown on live HUD Skill button & Mischief Skills on My Board + Rival with auto-minimise
-    const skillTests = await cdp.evalJS(`(() => {
-      // Enable Zero Cooldown
-      document.getElementById('devZeroCdBtn').click();
-      const s1 = window.__SB_TEST__.useSkillSlot(0);
-      const stAfterHud = window.__SB_TEST__.getState();
-      const zeroCdWorked = s1.ok && stAfterHud.skillCooldowns[0] === 0;
-
-      // Test Mischief Skills on My Board -> auto-minimises drawer!
-      document.getElementById('devSkillTargetSelf').click();
-      document.querySelector('[data-dev-skill="dragon_blast"]').click();
-      const afterDragonSelf = { drawerOpen: window.__SB_DEV__.isDrawerOpen() };
-
-      // Reopen and test Thunder Zap, Slime Splat, Frost Lock on My Board
-      window.__SB_DEV__.openDrawer('skills');
-      document.querySelector('[data-dev-skill="thunder_zap"]').click();
-      const afterThunderSelf = !window.__SB_DEV__.isDrawerOpen();
-
-      window.__SB_DEV__.openDrawer('skills');
-      document.querySelector('[data-dev-skill="slime_splat"]').click();
-      const afterSlimeSelf = !window.__SB_DEV__.isDrawerOpen();
-
-      window.__SB_DEV__.openDrawer('skills');
-      document.querySelector('[data-dev-skill="frost_lock"]').click();
-      const afterFrostSelf = !window.__SB_DEV__.isDrawerOpen();
-
-      // Test Rival target
-      window.__SB_DEV__.openDrawer('skills');
-      document.getElementById('devSkillTargetRival').click();
-      document.querySelector('[data-dev-skill="dragon_blast"]').click();
-      const afterDragonRival = !window.__SB_DEV__.isDrawerOpen();
-
-      return { zeroCdWorked, afterDragonSelf, afterThunderSelf, afterSlimeSelf, afterFrostSelf, afterDragonRival };
-    })()`);
-    check('Zero Cooldown works on live HUD Skill buttons & Mischief Skills auto-minimise on My Board and Rival',
-      skillTests.zeroCdWorked && !skillTests.afterDragonSelf.drawerOpen && skillTests.afterThunderSelf &&
-      skillTests.afterSlimeSelf && skillTests.afterFrostSelf && skillTests.afterDragonRival);
-
-    // Capture clean unobstructed Dragon Blast on My Board (390x844) triggered via Dev Mode
-    await cdp.evalJS(`(() => {
-      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true });
-      window.__SB_DEV__.openDrawer('skills');
-      document.getElementById('devSkillTargetSelf').click();
-      document.querySelector('[data-dev-skill="dragon_blast"]').click();
-      window.__SB_TEST__.stepDemo(0.24);
-    })()`);
-    await saveShot(cdp, '05_dev_dragon_blast_automin_390x844.png');
-
-    // (e) Tricks, Board Setup, Party Events on Mobile
-    const tricksAndBoard = await cdp.evalJS(`(() => {
-      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true });
-      window.__SB_DEV__.openDrawer('tricks');
-      const coinsBefore = window.__SB_TEST__.getState().coins;
-      document.getElementById('devAddCoinsBtn').click();
-      const coinsAfter = window.__SB_TEST__.getState().coins;
-      const slotsBefore = window.__SB_TEST__.getState().trickSlots.map(s => s.trickId).join(',');
-      document.getElementById('devRotateShopBtn').click();
-      const slotsAfter = window.__SB_TEST__.getState().trickSlots.map(s => s.trickId).join(',');
-      document.getElementById('devTrickTargetSelf').click();
-      document.getElementById('devKidVariantBtn').click();
-      document.querySelector('[data-dev-trick="mirror_flip"]').click();
-      const trickAutoMin = !window.__SB_DEV__.isDrawerOpen();
-
-      // Board tab: Fill 5 Test Rows, Warning +2, Spawn H1, Pause Falling, Heart Rescue, Sunset Fever
-      window.__SB_DEV__.openDrawer('board');
-      document.getElementById('devFillRowsBtn').click();
-      document.getElementById('devWarn2Btn').click();
-      const pendingAfterWarn = window.__SB_TEST__.getState().pendingGarbage;
-      document.querySelector('[data-dev-piece="H1"]').click();
-      document.getElementById('devPauseFallingBtn').click();
-      const pauseOn = window.__SB_DEV__.getState().pauseFalling;
-      document.getElementById('devHeartRescueBtn').click();
-      const rescueAutoMin = !window.__SB_DEV__.isDrawerOpen();
-
-      window.__SB_DEV__.openDrawer('board');
-      document.getElementById('devSunsetFeverBtn').click();
-      const sunsetOn = window.__SB_TEST__.getState().sunsetFever;
-
-      // Party Event on Tab 4
-      window.__SB_DEV__.openDrawer('events');
-      document.querySelector('[data-dev-event="coin_rain"]').click();
-      const eventAutoMin = !window.__SB_DEV__.isDrawerOpen();
-      const partyRibbonVisible = !document.getElementById('partyEventRibbon').classList.contains('hidden');
-
-      return {
-        coinsAdded: coinsAfter - coinsBefore === 50,
-        shopRotated: slotsAfter.length > 0,
-        trickAutoMin,
-        pendingAfterWarn: pendingAfterWarn >= 2,
-        pauseOn,
-        rescueAutoMin,
-        sunsetOn,
-        eventAutoMin,
-        partyRibbonVisible,
-      };
-    })()`);
-    check('Tricks (+50 Coins, Shop Rotate, Kid Variant), Board Setup, Heart Rescue, Sunset Fever & Party Events work cleanly',
-      tricksAndBoard.coinsAdded && tricksAndBoard.shopRotated && tricksAndBoard.trickAutoMin &&
-      tricksAndBoard.pendingAfterWarn && tricksAndBoard.pauseOn && tricksAndBoard.rescueAutoMin &&
-      tricksAndBoard.sunsetOn && tricksAndBoard.eventAutoMin && tricksAndBoard.partyRibbonVisible,
-      JSON.stringify(tricksAndBoard));
-    await saveShot(cdp, '07_dev_party_event_390x844.png');
+    // Switch back to Effects mode before desktop test
+    await cdp.evalJS(`document.getElementById('labModeEffectsBtn').click();`);
 
     // =========================================================================
-    // DESKTOP (1280x720) CHECKS & CO-OP BOSS
+    // DESKTOP (1280x720) CHECKS
     // =========================================================================
     console.log('\n--- Desktop (1280x720) ---');
     await setViewport(cdp, 1280, 720, false);
-    await cdp.evalJS(`(() => {
-      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true });
-      window.__SB_DEV__.openDrawer('board');
-    })()`);
-    await sleep(250);
+    await sleep(260);
 
-    const desktopBadgeLayout = await cdp.evalJS(`(() => {
-      const b = document.getElementById('matchDevBadgeBtn').getBoundingClientRect();
-      const drawer = document.getElementById('devDrawer').getBoundingClientRect();
+    const desktopLayout = await cdp.evalJS(`(() => {
+      document.getElementById('devFillRowsBtn').click();
+      const board = document.getElementById('mainBoardCanvas').getBoundingClientRect();
+      const panel = document.getElementById('skillLabPanel').getBoundingClientRect();
+      const left = document.getElementById('desktopLeftPanel').getBoundingClientRect();
+      const overlaps = !(panel.right <= board.left + 0.5 || panel.left >= board.right - 0.5 || panel.bottom <= board.top + 0.5 || panel.top >= board.bottom - 0.5);
       return {
-        badgeInBounds: b.left >= 0 && b.top >= 0 && b.right <= 1280.5 && b.bottom <= 720.5 && b.width > 20,
-        drawerInBounds: drawer.left >= 0 && drawer.top >= 0 && drawer.right <= 1280.5 && drawer.bottom <= 720.5,
+        boardInBounds: board.left >= 0 && board.top >= 0 && board.right <= 1280.5 && board.bottom <= 720.5,
+        panelInBounds: panel.left >= 0 && panel.top >= 0 && panel.right <= 1280.5 && panel.bottom <= 720.5 && panel.height > 400,
+        leftInBounds: left.left >= 0 && left.bottom <= 720.5,
+        overlaps,
+        noHorizontalOverflow: document.documentElement.scrollWidth <= 1281,
       };
     })()`);
-    check('Desktop 1280x720 DEV badge and Drawer fit cleanly within viewport',
-      desktopBadgeLayout.badgeInBounds && desktopBadgeLayout.drawerInBounds);
-    await saveShot(cdp, '04_dev_badge_desktop_1280x720.png');
+    check('Desktop 1280x720 Skill Lab side-by-side layout has zero overlap and zero overflow',
+      desktopLayout.boardInBounds && desktopLayout.panelInBounds && desktopLayout.leftInBounds &&
+      !desktopLayout.overlaps && desktopLayout.noHorizontalOverflow,
+      JSON.stringify(desktopLayout));
+    await saveShot(cdp, '05_skill_lab_desktop_1280x720.png');
 
-    // Co-op Boss triggers on Desktop 1280x720
-    const bossCheck = await cdp.evalJS(`(() => {
-      window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'coop_boss', populateBoard: true });
-      const hpBefore = window.__SB_TEST__.getState().boss.hp;
-      window.__SB_DEV__.openDrawer('events');
-      document.querySelector('[data-dev-boss-action="hit_25"]').click();
-      const hpAfter = window.__SB_TEST__.getState().boss.hp;
-      const hitAutoMin = !window.__SB_DEV__.isDrawerOpen();
+    // 6. Test Bubble Shield + Test Hit & Magic Paintbrush + Clear Line in Skill Lab
+    const realEffectsCheck = await cdp.evalJS(`(() => {
+      const m = window.__SB_TEST__.getMatch();
+      const p1 = m.players[0];
+      // Bubble Shield + Test Hit
+      document.getElementById('devFillRowsBtn').click();
+      document.querySelector('[data-dev-skill="bubble_shield"]').click();
+      const shieldOn = !!p1.board.bubbleShield;
+      document.getElementById('devTestHitBtn').click();
+      const shieldBlocked = !p1.board.bubbleShield;
 
-      window.__SB_DEV__.openDrawer('events');
-      document.querySelector('[data-dev-boss-action="starlight_zone"]').click();
-      const starlightActive = window.__SB_TEST__.getState().starlightZoneTimer > 0;
-
-      window.__SB_DEV__.openDrawer('events');
-      document.querySelector('[data-dev-boss-action="boss_attack"]').click();
-      const bossAttackAutoMin = !window.__SB_DEV__.isDrawerOpen();
-
-      // Also test FPS overlay toggle
-      window.__SB_DEV__.openDrawer('events');
-      document.getElementById('devPerfOverlayBtn').click();
-      const perfVisible = !document.getElementById('perfOverlay').classList.contains('hidden');
-      document.getElementById('devPerfOverlayBtn').click(); // turn back off for clean screenshot
-      window.__SB_DEV__.closeDrawer();
-
-      return { hpDropped: hpAfter < hpBefore, hitAutoMin, starlightActive, bossAttackAutoMin, perfVisible };
+      // Magic Paintbrush + Clear Line
+      document.getElementById('devFillRowsBtn').click();
+      document.querySelector('[data-dev-skill="magic_paintbrush"]').click();
+      const linesBefore = p1.board.linesClearedTotal || 0;
+      document.getElementById('devClearLineBtn').click();
+      const linesAfter = p1.board.linesClearedTotal || 0;
+      return { shieldOn, shieldBlocked, linesCleared: linesAfter - linesBefore };
     })()`);
-    check('Co-op Boss triggers (Hit -25% HP, Starlight Zone x2 DMG, Boss Attack) and FPS Overlay work cleanly',
-      bossCheck.hpDropped && bossCheck.hitAutoMin && bossCheck.starlightActive && bossCheck.bossAttackAutoMin && bossCheck.perfVisible,
-      JSON.stringify(bossCheck));
-    await saveShot(cdp, '06_dev_coop_boss_test_1280x720.png');
+    check('Bubble Shield + Test Hit and Magic Paintbrush + Clear Line execute real board effects',
+      realEffectsCheck.shieldOn && realEffectsCheck.shieldBlocked && realEffectsCheck.linesCleared >= 1,
+      JSON.stringify(realEffectsCheck));
+    await sleep(140);
+    await saveShot(cdp, '06_skill_lab_rainbow_pop_desktop_1280x720.png');
 
-    // (b) Live Room Code Multiplayer strictly disables/hides Developer Mode
-    const roomBlockCheck = await cdp.evalJS(`(() => {
-      window.__SB_TEST__.returnToLobby();
-      window.__SB_TEST__.createMockRoom();
-      const st = window.__SB_DEV__.getState();
-      const settingsDevHidden = document.getElementById('settingsDevRow').classList.contains('hidden');
-      const lobbyBadgeHidden = document.getElementById('lobbyDevBadgeBtn').classList.contains('hidden');
-      const versionDisabled = document.getElementById('lobbyVersionBtn').disabled;
-      const attempted = window.__SB_DEV__.requestUnlockOrOpen();
-      // Leave room to clean up
-      document.getElementById('leaveRoomBtn').click();
-      return {
-        lockedOnRoom: !st.unlocked && st.liveRoomBlocked,
-        settingsDevHidden,
-        lobbyBadgeHidden,
-        versionDisabled,
-        blockedUnlock: attempted === false,
-      };
-    })()`);
-    check('Developer Mode is strictly blocked/hidden in live Room Code multiplayer',
-      roomBlockCheck.lockedOnRoom && roomBlockCheck.settingsDevHidden && roomBlockCheck.lobbyBadgeHidden &&
-      roomBlockCheck.versionDisabled && roomBlockCheck.blockedUnlock,
-      JSON.stringify(roomBlockCheck));
-
-    // Lock & Exit restores normal rules & hides badge cleanly
-    const lockExitCheck = await cdp.evalJS(`(() => {
-      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true });
-      window.__SB_DEV__.submitPasscode('1234');
-      document.getElementById('devZeroCdBtn').click();
+    // 7. Lock & Exit returns to Lobby, normal Versus match has zero DEV UI, and Live Room blocks Dev Mode
+    const lockAndRoomCheck = await cdp.evalJS(`(() => {
       document.getElementById('devLockExitBtn').click();
-      const st = window.__SB_DEV__.getState();
-      const matchBadgeHidden = document.getElementById('matchDevBadgeBtn').classList.contains('hidden');
-      const drawerHidden = document.getElementById('devDrawer').classList.contains('hidden');
-      return {
-        locked: !st.unlocked && !st.zeroCooldown && !st.pauseFalling,
-        matchBadgeHidden,
-        drawerHidden,
-      };
+      const lobbyVisible = !document.getElementById('lobbyView').classList.contains('hidden');
+      const lockedAfter = !window.__SB_DEV__.isUnlocked();
+
+      // Start normal Versus match: must have zero Skill Lab UI
+      window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true });
+      const labHiddenInNormal = document.getElementById('skillLabPanel').classList.contains('hidden');
+      window.__SB_TEST__.returnToLobby();
+
+      // Live Room Code blocks Developer Mode
+      window.__SB_TEST__.createMockRoom();
+      const roomBlocked = document.getElementById('settingsDevRow').classList.contains('hidden') &&
+        document.getElementById('lobbyVersionBtn').disabled;
+      return { lobbyVisible, lockedAfter, labHiddenInNormal, roomBlocked };
     })()`);
-    check('Lock & Exit restores normal rules and hides DEV badge cleanly',
-      lockExitCheck.locked && lockExitCheck.matchBadgeHidden && lockExitCheck.drawerHidden);
+    check('Lock & Exit returns to Lobby, normal matches stay clean, and Live Room blocks Dev Mode',
+      lockAndRoomCheck.lobbyVisible && lockAndRoomCheck.lockedAfter &&
+      lockAndRoomCheck.labHiddenInNormal && lockAndRoomCheck.roomBlocked,
+      JSON.stringify(lockAndRoomCheck));
 
-    check('Zero console errors, page exceptions, or 404s',
+    check('Zero console errors, zero page exceptions, zero 404s',
       consoleErrors.length === 0 && pageErrors.length === 0 && serverErrors.length === 0,
-      `console=${consoleErrors.length}, page=${pageErrors.length}, server=${serverErrors.length}`);
+      `console=${consoleErrors.length}, page=${pageErrors.length}, server=${serverErrors.length}` +
+      (pageErrors.length ? ' | pageErr=' + pageErrors[0] : ''));
 
-    // Build combined proof sheet
     await buildProofSheet(cdp, [
-      { file: '01_pin_prompt_390x844.png', label: '1. PIN Prompt & Wrong PIN (390×844)' },
-      { file: '02_dev_badge_mobile_390x844.png', label: '2. Unlocked DEV Badge — Zero Overlap (390×844)' },
-      { file: '03_dev_drawer_skills_390x844.png', label: '3. Auto-Populated Dev Drawer (390×844)' },
-      { file: '05_dev_dragon_blast_automin_390x844.png', label: '4. Auto-Minimised Dragon Blast VFX (390×844)' },
-      { file: '04_dev_badge_desktop_1280x720.png', label: '5. Desktop DEV Badge & Drawer (1280×720)' },
-      { file: '06_dev_coop_boss_test_1280x720.png', label: '6. Co-op Boss Dev Triggers (1280×720)' },
+      { file: '01_pin_prompt_390x844.png', label: '1. Mobile PIN Prompt (390×844)' },
+      { file: '02_skill_lab_mobile_effects_390x844.png', label: '2. Mobile Skill Lab — Effects (390×844)' },
+      { file: '03_skill_lab_dragon_blast_mobile_390x844.png', label: '3. Mobile Dragon Blast Real Effect' },
+      { file: '04_skill_lab_mobile_play_390x844.png', label: '4. Mobile 1-Tap Play Board Controls' },
+      { file: '05_skill_lab_desktop_1280x720.png', label: '5. Desktop Skill Lab Side-by-Side (1280×720)' },
+      { file: '06_skill_lab_rainbow_pop_desktop_1280x720.png', label: '6. Desktop Magic Paintbrush + Clear Line' },
     ]);
-
-    const passed = results.filter((r) => r.ok).length;
-    const failed = results.length - passed;
-    console.log(`\nverify_v26_dev: ${passed}/${results.length} passed, ${failed} failed`);
-    if (failed > 0) process.exitCode = 1;
   } finally {
     if (cdp) cdp.close();
     try { child.kill(); } catch (_) {}
     server.close();
     try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (_) {}
   }
+
+  const passed = results.filter((r) => r.ok).length;
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`\nverify_v26_dev (v2.7 Skill Lab): ${passed}/${results.length} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
 })();

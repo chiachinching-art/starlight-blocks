@@ -1172,6 +1172,7 @@
 
   // Clean test / E2E staging hook
   window.__SB_TEST__ = {
+    getMatch() { return match; },
     getState() {
       const me = match ? M.getPlayer(match, localPlayerId) : null;
       return {
@@ -1658,7 +1659,7 @@
       if (!match || roomCtrl) return { ok: false };
       const res = M.devClearBottomLine(match, localPlayerId);
       if (res && res.ok) {
-        A.playLineClear(res.paintBlasted > 0 ? 4 : 1);
+        A.playClear(res.paintBlasted > 0 ? 4 : 1, 1);
         ui.showToast(res.paintBlasted > 0
           ? `🌈 Rainbow Pop! Cleared line + ${res.paintBlasted} painted blocks!`
           : '✨ Bottom line cleared!');
