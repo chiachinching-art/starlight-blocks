@@ -53,13 +53,13 @@
               <p id="difficultyHint" class="micro-hint"></p>
             </section>
 
-            <!-- 2 Pre-Match Skills (Choose 2 of 10) -->
-            <section class="lobby-section" id="skillPickerSection">
+            <!-- 2 Pre-Match Skills: Compact Equipped Bar + Pop-Out Picker -->
+            <section class="lobby-section equipped-skills-section" id="skillPickerSection">
               <div class="section-label-row">
-                <span class="section-label">Pick 2 Match Skills</span>
-                <span id="skillCountBadge" class="count-pill">2 / 2</span>
+                <span class="section-label">Equipped Match Skills</span>
+                <button type="button" id="chooseSkillsBtn" class="mini-pill choose-skills-btn">✨ Choose Skills</button>
               </div>
-              <div id="skillPickerGrid" class="skill-picker-grid"></div>
+              <div id="equippedSkillsBar" class="equipped-skills-bar" aria-label="Equipped Skills"></div>
             </section>
           </div>
 
@@ -145,7 +145,7 @@
 
         <footer class="lobby-footer">
           <button type="button" id="startMatchBtn" class="glossy-btn btn-play">▶ Start Match!</button>
-          <p class="footer-pledge">Zero ads · Zero accounts · Zero real money · Fresh start every match · <button type="button" id="lobbyVersionBtn" class="version-tap-btn" title="Starlight Blocks v2.7">v2.7</button></p>
+          <p class="footer-pledge">Zero ads · Zero accounts · Zero real money · Fresh start every match · <button type="button" id="lobbyVersionBtn" class="version-tap-btn" title="Starlight Blocks v2.8">v2.8</button></p>
         </footer>
       </div>
     </main>
@@ -252,7 +252,7 @@
               <span class="key-cap">C / Shift</span><span>Hold</span>
               <span class="key-cap">Esc / P</span><span>Pause</span>
               <span class="key-cap powers-only-key">1 · 2</span><span class="powers-only-key">Quick Trick</span>
-              <span class="key-cap powers-only-key">Q · E</span><span class="powers-only-key">Skills (15s)</span>
+              <span class="key-cap powers-only-key">Q · E</span><span class="powers-only-key">Skills</span>
             </div>
           </div>
         </aside>
@@ -471,6 +471,26 @@
           <button type="button" id="resumeMatchBtn" class="glossy-btn btn-play">Resume</button>
           <button type="button" id="restartMatchBtn" class="glossy-btn btn-gold">🔄 Restart</button>
           <button type="button" id="quitMatchBtn" class="glossy-btn btn-soft-red">Back to Lobby</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ================================================================
+         NATIVE <dialog> STORYBOOK SKILL PICKER POP-OUT (Choose 2 of 10)
+         ================================================================ -->
+    <dialog id="skillPickerDialog" class="storybook-dialog skill-picker-dialog" aria-labelledby="skillPickerTitle">
+      <div class="dialog-inner skill-picker-inner">
+        <div class="dialog-head">
+          <div class="skill-dialog-title-wrap">
+            <h2 id="skillPickerTitle">✨ Choose 2 Match Skills</h2>
+            <span id="skillCountBadge" class="count-pill">2 / 2</span>
+          </div>
+          <button type="button" id="closeSkillPickerBtn" class="icon-mini-btn" aria-label="Close Skill Picker">✕</button>
+        </div>
+        <p class="micro-hint skill-picker-sub">All Skills start ready at 0:00! Pick any 2 — Quick (20s), Tactical (28s), or Heavy Hitters (35s).</p>
+        <div id="skillPickerGrid" class="skill-picker-grid"></div>
+        <div class="dialog-actions">
+          <button type="button" id="doneSkillPickerBtn" class="glossy-btn btn-play">Done</button>
         </div>
       </div>
     </dialog>

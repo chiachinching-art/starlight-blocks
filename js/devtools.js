@@ -30,6 +30,8 @@
       shortName: sk.shortName || sk.name || sk.id,
       icon: sk.icon || '✨',
       category: sk.category || 'defence',
+      passive: !!sk.passive,
+      cooldownSec: sk.cooldownSec || cfg.SKILL_COOLDOWN_SEC || 28,
       target: sk.target || 'self',
       colour: sk.colour || '#ffd94a',
     }));
@@ -301,10 +303,15 @@
       if (skillsGrid) {
         skillsGrid.innerHTML = '';
         rosters.skills.forEach((sk) => {
+          const catClass = sk.passive
+            ? 'dev-btn-passive'
+            : (sk.category === 'mischief' ? 'dev-btn-mischief' : 'dev-btn-defence');
+          const cdTag = sk.passive ? `${sk.cooldownSec}s Auto` : `${sk.cooldownSec}s`;
+          const labName = sk.id === 'spark_bomb' ? 'Spark Bomb' : (sk.id === 'magic_paintbrush' ? 'Magic Brush' : sk.name);
           const btn = makeActionBtn(
-            sk.name,
+            `${labName} (${cdTag})`,
             sk.icon,
-            sk.category === 'mischief' ? 'dev-btn-mischief' : 'dev-btn-defence',
+            catClass,
             () => {
               if (typeof h.onTriggerSkill === 'function') h.onTriggerSkill(sk.id, 'self');
             },

@@ -38,7 +38,7 @@ Do not regress or revert these without explicit user approval:
 - Visually inspect exported screenshots before claiming layout or visual polish is complete.
 
 ## 5. Phone 60–120 FPS Performance Rules (Never Repeat Pre-v2.4 Slowdowns)
-Follow these rules on every future feature, skill, or visual effect so phones stay silky smooth at 60–120 FPS:
+**Go bold on visual polish, optimize under the hood:** Never shrink, tone down, or hold back on big, lively, expressive animations (pet leaps, dramatic spell bursts, bouncy block pops, celebratory banners). Achieve smoothness through smart rendering — not timid visuals — and let lower quality modes gracefully trim only extra background particles:
 1. **Cache static artwork once, never repaint from scratch every frame:** Keep the wooden board frame, grid lines, and bevelled block sprites cached offscreen and stamp them in one draw rather than rebuilding bevels, clips, and borders 200+ times per frame.
 2. **Never measure screen layout inside the animation loop:** Cache canvas sizes and spell-target positions on match start, resize, or comfort toggle — never call layout measurements (`getBoundingClientRect` / `offsetWidth`) every frame after updating UI styles.
 3. **Zero heavy canvas blur shadows in per-frame loops:** Avoid `shadowBlur` inside block, ghost, particle, snowflake, firefly, or frame loops; use crisp layered translucent strokes/halos or pre-baked sprites instead.

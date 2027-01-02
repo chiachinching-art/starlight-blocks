@@ -121,9 +121,8 @@
     // Check ready (0s cooldown) skills first
     for (let i = 0; i < 2; i++) {
       const sk = C.SKILLS[player.skills[i]];
-      if (!sk || player.skillCooldowns[i] > 0) continue;
+      if (!sk || sk.passive || player.skillCooldowns[i] > 0) continue;
       if (sk.id === 'star_sweep' && B.getStackHeight(player.board) < 6) continue;
-      if (sk.id === 'bubble_shield' && player.board.bubbleShield) continue;
       M.useSkill(match, player.id, i);
       return;
     }

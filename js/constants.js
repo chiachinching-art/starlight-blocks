@@ -6,7 +6,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const APP_VERSION = 'v2.6';
+  const APP_VERSION = 'v2.8';
   const DEV_PASSCODE = '1234';
   const COLS = 10;
   const VISIBLE_ROWS = 20;
@@ -27,7 +27,7 @@
   const CLEAR_FLASH_SEC = 0.22;
   const RESCUE_IMMUNITY_SEC = 2.0;
   const SUPPORTER_COOLDOWN_SEC = 1.5;
-  const SKILL_COOLDOWN_SEC = 15.0;
+  const SKILL_COOLDOWN_SEC = 28.0;
   const TRICK_REFRESH_SEC = 0.65;
   const TRICK_ROTATE_SEC = 15.0;
   const BOARD_THUMP_SEC = 0.16;
@@ -316,25 +316,28 @@
       shortName: 'Sweep',
       icon: '⭐',
       category: 'defence',
+      cooldownSec: 35,
       chargeLines: 6,
       target: 'self',
       colour: '#ffca3a',
       fxAsset: 'vfx_star_comet',
       bannerText: 'STAR SWEEP!',
-      desc: 'Sweeps a chunky shooting star across your bottom 2 rows.',
+      desc: 'Sweeps a chunky shooting star across your bottom 2 rows, clearing them cleanly.',
     },
     bubble_shield: {
       id: 'bubble_shield',
       name: 'Bubble Shield',
       shortName: 'Shield',
       icon: '🫧',
-      category: 'defence',
+      category: 'passive',
+      passive: true,
+      cooldownSec: 28,
       chargeLines: 4,
       target: 'self',
       colour: '#5cd6ff',
       fxAsset: 'fx_bubble_shield',
-      bannerText: 'BUBBLE SHIELD!',
-      desc: 'Blocks the next incoming attack or trick.',
+      bannerText: 'BLOCKED!',
+      desc: 'Passive Auto-Block: Stays armed automatically and blocks the next incoming attack or trick, then re-arms once ready.',
     },
     golden_drop: {
       id: 'golden_drop',
@@ -342,12 +345,13 @@
       shortName: '1×1',
       icon: '🟨',
       category: 'defence',
+      cooldownSec: 20,
       chargeLines: 4,
       target: 'self',
       colour: '#ffe04f',
       fxAsset: 'fx_golden_drop',
       bannerText: 'GOLDEN 1×1!',
-      desc: 'Drops a handy 1×1 golden helper cube next.',
+      desc: 'Drops a handy 1×1 golden helper cube next to plug any awkward gap.',
     },
     rainbow_beam: {
       id: 'rainbow_beam',
@@ -355,6 +359,7 @@
       shortName: 'Rainbow',
       icon: '🌈',
       category: 'defence',
+      cooldownSec: 20,
       chargeLines: 5,
       target: 'self',
       colour: '#ff78c8',
@@ -364,29 +369,31 @@
     },
     spark_bomb: {
       id: 'spark_bomb',
-      name: 'Spark Bomb',
+      name: 'Starlight Spark Bomb',
       shortName: 'Bomb',
       icon: '💣',
       category: 'defence',
+      cooldownSec: 28,
       chargeLines: 5,
       target: 'self',
       colour: '#ffd24a',
       fxAsset: 'fx_spark_bomb',
       bannerText: 'SPARK BOMB!',
-      desc: 'Lobs a star bomb that flashes 3… 2… 1… and blasts a neat 3×3 crater.',
+      desc: 'Drops as a glowing aimable bomb piece; on landing, blasts a full cross (entire row + 3 blocks down) with a starburst boom.',
     },
     magic_paintbrush: {
       id: 'magic_paintbrush',
-      name: 'Magic Brush',
+      name: 'Magic Paintbrush',
       shortName: 'Brush',
       icon: '🖌️',
       category: 'defence',
+      cooldownSec: 28,
       chargeLines: 5,
       target: 'self',
       colour: '#ff7ad9',
       fxAsset: 'fx_magic_paintbrush',
       bannerText: 'MAGIC BRUSH!',
-      desc: 'Paints a rainbow cluster — clearing any touching line chain-pops it all!',
+      desc: 'Sweeps your bottom 4 rows, paints shut up to 3 trapped holes with rainbow blocks, and instantly bursts any completed rows in confetti.',
     },
     frost_lock: {
       id: 'frost_lock',
@@ -394,12 +401,13 @@
       shortName: 'Frost',
       icon: '❄️',
       category: 'mischief',
+      cooldownSec: 28,
       chargeLines: 5,
       target: 'rival',
       colour: '#74d7ff',
       fxAsset: 'vfx_frost_icicles',
       bannerText: 'FROST LOCK!',
-      desc: 'Freezes a rival’s Next preview in ice.',
+      desc: 'Slams glossy icicles across a rival’s bottom 2 rows, freezing them solid until they drop 3 pieces (Kid: 1 piece).',
     },
     dragon_blast: {
       id: 'dragon_blast',
@@ -407,12 +415,13 @@
       shortName: 'Dragon',
       icon: '🔥',
       category: 'mischief',
+      cooldownSec: 35,
       chargeLines: 6,
       target: 'rival',
       colour: '#ff8a47',
       fxAsset: 'fx_fire_dragon',
       bannerText: 'DRAGON BLAST!',
-      desc: 'Fire Dragon breathes a golden flame across a rival to pop 2 sizzling rows (Kid: 1 row).',
+      desc: 'Fire Dragon breathes golden flame across a rival to push up +2 sizzling rows (Kid: +1 row).',
     },
     slime_splat: {
       id: 'slime_splat',
@@ -420,12 +429,13 @@
       shortName: 'Slime',
       icon: '🫧',
       category: 'mischief',
+      cooldownSec: 28,
       chargeLines: 5,
       target: 'rival',
       colour: '#4de6c8',
       fxAsset: 'fx_slime_splat',
       bannerText: 'SLIME SPLAT!',
-      desc: 'Belly-flops a cheeky turquoise slime onto a rival corner.',
+      desc: 'Giant grinning turquoise slime belly-flops onto a rival’s board, coating 4 blocks (Kid: 2) in sticky slime taking 2 line clears to remove.',
     },
     thunder_zap: {
       id: 'thunder_zap',
@@ -433,14 +443,20 @@
       shortName: 'Thunder',
       icon: '⚡',
       category: 'mischief',
+      cooldownSec: 35,
       chargeLines: 6,
       target: 'rival',
       colour: '#ffd94a',
       fxAsset: 'vfx_thunder_zap',
       bannerText: 'THUNDER ZAP!',
-      desc: 'Puffs a grumpy storm cloud that slams 3 golden bolts and pops 2 messy rows (Kid: 1 gentle row).',
+      desc: 'Storm cloud slams 3 chunky golden bolts into a rival’s lower stack, punching 3 jagged holes inside their rows (Kid: 1 hole).',
     },
   };
+
+  function getSkillCooldownSec(skillId) {
+    const sk = SKILLS[skillId];
+    return (sk && sk.cooldownSec) ? sk.cooldownSec : SKILL_COOLDOWN_SEC;
+  }
 
   const ARENAS = {
     windmill_meadow: {
@@ -691,6 +707,7 @@
     PETS,
     DIFFICULTIES,
     SKILLS,
+    getSkillCooldownSec,
     DEFAULT_SKILLS,
     ARENAS,
     FX_ASSETS,

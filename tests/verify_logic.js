@@ -97,8 +97,19 @@ test('test_constants_spec_values', () => {
 
   const skills = Object.values(C.SKILLS);
   assertEqual(skills.length, 10, '10 skills');
-  assertEqual(skills.filter((s) => s.category === 'defence').length, 6, '6 defence skills');
+  assertEqual(skills.filter((s) => s.category === 'defence').length, 5, '5 defence skills');
+  assertEqual(skills.filter((s) => s.category === 'passive').length, 1, '1 passive skill (Bubble Shield)');
   assertEqual(skills.filter((s) => s.category === 'mischief').length, 4, '4 mischief skills');
+  assertEqual(C.getSkillCooldownSec('golden_drop'), 20, '20s Quick Utility cooldown');
+  assertEqual(C.getSkillCooldownSec('rainbow_beam'), 20, '20s Quick Utility cooldown');
+  assertEqual(C.getSkillCooldownSec('spark_bomb'), 28, '28s Tactical cooldown');
+  assertEqual(C.getSkillCooldownSec('magic_paintbrush'), 28, '28s Tactical cooldown');
+  assertEqual(C.getSkillCooldownSec('frost_lock'), 28, '28s Tactical cooldown');
+  assertEqual(C.getSkillCooldownSec('slime_splat'), 28, '28s Tactical cooldown');
+  assertEqual(C.getSkillCooldownSec('bubble_shield'), 28, '28s Passive cooldown');
+  assertEqual(C.getSkillCooldownSec('star_sweep'), 35, '35s Heavy Hitter cooldown');
+  assertEqual(C.getSkillCooldownSec('dragon_blast'), 35, '35s Heavy Hitter cooldown');
+  assertEqual(C.getSkillCooldownSec('thunder_zap'), 35, '35s Heavy Hitter cooldown');
   assertEqual(Object.keys(C.ARENAS).length, 3, '3 storybook arenas');
   assertEqual(Object.keys(C.PARTY_EVENTS).length, 3, '3 party events');
 
@@ -512,13 +523,17 @@ test('test_trick_shop_coin_reset_and_kid_variants', () => {
   M.stepMatch(m, 0.1);
   assert(m.players[0].trickSlots[1].trickId !== beforeRotId, 'Unbought trick rotates to a fresh trick after ~15s');
 
-  // Instant 15s Skill cooldown check
+  // 3-tier Skill cooldown check (Slot 0 = star_sweep -> 35s, or whatever skill is in slot 0)
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const slot0Cd = C.getSkillCooldownSec(m.players[0].skills[0]);
   const sk1 = M.useSkill(m, 'p1', 0);
   assertEqual(sk1.ok, true, 'Pre-selected Skill fires immediately at 0:00');
-  assertEqual(m.players[0].skillCooldowns[0], 15, 'Skill enters 15-second cooldown');
-  assertEqual(M.useSkill(m, 'p1', 0).reason, 'cooldown', 'Skill blocked during 15s cooldown');
-  for (let i = 0; i < 155; i++) M.stepMatch(m, 0.1);
-  assertEqual(m.players[0].skillCooldowns[0], 0, 'Skill ready again after 15s');
+  if (!C.SKILLS[m.players[0].skills[0]].passive) {
+    assertEqual(m.players[0].skillCooldowns[0], slot0Cd, `Skill enters ${slot0Cd}-second cooldown`);
+    assertEqual(M.useSkill(m, 'p1', 0).reason, 'cooldown', 'Skill blocked during cooldown');
+    for (let i = 0; i < Math.ceil(slot0Cd * 10) + 5; i++) M.stepMatch(m, 0.1);
+    assertEqual(m.players[0].skillCooldowns[0], 0, 'Skill ready again after cooldown');
+  }
 
   // Rematch resets Match Coins to 0 & Skills back to ready (0s cooldown)
   m.players[0].skillCooldowns = [9, 6];
@@ -1037,12 +1052,14 @@ test('test_v20_rainbow_beam_thunder_zap_and_cutins', () => {
   for (let i = 0; i < 25; i++) M.stepMatch(m, 0.05);
   assertEqual(m.cutIns.length, 0, 'Compact callout clears cleanly');
 
-  // Thunder Zap on Kid rival p2 -> 1 gentle sparkly row + non-blocking callout
+  // v2.8 Thunder Zap on Kid rival p2 -> punches 1 jagged hole in lower stack (no garbage rows pushed!)
+  for (let x = 0; x < C.COLS; x++) m.players[1].board.grid[C.TOTAL_ROWS - 1][x] = 3;
   M.setManualTarget(m, 'p1', 'p2');
   const tz = M.useSkill(m, 'p1', 1);
   assertEqual(tz.ok, true, 'Thunder Zap fires');
   assertEqual(tz.targetId, 'p2', 'Thunder Zap hits targeted Kid rival');
-  assertEqual(B.getPendingGarbageTotal(m.players[1].board), 1, 'Kid rival receives 1 gentle sparkly row from Thunder Zap');
+  assertEqual(tz.effect.holesPunched, 1, 'Kid rival receives 1 jagged hole from Thunder Zap');
+  assertEqual(B.getPendingGarbageTotal(m.players[1].board), 0, 'Thunder Zap does not push up garbage rows');
   assert(m.players[1].board.thunderFlashTimer > 0, 'Target board flashes golden lightning');
   assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), false, 'Compact callout never freezes caster on offensive skill');
   assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), false, 'Compact callout never freezes target on offensive skill');
@@ -1217,15 +1234,17 @@ test('test_v21_all_8_skills_have_fx_art_and_board_animations', () => {
     seed: 2102,
   });
   M.useSkill(m2, 'p1', 0); // frost_lock -> p2
-  assert(m2.players[1].board.frostLockTimer > 0 && m2.players[1].board.frostLockMax > 0, 'Frost Lock sets frostLockMax for creep');
-  M.useSkill(m2, 'p1', 1); // bubble_shield -> p1
-  assert(m2.players[0].board.bubbleShield && m2.players[0].board.bubbleExpandTimer > 0, 'Bubble Shield sets expand animation');
+  assertEqual(m2.players[1].board.frostLockDrops, 3, 'Frost Lock freezes bottom 2 rows for 3 piece drops');
+  assert(m2.players[0].board.bubbleShield, 'Passive Bubble Shield starts auto-armed at 0:00');
+  const pulseRes = M.useSkill(m2, 'p1', 1); // tapping passive bubble_shield pulses Auto-Armed!
+  assert(pulseRes.ok && pulseRes.passivePulse, 'Tapping armed Bubble Shield gives friendly Auto-Armed pulse');
   M.useSkill(m2, 'p2', 0); // golden_drop -> p2
   assert(m2.players[1].board.goldenDropFx && m2.players[1].board.goldenDropFx.timer > 0, 'Golden 1x1 triggers swoop FX');
   // Clear p1's bubble shield first so slime_splat lands
   m2.players[0].board.bubbleShield = false;
+  for (let x = 0; x < 6; x++) m2.players[0].board.grid[C.TOTAL_ROWS - 1][x] = 2;
   M.useSkill(m2, 'p2', 1); // slime_splat -> p1
-  assert(m2.players[0].board.slimeSplatTimer > 0 && m2.players[0].board.slimeImpactTimer > 0, 'Slime Splat sets impact squash + drips');
+  assert(m2.players[0].board.slimeSplatTimer > 0 && m2.players[0].board.slimeImpactTimer > 0, 'Slime Splat sets impact squash + belly-flop');
 });
 
 test('test_v21_all_5_shop_tricks_trigger_board_animations', () => {
@@ -1317,36 +1336,105 @@ test('test_v22_spark_bomb_3x3_and_magic_paintbrush_chain_pop', () => {
     for (let x = 3; x <= 6; x++) p1.board.grid[y][x] = 2;
   }
 
-  // 1. Starlight Spark Bomb queues BOMB piece, arms on drop, and blasts 3x3 crater!
+  // 1. v2.8 Starlight Spark Bomb queues BOMB piece, blasts full cross (entire row + 3 blocks down) on landing!
   const sb = M.useSkill(m, 'p1', 0);
   assertEqual(sb.ok, true, 'Spark Bomb skill fires');
   assertEqual(p1.board.nextQueue[0], 'BOMB', 'Spark Bomb queues BOMB piece next');
   assert(p1.petCastTimer > 0, 'Pet strikes cast-first pose before bomb lobs');
   p1.board.active = { type: 'BOMB', rot: 0, x: 4, y: C.BUFFER_ROWS };
-  M.applyPlayerAction(m, 'p1', 'hard');
-  assert(p1.board.activeBombs.length === 1, 'Dropping BOMB arms 3..2..1 countdown bomb');
-  // Step past fuse timer -> detonates 3x3 crater!
-  for (let i = 0; i < 20; i++) M.stepMatch(m, 0.05);
-  assertEqual(p1.board.activeBombs.length, 0, 'Bomb detonates cleanly');
-  assert(p1.board.bombBlastFx.length >= 1, 'Bomb spawns 3x3 star crater FX');
+  const dropBomb = M.applyPlayerAction(m, 'p1', 'hard');
+  assert(dropBomb.lockResult && dropBomb.lockResult.linesCleared >= 1, 'Spark Bomb blasts entire row on landing & counts line clear');
+  assert(p1.board.bombBlastFx.length >= 1, 'Bomb spawns cross starburst boom FX');
 
-  // 2. Magic Paintbrush paints rainbow cluster & chain-pops entire patch when touching line clears!
+  // 2. v2.8 Magic Paintbrush sweeps bottom 4 rows, fills up to 3 trapped holes & immediately bursts completed rows!
+  for (let y = C.TOTAL_ROWS - 4; y < C.TOTAL_ROWS; y++) p1.board.grid[y].fill(0);
   for (let x = 0; x < C.COLS; x++) {
-    p1.board.grid[C.TOTAL_ROWS - 1][x] = x === 0 ? 0 : 4;
+    p1.board.grid[C.TOTAL_ROWS - 1][x] = (x === 2 || x === 6) ? 0 : 4; // 2 trapped holes
+    p1.board.grid[C.TOTAL_ROWS - 2][x] = 5; // roof over holes
   }
-  for (let x = 2; x <= 6; x++) {
-    p1.board.grid[C.TOTAL_ROWS - 2][x] = 5;
-  }
+  p1.board.grid[C.TOTAL_ROWS - 2][0] = 0; // 1 hole in row above -> 3 total holes filled -> bottom 2 rows burst!
   const mp = M.useSkill(m, 'p1', 1);
   assertEqual(mp.ok, true, 'Magic Paintbrush skill fires');
-  assert(mp.effect.paintedCount >= 4, 'Magic Paintbrush paints a rainbow cluster');
+  assertEqual(mp.effect.paintedCount, 3, 'Magic Paintbrush fills 3 trapped holes');
+  assert(mp.effect.clearedRows >= 1, 'Magic Paintbrush immediately bursts completed rows in rainbow confetti');
   assert(p1.board.paintbrushFx && p1.board.paintbrushFx.timer > 0, 'Magic Paintbrush triggers sweep FX');
-  // Clear bottom row -> touches painted cluster -> chain-explodes painted blocks!
-  p1.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
-  const dropRes = M.applyPlayerAction(m, 'p1', 'hard');
-  assertEqual(dropRes.lockResult.linesCleared, 1, 'Cleared touching line');
-  assert(dropRes.lockResult.paintChainPopped > 0, 'Magic Paintbrush chain-popped painted patch');
-  assert(p1.board.paintChainFx.length >= 1, 'Magic Paintbrush spawns rainbow confetti chain FX');
+  assert(p1.board.paintChainFx.length >= 1, 'Magic Paintbrush spawns rainbow confetti clear FX');
+});
+
+test('test_v28_frost_lock_slime_2clear_thunder_holes_and_passive_bubble_shield', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['frost_lock', 'slime_splat'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', skills: ['bubble_shield', 'thunder_zap'], isBot: true },
+    ],
+    seed: 2801,
+  });
+  const p1 = m.players[0];
+  const p2 = m.players[1];
+
+  // 1. Passive Bubble Shield starts auto-armed, blocks Frost Lock, enters 28s cooldown, and auto-rearms!
+  assertEqual(p2.board.bubbleShield, true, 'Bubble Shield starts auto-armed at 0:00');
+  const blockedRes = M.useSkill(m, 'p1', 0);
+  assert(blockedRes.ok && blockedRes.effect.blocked, 'Bubble Shield auto-blocks incoming Frost Lock');
+  assertEqual(p2.board.bubbleShield, false, 'Bubble Shield pops after blocking');
+  assertEqual(p2.skillCooldowns[0], 28, 'Bubble Shield enters 28s cooldown after blocking');
+  for (let i = 0; i < 285; i++) M.stepMatch(m, 0.1);
+  assertEqual(p2.skillCooldowns[0], 0, 'Bubble Shield cooldown completes');
+  assertEqual(p2.board.bubbleShield, true, 'Bubble Shield auto-rearms itself once ready');
+
+  // 2. Frost Lock freezes bottom 2 rows for 3 piece drops, then shatters and clears completed row!
+  p2.board.bubbleShield = false;
+  p1.skillCooldowns = [0, 0];
+  for (let x = 0; x < C.COLS; x++) p2.board.grid[C.TOTAL_ROWS - 1][x] = x === 9 ? 0 : 2;
+  M.useSkill(m, 'p1', 0); // frost_lock -> p2
+  assertEqual(p2.board.frostLockDrops, 3, 'Frost Lock starts at 3 drops');
+  // Clear brief skill hit-stop before dropping pieces
+  M.stepMatch(m, 0.1);
+  // Complete bottom row with 1st drop -> stays frozen!
+  p2.board.active = { type: 'H1', rot: 0, x: 8, y: C.BUFFER_ROWS };
+  const d1 = M.applyPlayerAction(m, 'p2', 'hard');
+  assertEqual(p2.board.frostLockDrops, 2, '1st drop decrements Frost Lock to 2');
+  assertEqual(d1.lockResult.linesCleared, 0, 'Frozen bottom row does not clear while iced');
+  // 2nd drop -> 1 remaining
+  p2.board.active = { type: 'H1', rot: 0, x: 0, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(m, 'p2', 'hard');
+  assertEqual(p2.board.frostLockDrops, 1, '2nd drop decrements Frost Lock to 1');
+  // 3rd drop -> shatters & immediately clears full bottom row!
+  p2.board.active = { type: 'H1', rot: 0, x: 1, y: C.BUFFER_ROWS };
+  const d3 = M.applyPlayerAction(m, 'p2', 'hard');
+  assertEqual(p2.board.frostLockDrops, 0, '3rd drop shatters Frost Lock');
+  assertEqual(d3.lockResult.linesCleared, 1, 'Full frozen row immediately bursts clear on shatter');
+
+  // 3. Slime Splat coats 4 blocks taking 2 line clears to remove (1st washes slime off, 2nd clears!)
+  B.clearBoardGrid(p2.board);
+  for (let x = 0; x < 9; x++) p2.board.grid[C.TOTAL_ROWS - 1][x] = 3;
+  const sl = M.useSkill(m, 'p1', 1); // slime_splat -> p2
+  assertEqual(sl.effect.coatedCount, 4, 'Slime Splat coats 4 blocks');
+  M.stepMatch(m, 0.1);
+  p2.board.active = { type: 'H1', rot: 0, x: 8, y: C.BUFFER_ROWS };
+  const firstClear = M.applyPlayerAction(m, 'p2', 'hard');
+  assertEqual(firstClear.lockResult.linesCleared, 0, '1st clear washes slime off without splicing slimed blocks');
+  let remainingBlocks = 0;
+  let remainingSlime = 0;
+  for (let x = 0; x < C.COLS; x++) {
+    if (p2.board.grid[C.TOTAL_ROWS - 1][x] !== 0) remainingBlocks++;
+    if (p2.board.slimeGrid[C.TOTAL_ROWS - 1][x]) remainingSlime++;
+  }
+  assertEqual(remainingSlime, 0, 'All slime washed off on 1st clear');
+  assertEqual(remainingBlocks, 4, '4 washed blocks remain for 2nd clear');
+
+  // 4. Thunder Zap punches 3 jagged holes in rival lower stack (no garbage rows!)
+  B.clearBoardGrid(p1.board);
+  for (let y = C.TOTAL_ROWS - 3; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) p1.board.grid[y][x] = 5;
+  }
+  const tz = M.useSkill(m, 'p2', 1); // thunder_zap -> p1
+  assertEqual(tz.effect.holesPunched, 3, 'Thunder Zap punches 3 jagged holes');
+  assertEqual(B.getPendingGarbageTotal(p1.board), 0, 'Thunder Zap pushes 0 garbage rows');
 });
 
 test('test_v22_piece_juice_4line_celebration_and_coop_tricks', () => {
@@ -1573,7 +1661,7 @@ test('v2.6 Developer Toolbox passcode, live auto-populating rosters, engine dev 
   const M = require('../js/match.js');
   const Dev = require('../js/devtools.js');
 
-  assertEqual(C.APP_VERSION, 'v2.6', 'APP_VERSION is v2.6');
+  assertEqual(C.APP_VERSION, 'v2.8', 'APP_VERSION is v2.8');
   assertEqual(C.DEV_PASSCODE, '1234', 'Default DEV_PASSCODE is 1234');
   assert(Dev.checkPasscode('1234', C), 'Passcode 1234 unlocks');
   assert(!Dev.checkPasscode('0000', C), 'Wrong passcode rejected');

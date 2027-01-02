@@ -210,7 +210,7 @@ input {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px;
+  padding: 6px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -218,17 +218,17 @@ input {
 .lobby-card {
   inline-size: 100%;
   max-inline-size: 460px;
-  max-block-size: calc(100dvh - 16px);
+  max-block-size: calc(100dvh - 12px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: linear-gradient(180deg, #fffbf0 0%, #f7e6c0 100%);
   border: 3px solid var(--outline);
-  border-radius: 22px;
-  padding: 12px 13px;
+  border-radius: 20px;
+  padding: 8px 10px;
   box-shadow: 0 8px 24px rgba(48, 24, 10, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.8);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .lobby-header {
@@ -281,18 +281,18 @@ input {
 .lobby-col-right {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   min-inline-size: 0;
 }
 
 .lobby-section {
   background: rgba(255, 252, 240, 0.78);
   border: 2px solid rgba(76, 43, 26, 0.25);
-  border-radius: 15px;
-  padding: 8px 9px;
+  border-radius: 14px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .field-row {
@@ -411,18 +411,124 @@ input {
   line-height: 1.3;
 }
 
+/* Compact 2-slot Equipped Skills Bar on the one-page Start screen */
+.equipped-skills-bar {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.equipped-skill-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 2px solid var(--outline);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff5b8 0%, #ffd45c 100%);
+  cursor: pointer;
+  text-align: left;
+  box-shadow: 0 2px 0 var(--outline);
+  min-inline-size: 0;
+}
+
+.equipped-skill-chip.is-passive {
+  background: linear-gradient(180deg, #dff8ff 0%, #9ce4ff 100%);
+  box-shadow: 0 0 0 2px rgba(92, 214, 255, 0.45), 0 2px 0 var(--outline);
+}
+
+.equipped-skill-chip.is-empty {
+  background: #fffdf6;
+  border-style: dashed;
+}
+
+.equipped-skill-icon {
+  font-size: 16px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.equipped-skill-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--outline);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.choose-skills-btn {
+  padding: 3px 9px !important;
+  font-size: 11px !important;
+  font-weight: 900;
+  background: linear-gradient(180deg, #fff4a8 0%, #ffbe3b 100%) !important;
+}
+
+.skill-cd-pill {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 99px;
+  font-size: 9px;
+  font-weight: 900;
+  border: 1.5px solid var(--outline);
+  background: #fff9e6;
+  color: var(--outline);
+  white-space: nowrap;
+}
+
+.skill-cd-pill.cd-20 {
+  background: #d9f9d9;
+  color: #1f5c28;
+}
+
+.skill-cd-pill.cd-28 {
+  background: #dff4ff;
+  color: #194d78;
+}
+
+.skill-cd-pill.cd-35 {
+  background: #ffe0cc;
+  color: #7c2d12;
+}
+
+/* Cheerful Storybook Skill Picker Pop-Out Dialog */
+.storybook-dialog.skill-picker-dialog {
+  inline-size: min(720px, calc(100% - 20px));
+  max-inline-size: min(720px, calc(100% - 20px));
+  max-block-size: calc(100dvh - 20px);
+}
+
+.skill-picker-inner {
+  gap: 8px;
+}
+
+.skill-dialog-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.skill-picker-sub {
+  margin: 0;
+}
+
 .skill-picker-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 5px;
+  gap: 6px;
+  max-block-size: min(62dvh, 460px);
+  overflow-y: auto;
+  padding: 2px 1px;
 }
 
 .skill-pick-btn {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 5px 7px;
+  gap: 3px;
+  padding: 7px 8px;
   border: 2px solid var(--outline);
   border-radius: 12px;
   background: #fffdf6;
@@ -433,8 +539,94 @@ input {
   box-shadow: 0 2px 0 var(--outline);
 }
 
+.skill-pick-btn.is-passive {
+  background: #f0fbff;
+}
+
 .skill-pick-btn.selected {
   background: linear-gradient(180deg, #fff096 0%, #ffbe3b 100%);
+}
+
+.skill-pick-btn.selected.is-passive {
+  background: linear-gradient(180deg, #d8f7ff 0%, #7ad8ff 100%);
+}
+
+.skill-pick-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.skill-tag-passive {
+  background: #c8f1ff;
+  color: #135073;
+  padding: 1px 5px;
+  border-radius: 99px;
+}
+
+.skill-tag-defence {
+  background: #e1f7dc;
+  color: #215928;
+  padding: 1px 5px;
+  border-radius: 99px;
+}
+
+.skill-tag-mischief {
+  background: #ffe0e6;
+  color: #7d1d34;
+  padding: 1px 5px;
+  border-radius: 99px;
+}
+
+@media (max-width: 560px) {
+  .skill-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Mobile Portrait One-Page Zero-Scroll Start Screen Tuning (390x844+) */
+@media (max-width: 899px) {
+  .lobby-view {
+    padding: 4px 6px;
+  }
+  .lobby-card {
+    padding: 6px 9px;
+    gap: 4px;
+    max-block-size: calc(100dvh - 8px);
+  }
+  .brand-title { font-size: 18px; }
+  .brand-sub { font-size: 10px; margin-top: 1px; }
+  .brand-star { font-size: 21px; }
+  .lobby-columns,
+  .lobby-col-left,
+  .lobby-col-right {
+    gap: 4px;
+  }
+  .lobby-section {
+    padding: 4px 7px;
+    gap: 3px;
+    border-radius: 12px;
+  }
+  .section-label { font-size: 10.5px; }
+  .text-input { padding: 4px 8px; font-size: 12px; }
+  .pet-choice { padding: 2px 3px; gap: 1px; border-radius: 10px; }
+  .pet-choice img { inline-size: 28px; block-size: 28px; }
+  .pet-choice-name { font-size: 10px; }
+  .seg-btn { padding: 4px 5px; font-size: 11px; border-radius: 10px; }
+  .micro-hint { font-size: 10px; line-height: 1.15; }
+  .equipped-skill-chip { padding: 4px 6px; }
+  .mode-tab { padding: 4px 6px; font-size: 11px; }
+  .bot-seat-list { gap: 3px; }
+  .seat-row { padding: 2px 6px; }
+  .seat-pet-select,
+  .seat-diff-select { padding: 2px 4px; font-size: 10.5px; }
+  .classic-row { padding-top: 2px; gap: 4px; }
+  .toggle-label { font-size: 11px; }
+  .lobby-footer { gap: 2px; }
+  .lobby-footer .btn-play { padding: 8px; font-size: 14.5px; }
+  .footer-pledge { font-size: 9.5px; margin: 0; }
 }
 
 .skill-pick-btn.just-replaced {
@@ -1644,6 +1836,19 @@ input {
 .skill-btn.cooling {
   opacity: 0.86;
   background: #d8c7a8;
+}
+
+.skill-btn.skill-passive.shield-armed {
+  background: linear-gradient(180deg, #e0f9ff 0%, #8de2ff 100%);
+  box-shadow: 0 0 0 3px rgba(92, 214, 255, 0.55), 0 0 14px rgba(92, 214, 255, 0.65), 0 3px 0 var(--outline);
+}
+
+.skill-btn.skill-passive.shield-pulse {
+  animation: skillReplacePulse 0.45s ease-out;
+}
+
+.dev-btn-passive {
+  background: linear-gradient(180deg, #e2f9ff 0%, #a5e6ff 100%) !important;
 }
 
 /* 15-second radial visual countdown sweep overlay */

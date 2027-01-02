@@ -278,8 +278,17 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     const lobbyCheck = await evalJs(cdp, `(() => {
       const imgs = Array.from(document.querySelectorAll('#petGrid img'));
       const loaded = imgs.filter(i => i.complete && i.naturalWidth > 0).length;
+      const equippedSlots = document.querySelectorAll('#equippedSkillsBar .equipped-skill-chip').length;
+      const hasChooseSkillsBtn = !!document.getElementById('chooseSkillsBtn');
+      const card = document.querySelector('.lobby-card');
+      const mobileOverflow = card ? Math.max(0, card.scrollHeight - card.clientHeight) : 999;
+      // Open Skill Picker pop-out to verify all 10 Skills + descriptions + 20s/28s/35s + Passive tag!
+      document.getElementById('chooseSkillsBtn').click();
       const skills = document.querySelectorAll('#skillPickerGrid .skill-pick-btn').length;
       const skillDescs = Array.from(document.querySelectorAll('#skillPickerGrid .skill-pick-desc')).filter(d => d.textContent.trim().length > 8 && d.getBoundingClientRect().height > 6).length;
+      const pickerText = (document.getElementById('skillPickerDialog') && document.getElementById('skillPickerDialog').innerText) || '';
+      const hasTiers = pickerText.includes('20s') && pickerText.includes('28s') && pickerText.includes('35s') && pickerText.includes('Passive');
+      document.getElementById('doneSkillPickerBtn').click();
       const arenas = document.querySelectorAll('#arenaRow .arena-btn').length;
       const botPetPickers = document.querySelectorAll('#botSeatList .seat-pet-select').length;
       const hasModeCoop = !!document.getElementById('modeCoopBtn');
@@ -288,11 +297,14 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
       const safetyNote = (document.querySelector('.room-safety-note') && document.querySelector('.room-safety-note').textContent) || '';
       const usRe = /\\b(color|colors|defense|center|favorite|sidelines)\\b/i;
       const bodyText = document.body.innerText || '';
-      return { loaded, total: imgs.length, skills, skillDescs, arenas, botPetPickers, hasModeCoop, hasPartyToggle, hasHowToBtn, hasSafety: safetyNote.includes('Private family rooms'), hasUS: usRe.test(bodyText) };
+      return { loaded, total: imgs.length, equippedSlots, hasChooseSkillsBtn, mobileOverflow, skills, skillDescs, hasTiers, arenas, botPetPickers, hasModeCoop, hasPartyToggle, hasHowToBtn, hasSafety: safetyNote.includes('Private family rooms'), hasUS: usRe.test(bodyText) };
     })()`);
     assert(lobbyCheck.loaded === 4, `Expected 4 Pet sprites loaded in Lobby, got ${lobbyCheck.loaded}`);
-    assert(lobbyCheck.skills === 10, `Expected 10 skills in picker, got ${lobbyCheck.skills}`);
-    assert(lobbyCheck.skillDescs === 10, `Expected 10 always-visible Skill descriptions in Lobby, got ${lobbyCheck.skillDescs}`);
+    assert(lobbyCheck.equippedSlots === 2 && lobbyCheck.hasChooseSkillsBtn, `Expected 2-slot Equipped Skills bar + Choose Skills button`);
+    assert(lobbyCheck.mobileOverflow <= 2, `Expected zero-scroll one-page Start screen on 390x844, got overflow=${lobbyCheck.mobileOverflow}px`);
+    assert(lobbyCheck.skills === 10, `Expected 10 skills in Skill Picker pop-out, got ${lobbyCheck.skills}`);
+    assert(lobbyCheck.skillDescs === 10, `Expected 10 Skill descriptions in Skill Picker pop-out, got ${lobbyCheck.skillDescs}`);
+    assert(lobbyCheck.hasTiers, `Expected 20s/28s/35s badges & Passive tag in Skill Picker pop-out`);
     assert(lobbyCheck.arenas === 3, `Expected 3 Storybook Arenas in Lobby, got ${lobbyCheck.arenas}`);
     assert(lobbyCheck.botPetPickers === 3, `Expected 3 Per-Bot Pet pickers in Lobby, got ${lobbyCheck.botPetPickers}`);
     assert(lobbyCheck.hasModeCoop, 'Expected Co-op Boss mode switcher in Lobby');
@@ -739,6 +751,7 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     await evalJs(cdp, `window.__SB_TEST__.returnToLobby()`);
     await wait(160);
     const skillBug4 = await evalJs(cdp, `(() => {
+      document.getElementById('chooseSkillsBtn').click();
       const grid = document.getElementById('skillPickerGrid');
       const selectedBefore = Array.from(grid.querySelectorAll('.skill-pick-btn.selected')).map(b => b.dataset.skillId);
       // Click first selected skill to deselect
@@ -757,6 +770,7 @@ async function checkPortraitGeometry(cdp, label, maxW = 390, maxH = 844) {
     assert(skillBug4.countAfterDeselect === 1, `Bug 4: Clicking selected skill deselects to 1/2 (got ${skillBug4.countAfterDeselect})`);
     assert(skillBug4.replacedHighlight === 1 && /Replaced /i.test(skillBug4.badgeAfterReplace), `Bug 4: Replacing 3rd skill highlights replaced slot (${skillBug4.badgeAfterReplace})`);
     await capture(cdp, '18_v24_lobby_skill_replace_1280x720.png');
+    await evalJs(cdp, `document.getElementById('doneSkillPickerBtn').click()`);
     checks.push(`Bug 4 verified: Lobby Skill deselect (1/2) & slot replacement highlight ("${skillBug4.badgeAfterReplace}")`);
 
     // Bug 3: Desktop Co-op Boss Layout Balance (1280x720 only)

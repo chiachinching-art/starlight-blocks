@@ -123,8 +123,14 @@
     player.isSupporter = false;
     player.supporterCooldown = 0;
     player.coins = 0;
-    // v1.1: Both pre-selected Skills start fully ready & glowing at 0:00 (15s cooldown after use)
+    // v2.8: All Skills start ready at 0:00 (20s/28s/35s cooldown after use);
+    // Passive Bubble Shield starts auto-armed at 0:00!
     player.skillCooldowns = [0, 0];
+    if (!pureClassic && Array.isArray(player.skills) && player.skills.includes('bubble_shield')) {
+      player.board.bubbleShield = true;
+      player.board.bubbleExpandTimer = 0.45;
+      player.board.bubbleExpandMax = 0.45;
+    }
     player.trickSlots = buildInitialTrickSlots();
     player.petHopTimer = 0;
     player.petAtkTimer = 0;
@@ -578,6 +584,33 @@
     if (match.eventLog.length > 40) match.eventLog.shift();
   }
 
+  function consumeBubbleShield(match, target, fromId, meta) {
+    if (!target || !target.board) return;
+    target.board.bubbleShield = false;
+    target.shieldPopTimer = 0.85;
+    if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
+    target.board.callouts.push({
+      text: 'BLOCKED!',
+      colour: '#5cd6ff',
+      accent: '#fffbe0',
+      row: 7,
+      timer: C.CALLOUT_SEC,
+      maxTimer: C.CALLOUT_SEC,
+      big: true,
+    });
+    triggerCheer(target, 'Blocked!', { hop: true });
+    // Start passive cooldown on any equipped Bubble Shield slot (so it re-arms once ready!)
+    if (!match.devZeroCooldown && !match.isSkillLab && Array.isArray(target.skills)) {
+      const cdSec = C.getSkillCooldownSec ? C.getSkillCooldownSec('bubble_shield') : 28;
+      for (let k = 0; k < 2; k++) {
+        if (target.skills[k] === 'bubble_shield') {
+          target.skillCooldowns[k] = cdSec;
+        }
+      }
+    }
+    pushEvent(match, Object.assign({ type: 'shield_block', by: target.id, from: fromId || null }, meta || {}));
+  }
+
   function deliverGarbageAttack(match, attacker, targetId, rows, label, icon, colour, opts) {
     const o = opts || {};
     let amount = Math.max(0, Math.floor(rows || 0));
@@ -617,10 +650,7 @@
     });
     const res = B.queueGarbage(target.board, amount, { fromId: attacker.id, style: o.style || 'normal' });
     if (res.blockedByShield) {
-      target.shieldPopTimer = 0.78;
-      if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
-      triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-      pushEvent(match, { type: 'shield_block', by: target.id, from: attacker.id });
+      consumeBubbleShield(match, target, attacker.id, { kind: 'garbage' });
       return { delivered: 0, blocked: true };
     }
     if (res.queued > 0) {
@@ -932,8 +962,26 @@
     const sk = C.SKILLS[skillId];
     if (!sk) return { ok: false, reason: 'unknown_skill' };
     const zeroCd = !!match.devZeroCooldown;
+    // v2.8 Passive Bubble Shield: stays armed automatically; tapping while armed gives friendly "Auto-Armed!" pulse!
+    if (sk.passive || skillId === 'bubble_shield') {
+      if (p.board.bubbleShield) {
+        p.board.bubblePulseTimer = 0.58;
+        p.board.bubbleExpandTimer = 0.36;
+        p.board.bubbleExpandMax = 0.36;
+        triggerCheer(p, 'Auto-Armed!', { hop: true, duration: 1.4 });
+        return { ok: true, skillId, passivePulse: true, armed: true };
+      }
+      if (!zeroCd && p.skillCooldowns[slotIdx] > 0) {
+        return { ok: false, reason: 'cooldown', passive: true };
+      }
+      p.board.bubbleShield = true;
+      p.board.bubbleExpandTimer = 0.48;
+      p.board.bubbleExpandMax = 0.48;
+      triggerCheer(p, 'Auto-Armed!', { hop: true, duration: 1.4 });
+      return { ok: true, skillId, passivePulse: true, armed: true };
+    }
     if (!zeroCd && p.skillCooldowns[slotIdx] > 0) return { ok: false, reason: 'cooldown' };
-    const nextCd = zeroCd ? 0 : C.SKILL_COOLDOWN_SEC;
+    const nextCd = zeroCd ? 0 : (C.getSkillCooldownSec ? C.getSkillCooldownSec(skillId) : C.SKILL_COOLDOWN_SEC);
 
     const castLead = C.CAST_FIRST_SEC || 0.24;
     if (sk.target === 'rival') {
@@ -973,15 +1021,6 @@
         pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
         return { ok: true, skillId, targetId: target.id, effect: r };
       }
-      if (skillId === 'thunder_zap') {
-        const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder', isSkillOrb: true });
-        if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
-        if (!r.blocked) {
-          B.applyThunderZapImpact(target.board);
-        }
-        pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
-        return { ok: true, skillId, targetId: target.id, effect: r };
-      }
 
       spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName, castLead, isSkillOrb: true });
       if (target.board.rescueImmunityTimer > 0) {
@@ -990,36 +1029,23 @@
         return { ok: true, skillId, targetId: target.id, effect: { blocked: 'rescue' } };
       }
       if (target.board.bubbleShield) {
-        target.board.bubbleShield = false;
-        target.shieldPopTimer = 0.78;
-        if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
-        triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-        pushEvent(match, { type: 'shield_block', by: target.id, from: p.id, skillId });
+        consumeBubbleShield(match, target, p.id, { skillId });
         return { ok: true, skillId, targetId: target.id, effect: { blocked: true } };
       }
 
-      if (skillId === 'frost_lock') {
-        const dur = isKid ? 2.5 : 4.5;
-        target.board.frostLockTimer = dur;
-        target.board.frostLockMax = dur;
-        target.board.frostLockKid = isKid;
-        target.board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
-        if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(target.board, '#74d7ff', { hitStop: 0.05, jolt: 0.22 });
+      let appliedEffect = { applied: true, isKid };
+      if (skillId === 'thunder_zap') {
+        appliedEffect = Object.assign(appliedEffect, B.applyThunderZapImpact(target.board, isKid));
+      } else if (skillId === 'frost_lock') {
+        appliedEffect = Object.assign(appliedEffect, B.applyFrostLockImpact(target.board, isKid));
       } else if (skillId === 'slime_splat') {
-        const dur = isKid ? 2.5 : 4.0;
         const corner = match.rng() < 0.5 ? 'left' : 'right';
-        target.board.slimeSplatTimer = dur;
-        target.board.slimeSplatMax = dur;
-        target.board.slimeSplatKid = isKid;
-        target.board.slimeColour = '#4de6c8';
-        target.board.slimeImpactTimer = 0.65;
-        target.board.slimeCorner = corner;
-        B.applySlimeSplatImpact(target.board, isKid, corner);
+        appliedEffect = Object.assign(appliedEffect, B.applySlimeSplatImpact(target.board, isKid, corner));
       }
       target.lastAttackerId = p.id;
       markTargetHit(target);
       pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
-      return { ok: true, skillId, targetId: target.id, effect: { applied: true, isKid } };
+      return { ok: true, skillId, targetId: target.id, effect: appliedEffect };
     }
 
     p.skillCooldowns[slotIdx] = nextCd;
@@ -1128,11 +1154,7 @@
       return { ok: true, trickId, targetId: target.id, effect: { blocked: 'rescue' } };
     }
     if (target.board.bubbleShield) {
-      target.board.bubbleShield = false;
-      target.shieldPopTimer = 0.78;
-      if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
-      triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-      pushEvent(match, { type: 'shield_block', by: target.id, from: p.id, trickId });
+      consumeBubbleShield(match, target, p.id, { trickId });
       return { ok: true, trickId, targetId: target.id, effect: { blocked: true } };
     }
 
@@ -1156,6 +1178,8 @@
         effect = { rainbowWave: true };
       } else {
         target.board.mirrorFlipTimer = 5.0;
+        target.board.mirrorFlipIntroTimer = 0.62;
+        target.board.mirrorFlipIntroMax = 0.62;
         effect = { mirrored: true };
       }
     }
@@ -1188,39 +1212,18 @@
         }
         return Object.assign({ ok: true }, r);
       }
-      if (payload.skillId === 'thunder_zap') {
-        const r = deliverGarbageAttack(match, from, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder', isSkillOrb: true });
-        if (!r.blocked) {
-          B.applyThunderZapImpact(target.board);
-        }
-        return Object.assign({ ok: true }, r);
-      }
       spawnSpellArc(match, from.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName, isSkillOrb: true });
       if (target.board.rescueImmunityTimer > 0) return { ok: true, blocked: 'rescue' };
       if (target.board.bubbleShield) {
-        target.board.bubbleShield = false;
-        target.shieldPopTimer = 0.78;
-        if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
-        triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-        pushEvent(match, { type: 'shield_block', by: target.id, from: from.id, skillId: payload.skillId });
+        consumeBubbleShield(match, target, from.id, { skillId: payload.skillId });
         return { ok: true, blocked: true };
       }
-      if (payload.skillId === 'frost_lock') {
-        const dur = isKid ? 2.5 : 4.5;
-        target.board.frostLockTimer = dur;
-        target.board.frostLockMax = dur;
-        target.board.frostLockKid = isKid;
-        target.board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
-        if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(target.board, '#74d7ff', { hitStop: 0.05, jolt: 0.22 });
+      if (payload.skillId === 'thunder_zap') {
+        B.applyThunderZapImpact(target.board, isKid);
+      } else if (payload.skillId === 'frost_lock') {
+        B.applyFrostLockImpact(target.board, isKid);
       } else if (payload.skillId === 'slime_splat') {
-        const dur = isKid ? 2.5 : 4.0;
         const corner = match.rng() < 0.5 ? 'left' : 'right';
-        target.board.slimeSplatTimer = dur;
-        target.board.slimeSplatMax = dur;
-        target.board.slimeSplatKid = isKid;
-        target.board.slimeColour = '#4de6c8';
-        target.board.slimeImpactTimer = 0.65;
-        target.board.slimeCorner = corner;
         B.applySlimeSplatImpact(target.board, isKid, corner);
       }
       markTargetHit(target);
@@ -1232,11 +1235,7 @@
       spawnSpellArc(match, from.id, target.id, { icon: tr.icon, colour: tr.colour, label: tr.shortName });
       if (target.board.rescueImmunityTimer > 0) return { ok: true, blocked: 'rescue' };
       if (target.board.bubbleShield) {
-        target.board.bubbleShield = false;
-        target.shieldPopTimer = 0.78;
-        if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
-        triggerCheer(target, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-        pushEvent(match, { type: 'shield_block', by: target.id, from: from.id, trickId: payload.trickId });
+        consumeBubbleShield(match, target, from.id, { trickId: payload.trickId });
         return { ok: true, blocked: true };
       }
       if (payload.trickId === 'giggle_twist') B.applyGiggleTwist(target.board, isKid);
@@ -1481,10 +1480,23 @@
       if (p.petStickerCooldown > 0) p.petStickerCooldown = Math.max(0, p.petStickerCooldown - safeDt);
       if (p.botAttackCooldown > 0) p.botAttackCooldown = Math.max(0, p.botAttackCooldown - safeDt);
 
-      // Tick 15-second Skill cooldowns
+      // Tick 3-tier Skill cooldowns & auto-rearm Passive Bubble Shield once ready!
       for (let k = 0; k < 2; k++) {
         if (p.skillCooldowns[k] > 0) {
           p.skillCooldowns[k] = Math.max(0, p.skillCooldowns[k] - safeDt);
+          if (
+            p.skillCooldowns[k] === 0 &&
+            p.skills[k] === 'bubble_shield' &&
+            !p.board.bubbleShield &&
+            !p.ko &&
+            !match.pureClassic &&
+            !match.isSkillLab
+          ) {
+            p.board.bubbleShield = true;
+            p.board.bubbleExpandTimer = 0.48;
+            p.board.bubbleExpandMax = 0.48;
+            triggerCheer(p, 'Shield Ready!', { hop: true, duration: 1.5 });
+          }
         }
       }
 
@@ -1570,8 +1582,7 @@
             });
             const res = B.queueGarbage(tp.board, move.id === 'slime_drop' ? 1 : rows, { fromId: 'boss', style: 'slime' });
             if (res.blockedByShield) {
-              tp.shieldPopTimer = 0.85;
-              triggerCheer(tp, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+              consumeBubbleShield(match, tp, 'boss', { kind: 'boss_attack' });
             } else {
               markTargetHit(tp);
               tp.board.thumpTimer = C.BOARD_THUMP_SEC;
@@ -1713,46 +1724,35 @@
         return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
       }
       if (skillId === 'thunder_zap') {
-        B.applyThunderZapImpact(p.board);
-        if (match.isSkillLab) {
-          const gRes = B.queueGarbage(p.board, 2, { fromId: 'lab_skill', style: 'thunder' });
-          if (gRes.blockedByShield) {
-            p.shieldPopTimer = 0.85;
-            triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
-          } else {
-            for (let gi = 0; gi < p.board.pendingGarbage.length; gi++) p.board.pendingGarbage[gi].timer = 0;
-            const applied = B.applyPendingGarbage(p.board);
-            if (applied && applied.toppedOut) handlePlayerTopOut(match, p.id);
-          }
+        if (p.board.bubbleShield) {
+          consumeBubbleShield(match, p, 'lab_skill', { skillId });
+          return { ok: true, skillId, targetId: p.id, effect: { blockedByShield: true } };
         }
+        const tRes = B.applyThunderZapImpact(p.board, false);
         markTargetHit(p);
         triggerCheer(p, '⚡ Thunder Zap!', { hop: true, attack: true });
-        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+        return { ok: true, skillId, targetId: p.id, effect: Object.assign({ selfPreview: true }, tRes) };
       }
       if (skillId === 'frost_lock') {
-        const dur = 4.5;
-        p.board.frostLockTimer = dur;
-        p.board.frostLockMax = dur;
-        p.board.frostLockKid = false;
-        p.board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
-        if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(p.board, '#74d7ff', { hitStop: 0.05, jolt: 0.22 });
+        if (p.board.bubbleShield) {
+          consumeBubbleShield(match, p, 'lab_skill', { skillId });
+          return { ok: true, skillId, targetId: p.id, effect: { blockedByShield: true } };
+        }
+        const fRes = B.applyFrostLockImpact(p.board, false);
         markTargetHit(p);
         triggerCheer(p, '❄️ Frost Lock!', { hop: true, attack: true });
-        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+        return { ok: true, skillId, targetId: p.id, effect: Object.assign({ selfPreview: true }, fRes) };
       }
       if (skillId === 'slime_splat') {
-        const dur = 4.0;
+        if (p.board.bubbleShield) {
+          consumeBubbleShield(match, p, 'lab_skill', { skillId });
+          return { ok: true, skillId, targetId: p.id, effect: { blockedByShield: true } };
+        }
         const corner = match.rng() < 0.5 ? 'left' : 'right';
-        p.board.slimeSplatTimer = dur;
-        p.board.slimeSplatMax = dur;
-        p.board.slimeSplatKid = false;
-        p.board.slimeColour = '#4de6c8';
-        p.board.slimeImpactTimer = 0.65;
-        p.board.slimeCorner = corner;
-        B.applySlimeSplatImpact(p.board, false, corner);
+        const sRes = B.applySlimeSplatImpact(p.board, false, corner);
         markTargetHit(p);
         triggerCheer(p, '🫧 Slime Splat!', { hop: true, attack: true });
-        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+        return { ok: true, skillId, targetId: p.id, effect: Object.assign({ selfPreview: true }, sRes) };
       }
       // Future-proof fallback for any newly added Skill in constants.js
       if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(p.board, sk.colour || '#ffd94a', { hitStop: 0.04, jolt: 0.16 });
@@ -1787,29 +1787,18 @@
       return { ok: true, skillId, targetId: target.id, effect: r };
     }
     if (skillId === 'thunder_zap') {
-      const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder', isSkillOrb: true });
-      if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
-      if (!r.blocked) B.applyThunderZapImpact(target.board);
-      return { ok: true, skillId, targetId: target.id, effect: r };
+      spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName || sk.name, castLead, isSkillOrb: true });
+      const tRes = B.applyThunderZapImpact(target.board, isKid);
+      target.lastAttackerId = p.id;
+      markTargetHit(target);
+      return { ok: true, skillId, targetId: target.id, effect: tRes };
     }
 
     spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName || sk.name, castLead, isSkillOrb: true });
     if (skillId === 'frost_lock') {
-      const dur = isKid ? 2.5 : 4.5;
-      target.board.frostLockTimer = dur;
-      target.board.frostLockMax = dur;
-      target.board.frostLockKid = isKid;
-      target.board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
-      if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(target.board, '#74d7ff', { hitStop: 0.05, jolt: 0.22 });
+      B.applyFrostLockImpact(target.board, isKid);
     } else if (skillId === 'slime_splat') {
-      const dur = isKid ? 2.5 : 4.0;
       const corner = match.rng() < 0.5 ? 'left' : 'right';
-      target.board.slimeSplatTimer = dur;
-      target.board.slimeSplatMax = dur;
-      target.board.slimeSplatKid = isKid;
-      target.board.slimeColour = '#4de6c8';
-      target.board.slimeImpactTimer = 0.65;
-      target.board.slimeCorner = corner;
       B.applySlimeSplatImpact(target.board, isKid, corner);
     }
     target.lastAttackerId = p.id;
@@ -1869,6 +1858,8 @@
         effect = { rainbowWave: true };
       } else {
         target.board.mirrorFlipTimer = 5.0;
+        target.board.mirrorFlipIntroTimer = 0.62;
+        target.board.mirrorFlipIntroMax = 0.62;
         effect = { mirrored: true };
       }
     } else {
@@ -1953,8 +1944,7 @@
     const count = Math.max(1, Math.min(4, rows || 2));
     const res = B.queueGarbage(p.board, count, { fromId: 'lab_test' });
     if (res.blockedByShield) {
-      p.shieldPopTimer = 0.85;
-      triggerCheer(p, pick(C.CHEER_BUBBLES.blocked, match.rng), { hop: true });
+      consumeBubbleShield(match, p, 'lab_test', { kind: 'lab_test' });
       return { ok: true, blockedByShield: true, appliedRows: 0 };
     }
     for (let gi = 0; gi < p.board.pendingGarbage.length; gi++) p.board.pendingGarbage[gi].timer = 0;
@@ -1974,8 +1964,8 @@
     const p = getPlayer(match, playerId);
     if (!p || !p.board) return { ok: false, reason: 'no_player' };
     const res = B.clearBottomLineForLab(p.board);
-    if (res.ok && res.paintBlasted > 0) {
-      triggerCheer(p, 'Rainbow Pop!', { hop: true });
+    if (res.ok && res.slimeWashed > 0) {
+      triggerCheer(p, 'Slime Washed!', { hop: true });
     }
     return res;
   }

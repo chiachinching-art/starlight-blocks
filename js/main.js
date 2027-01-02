@@ -389,9 +389,14 @@
     if ((match.countdownTimer || 0) > 0.4) return;
     const res = M.useSkill(match, localPlayerId, slotIdx);
     if (res.ok) {
-      A.playSkill();
+      if (res.passivePulse) {
+        A.playButton();
+        ui.showToast('🫧 Bubble Shield Auto-Armed!');
+      } else {
+        A.playSkill();
+      }
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
-      if (roomCtrl && res.targetId && res.targetId !== localPlayerId) {
+      if (!res.passivePulse && roomCtrl && res.targetId && res.targetId !== localPlayerId) {
         roomCtrl.sendActionEvent({ kind: 'skill', skillId: res.skillId, targetId: res.targetId });
       }
     }
@@ -428,6 +433,7 @@
     ui.closeVictoryDialog();
     ui.closeSettingsDialog();
     ui.closeHowToPlayDialog();
+    ui.closeSkillPickerDialog();
     ui.setupMatchDOM(match, localPlayerId, roomCode);
     ui.applyComfortClasses(prefs, match.arena);
     syncDevRoomGuard();
@@ -932,6 +938,34 @@
       A.playButton();
       ui.closeHowToPlayDialog();
     });
+
+    const chooseSkillsBtn = document.getElementById('chooseSkillsBtn');
+    if (chooseSkillsBtn) {
+      chooseSkillsBtn.addEventListener('click', () => {
+        A.playButton();
+        ui.openSkillPickerDialog();
+      });
+    }
+    const closeSkillPickerBtn = document.getElementById('closeSkillPickerBtn');
+    if (closeSkillPickerBtn) {
+      closeSkillPickerBtn.addEventListener('click', () => {
+        A.playButton();
+        ui.closeSkillPickerDialog();
+      });
+    }
+    const doneSkillPickerBtn = document.getElementById('doneSkillPickerBtn');
+    if (doneSkillPickerBtn) {
+      doneSkillPickerBtn.addEventListener('click', () => {
+        A.playButton();
+        ui.closeSkillPickerDialog();
+      });
+    }
+    const skillPickerDlg = document.getElementById('skillPickerDialog');
+    if (skillPickerDlg) {
+      skillPickerDlg.addEventListener('click', (e) => {
+        if (e.target === skillPickerDlg) ui.closeSkillPickerDialog();
+      });
+    }
 
     document.getElementById('targetStrategyBtn').addEventListener('click', () => {
       if (!match || isPaused) return;
@@ -1493,6 +1527,8 @@
     },
     openHowToPlay() { ui.openHowToPlayDialog(); },
     closeHowToPlay() { ui.closeHowToPlayDialog(); },
+    openSkillPicker() { ui.openSkillPickerDialog(); },
+    closeSkillPicker() { ui.closeSkillPickerDialog(); },
     openPause() {
       isPaused = true;
       ui.openSettingsDialog(true, false, match ? match.mode : null, match ? !!match.pureClassic : false);

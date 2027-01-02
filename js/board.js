@@ -150,6 +150,25 @@
     board.nextInitialRot = 0;
     if (board.mysteryRibbonRemaining > 0) {
       board.mysteryRibbonRemaining = Math.max(0, board.mysteryRibbonRemaining - 1);
+      // Pop open the gift box in celebratory confetti on spawn!
+      const colours = ['#ff7096', '#ffd94a', '#4fd2ff', '#6ce077', '#c27dff', '#fffbe0'];
+      const pieces = [];
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2 + board.rng() * 0.4;
+        const spd = 2.4 + board.rng() * 4.2;
+        pieces.push({
+          x: 4.5 + (board.rng() - 0.5) * 1.4,
+          y: 1.2 + (board.rng() - 0.5) * 0.8,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 2.2,
+          rot: board.rng() * Math.PI * 2,
+          vrot: (board.rng() - 0.5) * 12,
+          colour: colours[i % colours.length],
+          timer: 0.62,
+          maxTimer: 0.62,
+        });
+      }
+      board.mysteryRibbonOpenFx = { timer: 0.62, maxTimer: 0.62, pieces };
     }
     return spawnPieceOfType(board, type, initRot);
   }
@@ -164,6 +183,7 @@
       rng,
       grid: createEmptyGrid(),
       paintGrid: createEmptyPaintGrid(),
+      slimeGrid: createEmptyPaintGrid(),
       bag: [],
       nextQueue: [],
       queuedCounter: 0,
@@ -187,10 +207,14 @@
       bubbleShield: false,
       bubbleExpandTimer: 0,
       bubbleExpandMax: 0.52,
+      bubblePulseTimer: 0,
       rescueImmunityTimer: 0,
       frostLockTimer: 0,
       frostLockMax: 0,
+      frostLockDrops: 0,
+      frostLockMaxDrops: 0,
       frostLockKid: false,
+      frostImpactTimer: 0,
       slimeSplatTimer: 0,
       slimeSplatMax: 0,
       slimeSplatKid: false,
@@ -199,6 +223,8 @@
       slimeImpactTimer: 0,
       slimeSplashFx: [],
       mirrorFlipTimer: 0,
+      mirrorFlipIntroTimer: 0,
+      mirrorFlipIntroMax: 0.62,
       mirrorSheenTimer: 0,
       mirrorSheenMax: 0.65,
       mirrorSheenKid: false,
@@ -221,6 +247,7 @@
       frostShatterFx: null,
       bubbleDomeFx: null,
       bubblePopFx: null,
+      mysteryRibbonOpenFx: null,
       blockImpulses: [],
       flyingBlocks: [],
       skillFrameGlow: null,
@@ -455,6 +482,10 @@
           board.paintGrid.shift();
           board.paintGrid.push(new Array(C.COLS).fill(0));
         }
+        if (board.slimeGrid) {
+          board.slimeGrid.shift();
+          board.slimeGrid.push(new Array(C.COLS).fill(0));
+        }
         totalAdded++;
       }
     }
@@ -492,16 +523,12 @@
     const cells = getActiveCells(board.active);
     let maxY = 0;
     let allAboveVisible = true;
+    let bombCell = null;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
       if (c.y >= 0 && c.y < C.TOTAL_ROWS && c.x >= 0 && c.x < C.COLS) {
         if (isBombPiece) {
-          board.activeBombs.push({
-            x: c.x,
-            y: c.y,
-            timer: C.BOMB_FUSE_SEC || 0.78,
-            maxTimer: C.BOMB_FUSE_SEC || 0.78,
-          });
+          bombCell = { x: c.x, y: c.y };
         } else {
           board.grid[c.y][c.x] = def.code;
         }
@@ -518,9 +545,26 @@
     board.active = null;
     board.piecesPlaced = (board.piecesPlaced || 0) + 1;
 
-    // Detect full lines
+    // v2.8 Frost Lock: bottom 2 rows stay frozen until player drops 3 pieces (Kid: 1 piece), then shatter!
+    if ((board.frostLockDrops || 0) > 0) {
+      board.frostLockDrops = Math.max(0, board.frostLockDrops - 1);
+      if (board.frostLockDrops === 0) {
+        triggerFrostShatter(board);
+      }
+    }
+
+    // v2.8 Starlight Spark Bomb: blasts a full cross (entire row + 3 blocks down) instantly on landing!
+    let bombCrossClearedRows = 0;
+    if (isBombPiece && bombCell) {
+      const bombRes = detonateSparkBomb(board, bombCell);
+      bombCrossClearedRows = bombRes && bombRes.clearedRows ? bombRes.clearedRows : 0;
+    }
+
+    // Detect full lines (skip frozen bottom 2 rows while Frost Lock is active!)
+    const frostLocked = (board.frostLockDrops || 0) > 0;
     const fullRows = [];
     for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      if (frostLocked && y >= C.TOTAL_ROWS - 2) continue;
       let full = true;
       for (let x = 0; x < C.COLS; x++) {
         if (board.grid[y][x] === 0) {
@@ -531,7 +575,77 @@
       if (full) fullRows.push(y);
     }
 
-    const linesCleared = fullRows.length;
+    // v2.8 Slime Splat: slimed blocks take 2 line clears!
+    // First clear washes slime off with a jelly splash and leaves only the cleaned blocks behind;
+    // normal non-slimed rows splice and drop as usual.
+    const splicedRows = [];
+    let slimeWashedCount = 0;
+    for (let i = 0; i < fullRows.length; i++) {
+      const ry = fullRows[i];
+      let hasSlime = false;
+      if (board.slimeGrid && board.slimeGrid[ry]) {
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.slimeGrid[ry][x]) { hasSlime = true; break; }
+        }
+      }
+      if (!hasSlime) {
+        splicedRows.push(ry);
+      } else {
+        const visRow = ry - C.BUFFER_ROWS;
+        const peeledBlocks = [];
+        for (let x = 0; x < C.COLS; x++) {
+          if (board.slimeGrid[ry][x]) {
+            board.slimeGrid[ry][x] = 0;
+            slimeWashedCount++;
+            addBlockImpulse(board, x, visRow, {
+              mode: 'hop',
+              delay: 0.02,
+              maxTimer: 0.42,
+              hopH: 0.48,
+              rot: (x % 2 === 0 ? 1 : -1) * 0.16,
+              flashCol: '#4de6c8',
+            });
+            if (!board.slimeSplashFx) board.slimeSplashFx = [];
+            for (let s = 0; s < 4; s++) {
+              const ang = (s / 4) * Math.PI * 2 + board.rng() * 0.5;
+              board.slimeSplashFx.push({
+                x: x + 0.5,
+                y: visRow + 0.5,
+                vx: Math.cos(ang) * (2.2 + board.rng() * 2.6),
+                vy: Math.sin(ang) * (2.2 + board.rng() * 2.6) - 2.2,
+                r: 0.18 + board.rng() * 0.16,
+                timer: 0.52,
+                maxTimer: 0.52,
+              });
+            }
+          } else if (board.grid[ry][x] !== 0) {
+            peeledBlocks.push({ x, code: board.grid[ry][x] });
+            board.grid[ry][x] = 0;
+            if (board.paintGrid) board.paintGrid[ry][x] = 0;
+          }
+        }
+        if (board.slimeSplashFx && board.slimeSplashFx.length > 24) {
+          board.slimeSplashFx.splice(0, board.slimeSplashFx.length - 24);
+        }
+        if (peeledBlocks.length) {
+          board.peelingRows.push({ row: visRow, blocks: peeledBlocks, timer: 0.46, maxTimer: 0.46 });
+        }
+        board.sparkleBursts.push({ row: visRow, timer: 0.48, maxTimer: 0.48 });
+      }
+    }
+    if (slimeWashedCount > 0) {
+      board.callouts.push({
+        text: 'SLIME WASHED!',
+        colour: '#4de6c8',
+        accent: '#fffbe0',
+        row: Math.max(4, (fullRows[0] || C.TOTAL_ROWS - 1) - C.BUFFER_ROWS),
+        timer: C.CALLOUT_SEC,
+        maxTimer: C.CALLOUT_SEC,
+        big: false,
+      });
+    }
+
+    const linesCleared = splicedRows.length + bombCrossClearedRows;
     let attackSent = 0;
     let cancelledRows = 0;
     let countered = false;
@@ -541,28 +655,12 @@
     let garbageLanded = 0;
     const pieceCoins = (!board.pureClassic && (board.piecesPlaced % (C.PIECES_PER_COIN || 2) === 0)) ? 1 : 0;
 
-    if (linesCleared > 0) {
+    if (splicedRows.length > 0) {
       board.clearFlashTimer = C.CLEAR_FLASH_SEC;
-      board.clearFlashRows = fullRows.slice();
+      board.clearFlashRows = splicedRows.slice();
 
-      // Check if any cleared line touches (or is adjacent to) a Magic Paintbrush rainbow patch!
-      let touchesPaint = false;
-      if (board.paintGrid) {
-        for (let i = 0; i < fullRows.length && !touchesPaint; i++) {
-          const ry = fullRows[i];
-          for (let dy = -1; dy <= 1 && !touchesPaint; dy++) {
-            const cy = ry + dy;
-            if (cy < 0 || cy >= C.TOTAL_ROWS) continue;
-            for (let x = 0; x < C.COLS; x++) {
-              if (board.paintGrid[cy][x]) { touchesPaint = true; break; }
-            }
-          }
-        }
-      }
-
-      // Capture peeling row blocks BEFORE splicing so they peel left-to-right & tumble into stars!
-      for (let i = 0; i < fullRows.length; i++) {
-        const ry = fullRows[i];
+      for (let i = 0; i < splicedRows.length; i++) {
+        const ry = splicedRows[i];
         const visRow = ry - C.BUFFER_ROWS;
         const blocks = [];
         for (let x = 0; x < C.COLS; x++) {
@@ -579,69 +677,27 @@
       }
       if (board.peelingRows.length > 8) board.peelingRows.splice(0, board.peelingRows.length - 8);
 
-      for (let i = fullRows.length - 1; i >= 0; i--) {
-        board.grid.splice(fullRows[i], 1);
-        if (board.paintGrid) board.paintGrid.splice(fullRows[i], 1);
+      for (let i = splicedRows.length - 1; i >= 0; i--) {
+        board.grid.splice(splicedRows[i], 1);
+        if (board.paintGrid) board.paintGrid.splice(splicedRows[i], 1);
+        if (board.slimeGrid) board.slimeGrid.splice(splicedRows[i], 1);
       }
       while (board.grid.length < C.TOTAL_ROWS) {
         board.grid.unshift(new Array(C.COLS).fill(0));
         if (board.paintGrid) board.paintGrid.unshift(new Array(C.COLS).fill(0));
+        if (board.slimeGrid) board.slimeGrid.unshift(new Array(C.COLS).fill(0));
       }
 
-      // Magic Paintbrush chain-pop: explode every remaining painted block in rainbow confetti!
-      if (touchesPaint && board.paintGrid) {
-        const popped = [];
-        for (let y = 0; y < C.TOTAL_ROWS; y++) {
-          for (let x = 0; x < C.COLS; x++) {
-            if (board.paintGrid[y][x]) {
-              board.paintGrid[y][x] = 0;
-              if (board.grid[y][x] !== 0) {
-                popped.push({ x, row: y - C.BUFFER_ROWS, code: board.grid[y][x] });
-                board.grid[y][x] = 0;
-                paintChainPopped++;
-              }
-            }
-          }
-        }
-        if (popped.length > 0) {
-          board.paintChainFx.push({ timer: 0.68, maxTimer: 0.68, blocks: popped });
-          const refRow = fullRows.length ? (fullRows[0] - C.BUFFER_ROWS) : popped[0].row;
-          for (let pi = 0; pi < popped.length; pi++) {
-            const pb = popped[pi];
-            const dist = Math.abs(pb.row - refRow);
-            addFlyingBlock(board, pb.x, pb.row, pb.code, {
-              vx: (pb.x - 4.5) * 0.65 + (board.rng() - 0.5) * 2.2,
-              vy: -6.2 - board.rng() * 3.0,
-              vrot: (board.rng() - 0.5) * 14,
-              delay: Math.min(0.24, dist * 0.055 + pi * 0.025),
-              maxTimer: 0.52,
-              flashCol: '#ff7ad9',
-              confetti: true,
-            });
-          }
-          triggerSkillImpactPunch(board, '#ff7ad9', { hitStop: 0.055, jolt: 0.24 });
-          board.score += popped.length * 40;
-          board.callouts.push({
-            text: 'RAINBOW POP!',
-            colour: '#ff7ad9',
-            accent: '#fffbe0',
-            row: Math.max(4, popped[0].row),
-            timer: C.CALLOUT_SEC,
-            maxTimer: C.CALLOUT_SEC,
-            big: true,
-          });
-        }
-      }
-
-      // Smooth bouncy upper-stack drop
-      const topClearedVis = Math.max(0, fullRows[0] - C.BUFFER_ROWS);
+      const topClearedVis = Math.max(0, splicedRows[0] - C.BUFFER_ROWS);
       board.rowDropBounce = {
-        rowsDropped: linesCleared,
+        rowsDropped: splicedRows.length,
         cutoffVisRow: topClearedVis,
         timer: 0.28,
         maxTimer: 0.28,
       };
+    }
 
+    if (linesCleared > 0) {
       // 4-line STARLIGHT! celebration: brief hit-pause, zoom punch & confetti
       if (linesCleared >= 4) {
         board.hitPauseTimer = C.TETRIS_HITPAUSE_SEC || 0.12;
@@ -653,7 +709,7 @@
           const spd = 2.4 + board.rng() * 4.2;
           board.lineConfetti.push({
             x: 5 + (board.rng() - 0.5) * 4,
-            y: Math.max(4, fullRows[0] - C.BUFFER_ROWS + 1.5),
+            y: Math.max(4, ((splicedRows[0] != null ? splicedRows[0] : maxY) - C.BUFFER_ROWS) + 1.5),
             vx: Math.cos(ang) * spd,
             vy: Math.sin(ang) * spd - 2.6,
             rot: board.rng() * Math.PI * 2,
@@ -674,7 +730,9 @@
       board.score += [0, 100, 300, 500, 800][Math.min(4, linesCleared)] * Math.max(1, board.combo);
 
       // Chunky bouncy arcade callouts for multi-line clears & combos
-      const clearRowAvg = fullRows.reduce((s, r) => s + (r - C.BUFFER_ROWS), 0) / fullRows.length;
+      const clearRowAvg = splicedRows.length
+        ? splicedRows.reduce((s, r) => s + (r - C.BUFFER_ROWS), 0) / splicedRows.length
+        : Math.max(4, (bombCell ? bombCell.y : maxY) - C.BUFFER_ROWS);
       if (linesCleared >= 4) {
         board.callouts.push({ text: 'STARLIGHT!', colour: '#ffd94a', accent: '#ff7086', row: clearRowAvg, timer: C.CALLOUT_SEC, maxTimer: C.CALLOUT_SEC, big: true });
       } else if (linesCleared === 3) {
@@ -928,62 +986,173 @@
     triggerSkillImpactPunch(board, '#ff8a47', { hitStop: 0.07, jolt: 0.34 });
   }
 
-  function applyThunderZapImpact(board) {
-    const boltCols = [2, 5, 8];
-    board.thunderFlashTimer = 1.02;
-    board.thunderFx = { timer: 1.02, maxTimer: 1.02, cols: boltCols };
-    for (let b = 0; b < boltCols.length; b++) {
-      const col = boltCols[b];
-      const waveDelay = 0.08 + b * 0.09;
-      let hitInCol = 0;
-      for (let vy = 0; vy < C.VISIBLE_ROWS && hitInCol < 6; vy++) {
-        const gy = vy + C.BUFFER_ROWS;
+  function applyThunderZapImpact(board, isKid) {
+    // v2.8 Thunder Zap: Storm cloud slams 3 chunky golden bolts into lower stack,
+    // punching 3 jagged holes inside their rows (Kid: 1 hole) instead of pushing up rows!
+    const targetHoles = isKid ? 1 : 3;
+    const candidates = [];
+    const minY = Math.max(C.BUFFER_ROWS, C.TOTAL_ROWS - 8);
+    for (let y = C.TOTAL_ROWS - 1; y >= minY; y--) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0) {
+          candidates.push({ x, y });
+        }
+      }
+    }
+    const picked = [];
+    const usedCols = new Set();
+    const preferredZones = [
+      [1, 2, 3, 0],
+      [4, 5, 6],
+      [7, 8, 9],
+    ];
+    for (let z = 0; z < preferredZones.length && picked.length < targetHoles; z++) {
+      const zoneCols = preferredZones[z];
+      const zoneCands = candidates.filter((c) => zoneCols.includes(c.x) && !usedCols.has(c.x));
+      if (zoneCands.length) {
+        const pickIdx = Math.floor(board.rng() * Math.min(zoneCands.length, 6));
+        const chosen = zoneCands[pickIdx];
+        picked.push(chosen);
+        usedCols.add(chosen.x);
+      }
+    }
+    for (let i = 0; i < candidates.length && picked.length < targetHoles; i++) {
+      const c = candidates[i];
+      if (!picked.some((p) => p.x === c.x && p.y === c.y)) {
+        picked.push(c);
+      }
+    }
+
+    const hits = [];
+    for (let i = 0; i < picked.length; i++) {
+      const pt = picked[i];
+      const code = board.grid[pt.y][pt.x];
+      const visRow = pt.y - C.BUFFER_ROWS;
+      board.grid[pt.y][pt.x] = 0;
+      if (board.paintGrid) board.paintGrid[pt.y][pt.x] = 0;
+      if (board.slimeGrid) board.slimeGrid[pt.y][pt.x] = 0;
+      hits.push({ x: pt.x, row: visRow, code });
+      addFlyingBlock(board, pt.x, visRow, code, {
+        vx: (pt.x - 4.5) * 0.7 + (board.rng() - 0.5) * 2.8,
+        vy: -6.8 - board.rng() * 3.0,
+        vrot: (i % 2 === 0 ? 1 : -1) * (10 + board.rng() * 6),
+        delay: 0.08 + i * 0.08,
+        maxTimer: 0.56,
+        flashCol: '#fff6a8',
+        smoke: true,
+      });
+      for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
-          const tx = col + dx;
-          if (tx < 0 || tx >= C.COLS) continue;
-          if (board.grid[gy][tx] !== 0) {
-            addBlockImpulse(board, tx, vy, {
+          if (dx === 0 && dy === 0) continue;
+          const nx = pt.x + dx;
+          const ny = pt.y + dy;
+          if (nx < 0 || nx >= C.COLS || ny < C.BUFFER_ROWS || ny >= C.TOTAL_ROWS) continue;
+          if (board.grid[ny][nx] !== 0) {
+            addBlockImpulse(board, nx, ny - C.BUFFER_ROWS, {
               mode: 'jolt',
-              delay: waveDelay + Math.abs(dx) * 0.03,
-              maxTimer: 0.48,
-              hopH: dx === 0 ? 1.05 : 0.62,
-              rot: (dx === 0 ? (b % 2 === 0 ? 0.24 : -0.24) : dx * 0.22),
+              delay: 0.09 + i * 0.08,
+              maxTimer: 0.46,
+              hopH: 0.72,
+              rot: dx * 0.22,
               flashCol: '#fff6a8',
             });
-            hitInCol++;
           }
         }
       }
     }
-    triggerSkillImpactPunch(board, '#ffd94a', { hitStop: 0.065, jolt: 0.38 });
+
+    const boltCols = hits.length
+      ? hits.map((h) => h.x)
+      : (isKid ? [5] : [2, 5, 8]);
+    board.thunderFlashTimer = 1.05;
+    board.thunderFx = { timer: 1.05, maxTimer: 1.05, cols: boltCols, hits };
+    triggerSkillImpactPunch(board, '#ffd94a', { hitStop: 0.065, jolt: 0.36 });
+    if (hits.length > 0) {
+      board.callouts.push({
+        text: hits.length === 1 ? 'ZAP HOLE!' : `${hits.length} ZAP HOLES!`,
+        colour: '#ffd94a',
+        accent: '#fffbe0',
+        row: Math.max(4, hits[0].row),
+        timer: C.CALLOUT_SEC,
+        maxTimer: C.CALLOUT_SEC,
+        big: false,
+      });
+    }
+    return { holesPunched: hits.length, hits };
   }
 
-  function applySlimeSplatImpact(board, isKid, corner) {
-    const xStart = corner === 'left' ? 0 : 5;
-    const xEnd = corner === 'left' ? 4 : 9;
-    let count = 0;
-    for (let vy = 2; vy < C.VISIBLE_ROWS && count < 18; vy++) {
-      const gy = vy + C.BUFFER_ROWS;
-      for (let x = xStart; x <= xEnd && count < 18; x++) {
-        if (board.grid[gy][x] !== 0) {
-          addBlockImpulse(board, x, vy, {
-            mode: 'squash',
-            delay: 0.12 + count * 0.012,
-            maxTimer: 0.58,
-            scaleX: 1.32,
-            scaleY: 0.44,
-            dy: 0.26,
-            flashCol: '#4de6c8',
+  function applyFrostLockImpact(board, isKid) {
+    // v2.8 Frost Lock: Slams glossy icicles across bottom 2 rows, freezing them solid
+    // until player drops 3 pieces (Kid: 1 piece), then shatters into crystal shards!
+    const drops = isKid ? 1 : 3;
+    board.frostLockDrops = drops;
+    board.frostLockMaxDrops = drops;
+    board.frostLockKid = !!isKid;
+    board.frostLockTimer = 0;
+    board.frostImpactTimer = 0.85;
+    board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
+    for (let y = C.TOTAL_ROWS - 2; y < C.TOTAL_ROWS; y++) {
+      const visRow = y - C.BUFFER_ROWS;
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0) {
+          addBlockImpulse(board, x, visRow, {
+            mode: 'wobble',
+            delay: 0.06 + (x / C.COLS) * 0.12,
+            maxTimer: 0.44,
+            dx: (x % 2 === 0 ? -0.1 : 0.1),
+            dy: 0.08,
+            rot: (x % 2 === 0 ? -0.08 : 0.08),
+            flashCol: '#74d7ff',
           });
-          count++;
         }
       }
     }
+    triggerSkillImpactPunch(board, '#74d7ff', { hitStop: 0.055, jolt: 0.24 });
+    return { frostLockDrops: drops, isKid: !!isKid };
+  }
+
+  function applySlimeSplatImpact(board, isKid, corner) {
+    // v2.8 Slime Splat: Giant grinning turquoise slime belly-flops onto the board
+    // and coats 4 blocks (Kid: 2 blocks) in sticky slime taking 2 line clears to remove!
+    if (!board.slimeGrid) board.slimeGrid = createEmptyPaintGrid();
+    const maxCoat = isKid ? 2 : 4;
+    const occupied = [];
+    for (let y = C.TOTAL_ROWS - 1; y >= C.BUFFER_ROWS; y--) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] !== 0 && !board.slimeGrid[y][x]) {
+          occupied.push({ x, y });
+        }
+      }
+    }
+    const coated = [];
+    const pool = occupied.slice(0, Math.min(occupied.length, 24));
+    while (pool.length > 0 && coated.length < maxCoat) {
+      const idx = Math.floor(board.rng() * pool.length);
+      const pt = pool.splice(idx, 1)[0];
+      board.slimeGrid[pt.y][pt.x] = 1;
+      const visRow = pt.y - C.BUFFER_ROWS;
+      coated.push({ x: pt.x, row: visRow });
+      addBlockImpulse(board, pt.x, visRow, {
+        mode: 'squash',
+        delay: 0.12 + coated.length * 0.04,
+        maxTimer: 0.58,
+        scaleX: 1.32,
+        scaleY: 0.44,
+        dy: 0.26,
+        flashCol: '#4de6c8',
+      });
+    }
+    board.slimeSplatTimer = 1.15;
+    board.slimeSplatMax = 1.15;
+    board.slimeSplatKid = !!isKid;
+    board.slimeColour = '#4de6c8';
+    board.slimeImpactTimer = 0.72;
+    board.slimeCorner = corner || 'centre';
     if (!board.slimeSplashFx) board.slimeSplashFx = [];
-    const cx = corner === 'left' ? 2.4 : 7.6;
-    const cy = 4.6;
-    for (let i = 0; i < 10; i++) {
-      const ang = (i / 10) * Math.PI * 2 + board.rng() * 0.4;
+    const cx = coated.length ? coated[0].x + 0.5 : 5;
+    const cy = coated.length ? coated[0].row + 0.5 : 14;
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + board.rng() * 0.4;
       const spd = 2.8 + board.rng() * 4.4;
       board.slimeSplashFx.push({
         x: cx,
@@ -991,12 +1160,13 @@
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 2.6,
         r: 0.22 + board.rng() * 0.22,
-        timer: 0.58,
-        maxTimer: 0.58,
+        timer: 0.62,
+        maxTimer: 0.62,
       });
     }
-    if (board.slimeSplashFx.length > 20) board.slimeSplashFx.splice(0, board.slimeSplashFx.length - 20);
+    if (board.slimeSplashFx.length > 24) board.slimeSplashFx.splice(0, board.slimeSplashFx.length - 24);
     triggerSkillImpactPunch(board, '#4de6c8', { hitStop: 0.06, jolt: 0.28 });
+    return { coatedCount: coated.length, coated };
   }
 
   function triggerBubbleShieldPop(board) {
@@ -1063,36 +1233,76 @@
   }
 
   function detonateSparkBomb(board, bomb) {
+    // v2.8 Starlight Spark Bomb: blasts a full cross (entire row + 3 blocks down) on landing!
     let blasted = 0;
     const blastedBlocks = [];
     const bombVisRow = bomb.y - C.BUFFER_ROWS;
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const tx = bomb.x + dx;
-        const ty = bomb.y + dy;
-        if (tx < 0 || tx >= C.COLS || ty < 0 || ty >= C.TOTAL_ROWS) continue;
-        if (board.grid[ty][tx] !== 0) {
-          const code = board.grid[ty][tx];
-          const visR = ty - C.BUFFER_ROWS;
-          blastedBlocks.push({ x: tx, row: visR, code });
-          addFlyingBlock(board, tx, visR, code, {
-            vx: (dx === 0 ? (board.rng() - 0.5) * 3.5 : dx * (4.2 + board.rng() * 2.8)),
-            vy: -5.8 + dy * 1.8 - board.rng() * 2.6,
-            vrot: (dx >= 0 ? 1 : -1) * (8 + board.rng() * 8),
+
+    // 1. Blast 3 blocks straight down below the bomb's landing row
+    for (let dy = 1; dy <= 3; dy++) {
+      const ty = bomb.y + dy;
+      if (ty < 0 || ty >= C.TOTAL_ROWS) continue;
+      if (board.grid[ty][bomb.x] !== 0) {
+        const code = board.grid[ty][bomb.x];
+        const visR = ty - C.BUFFER_ROWS;
+        blastedBlocks.push({ x: bomb.x, row: visR, code });
+        addFlyingBlock(board, bomb.x, visR, code, {
+          vx: (board.rng() - 0.5) * 4.2,
+          vy: -4.2 - dy * 1.1,
+          vrot: (dy % 2 === 0 ? 1 : -1) * (9 + board.rng() * 7),
+          maxTimer: 0.62,
+          flashCol: '#ffe45c',
+          smoke: true,
+        });
+        board.grid[ty][bomb.x] = 0;
+        if (board.paintGrid) board.paintGrid[ty][bomb.x] = 0;
+        if (board.slimeGrid) board.slimeGrid[ty][bomb.x] = 0;
+        blasted++;
+      }
+    }
+
+    // 2. Blast the ENTIRE row where the bomb landed and drop the stack cleanly (counts as a cleared line!)
+    let clearedRows = 0;
+    if (bomb.y >= C.BUFFER_ROWS && bomb.y < C.TOTAL_ROWS) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[bomb.y][x] !== 0) {
+          const code = board.grid[bomb.y][x];
+          blastedBlocks.push({ x, row: bombVisRow, code });
+          addFlyingBlock(board, x, bombVisRow, code, {
+            vx: (x - bomb.x) * 1.25 + (board.rng() - 0.5) * 2.2,
+            vy: -6.2 - board.rng() * 2.8,
+            vrot: (x >= bomb.x ? 1 : -1) * (8 + board.rng() * 8),
             maxTimer: 0.64,
             flashCol: '#ffe45c',
             smoke: true,
           });
-          board.grid[ty][tx] = 0;
-          if (board.paintGrid) board.paintGrid[ty][tx] = 0;
           blasted++;
         }
       }
+      board.grid.splice(bomb.y, 1);
+      board.grid.unshift(new Array(C.COLS).fill(0));
+      if (board.paintGrid) {
+        board.paintGrid.splice(bomb.y, 1);
+        board.paintGrid.unshift(new Array(C.COLS).fill(0));
+      }
+      if (board.slimeGrid) {
+        board.slimeGrid.splice(bomb.y, 1);
+        board.slimeGrid.unshift(new Array(C.COLS).fill(0));
+      }
+      clearedRows = 1;
+      board.skillLinesCleared = (board.skillLinesCleared || 0) + 1;
+      board.rowDropBounce = {
+        rowsDropped: 1,
+        cutoffVisRow: Math.max(0, bombVisRow),
+        timer: 0.3,
+        maxTimer: 0.3,
+      };
+      board.sparkleBursts.push({ row: bombVisRow, timer: 0.56, maxTimer: 0.56 });
     }
-    // Shockwave wobble on neighbouring blocks surrounding the 3x3 crater!
-    for (let dy = -2; dy <= 2; dy++) {
+
+    for (let dy = -2; dy <= 3; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
-        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
+        if (dy === 0 || (dx === 0 && dy > 0 && dy <= 3)) continue;
         const tx = bomb.x + dx;
         const ty = bomb.y + dy;
         if (tx < 0 || tx >= C.COLS || ty < C.BUFFER_ROWS || ty >= C.TOTAL_ROWS) continue;
@@ -1101,9 +1311,9 @@
             mode: 'wobble',
             delay: 0.04,
             maxTimer: 0.52,
-            dx: dx * 0.24,
-            dy: dy * 0.16,
-            rot: (dx >= 0 ? 1 : -1) * 0.24,
+            dx: dx * 0.22,
+            dy: dy * 0.14,
+            rot: (dx >= 0 ? 1 : -1) * 0.22,
             flashCol: '#ffd24a',
           });
         }
@@ -1112,15 +1322,17 @@
     board.bombBlastFx.push({
       x: bomb.x,
       row: bombVisRow,
+      crossRow: bombVisRow,
+      downCells: 3,
       blocks: blastedBlocks,
-      timer: 0.68,
-      maxTimer: 0.68,
+      timer: 0.78,
+      maxTimer: 0.78,
     });
     if (board.bombBlastFx.length > 4) board.bombBlastFx.shift();
     triggerSkillImpactPunch(board, '#ffd24a', { hitStop: 0.075, jolt: 0.36 });
-    board.score += blasted * 35;
+    board.score += blasted * 35 + 100;
     board.callouts.push({
-      text: 'BOOM!',
+      text: 'STARBURST BOOM!',
       colour: '#ffd24a',
       accent: '#fffbe0',
       row: Math.max(3, bombVisRow),
@@ -1128,7 +1340,7 @@
       maxTimer: C.CALLOUT_SEC,
       big: true,
     });
-    return blasted;
+    return { blasted, clearedRows };
   }
 
   function stepBoard(board, dt, softDropHeld) {
@@ -1257,6 +1469,8 @@
     if (board.clearFlashTimer > 0) board.clearFlashTimer = Math.max(0, board.clearFlashTimer - safeDt);
     if (board.rescueImmunityTimer > 0) board.rescueImmunityTimer = Math.max(0, board.rescueImmunityTimer - safeDt);
     if (board.bubbleExpandTimer > 0) board.bubbleExpandTimer = Math.max(0, board.bubbleExpandTimer - safeDt);
+    if ((board.bubblePulseTimer || 0) > 0) board.bubblePulseTimer = Math.max(0, board.bubblePulseTimer - safeDt);
+    if ((board.frostImpactTimer || 0) > 0) board.frostImpactTimer = Math.max(0, board.frostImpactTimer - safeDt);
     if (board.frostLockTimer > 0) {
       board.frostLockTimer = Math.max(0, board.frostLockTimer - safeDt);
       if (board.frostLockTimer === 0) triggerFrostShatter(board);
@@ -1264,6 +1478,18 @@
     if (board.slimeSplatTimer > 0) board.slimeSplatTimer = Math.max(0, board.slimeSplatTimer - safeDt);
     if (board.slimeImpactTimer > 0) board.slimeImpactTimer = Math.max(0, board.slimeImpactTimer - safeDt);
     if (board.mirrorFlipTimer > 0) board.mirrorFlipTimer = Math.max(0, board.mirrorFlipTimer - safeDt);
+    if ((board.mirrorFlipIntroTimer || 0) > 0) board.mirrorFlipIntroTimer = Math.max(0, board.mirrorFlipIntroTimer - safeDt);
+    if (board.mysteryRibbonOpenFx) {
+      board.mysteryRibbonOpenFx.timer -= safeDt;
+      const pcs = board.mysteryRibbonOpenFx.pieces || [];
+      for (let i = 0; i < pcs.length; i++) {
+        pcs[i].x += pcs[i].vx * safeDt;
+        pcs[i].y += pcs[i].vy * safeDt;
+        pcs[i].vy += 9.5 * safeDt;
+        pcs[i].rot += pcs[i].vrot * safeDt;
+      }
+      if (board.mysteryRibbonOpenFx.timer <= 0) board.mysteryRibbonOpenFx = null;
+    }
     if (board.mirrorSheenTimer > 0) board.mirrorSheenTimer = Math.max(0, board.mirrorSheenTimer - safeDt);
     if (board.rainbowWaveTimer > 0) board.rainbowWaveTimer = Math.max(0, board.rainbowWaveTimer - safeDt);
     if (board.thunderFlashTimer > 0) board.thunderFlashTimer = Math.max(0, board.thunderFlashTimer - safeDt);
@@ -1384,6 +1610,10 @@
           board.paintGrid.pop();
           board.paintGrid.unshift(new Array(C.COLS).fill(0));
         }
+        if (board.slimeGrid) {
+          board.slimeGrid.pop();
+          board.slimeGrid.unshift(new Array(C.COLS).fill(0));
+        }
         clearedRows++;
       }
     }
@@ -1430,45 +1660,145 @@
   }
 
   function applyMagicPaintbrush(board) {
+    // v2.8 Magic Paintbrush: Sweeps bottom 4 rows, paints shut up to 3 trapped holes
+    // with rainbow blocks (falling back to nearest-to-complete gaps if < 3 trapped holes),
+    // and immediately bursts any completed rows in rainbow confetti!
     if (!board.paintGrid) board.paintGrid = createEmptyPaintGrid();
-    // Pick a cluster of up to 7 occupied blocks near the top/middle of the stack
-    const occupied = [];
-    for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) {
+    if (!board.slimeGrid) board.slimeGrid = createEmptyPaintGrid();
+    const startY = Math.max(C.BUFFER_ROWS, C.TOTAL_ROWS - 4);
+    const rowFillCount = {};
+    for (let y = startY; y < C.TOTAL_ROWS; y++) {
+      let c = 0;
+      for (let x = 0; x < C.COLS; x++) if (board.grid[y][x] !== 0) c++;
+      rowFillCount[y] = c;
+    }
+
+    const trapped = [];
+    const openGaps = [];
+    for (let y = C.TOTAL_ROWS - 1; y >= startY; y--) {
       for (let x = 0; x < C.COLS; x++) {
-        if (board.grid[y][x] !== 0) occupied.push({ x, y });
+        if (board.grid[y][x] !== 0) continue;
+        let hasRoof = false;
+        for (let ry = C.BUFFER_ROWS; ry < y; ry++) {
+          if (board.grid[ry][x] !== 0) { hasRoof = true; break; }
+        }
+        const entry = { x, y, fill: rowFillCount[y] || 0 };
+        if (hasRoof) trapped.push(entry);
+        else if (rowFillCount[y] > 0) openGaps.push(entry);
       }
     }
+    const sortByAlmostFull = (a, b) => (b.fill - a.fill) || (b.y - a.y);
+    trapped.sort(sortByAlmostFull);
+    openGaps.sort(sortByAlmostFull);
+
+    const targets = trapped.concat(openGaps).slice(0, 3);
     const painted = [];
-    if (occupied.length > 0) {
-      const seed = occupied[Math.min(occupied.length - 1, Math.floor(occupied.length * 0.45))];
-      occupied.sort((a, b) => {
-        const da = Math.abs(a.x - seed.x) + Math.abs(a.y - seed.y);
-        const db = Math.abs(b.x - seed.x) + Math.abs(b.y - seed.y);
-        return da - db;
+    for (let i = 0; i < targets.length; i++) {
+      const pt = targets[i];
+      const code = ((pt.x + pt.y) % 7) + 1;
+      board.grid[pt.y][pt.x] = code;
+      board.paintGrid[pt.y][pt.x] = 1;
+      const visR = pt.y - C.BUFFER_ROWS;
+      painted.push({ x: pt.x, row: visR });
+      addBlockImpulse(board, pt.x, visR, {
+        mode: 'hop',
+        delay: 0.06 + i * 0.08,
+        maxTimer: 0.44,
+        hopH: 0.52,
+        rot: (i % 2 === 0 ? 1 : -1) * 0.16,
+        flashCol: '#ff7ad9',
       });
-      const count = Math.min(7, occupied.length);
-      for (let i = 0; i < count; i++) {
-        const pt = occupied[i];
-        board.paintGrid[pt.y][pt.x] = 1;
-        const visR = pt.y - C.BUFFER_ROWS;
-        painted.push({ x: pt.x, row: visR });
-        addBlockImpulse(board, pt.x, visR, {
-          mode: 'hop',
-          delay: 0.08 + i * 0.06,
-          maxTimer: 0.44,
-          hopH: 0.48,
-          rot: (i % 2 === 0 ? 1 : -1) * 0.16,
-          flashCol: '#ff7ad9',
+    }
+
+    const frostLocked = (board.frostLockDrops || 0) > 0;
+    const completed = [];
+    for (let y = startY; y < C.TOTAL_ROWS; y++) {
+      if (frostLocked && y >= C.TOTAL_ROWS - 2) continue;
+      let full = true;
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.grid[y][x] === 0) { full = false; break; }
+      }
+      if (full) completed.push(y);
+    }
+
+    let clearedRows = 0;
+    if (completed.length > 0) {
+      const colours = ['#ffd94a', '#ff7597', '#4fd2ff', '#6ce077', '#c27dff', '#ff9d47'];
+      const popped = [];
+      for (let i = 0; i < completed.length; i++) {
+        const ry = completed[i];
+        const visRow = ry - C.BUFFER_ROWS;
+        const blocks = [];
+        for (let x = 0; x < C.COLS; x++) {
+          const code = board.grid[ry][x];
+          blocks.push({ x, code });
+          popped.push({ x, row: visRow, code });
+          addFlyingBlock(board, x, visRow, code, {
+            vx: (x - 4.5) * 0.7 + (board.rng() - 0.5) * 2.0,
+            vy: -6.4 - board.rng() * 3.0,
+            vrot: (board.rng() - 0.5) * 14,
+            delay: 0.08 + x * 0.025,
+            maxTimer: 0.56,
+            flashCol: '#ff7ad9',
+            confetti: true,
+          });
+        }
+        board.peelingRows.push({ row: visRow, blocks, timer: 0.48, maxTimer: 0.48 });
+        board.sparkleBursts.push({ row: visRow, timer: 0.55, maxTimer: 0.55 });
+      }
+      for (let c = 0; c < 18; c++) {
+        board.lineConfetti.push({
+          x: board.rng() * C.COLS,
+          y: Math.max(12, C.VISIBLE_ROWS - 4) + board.rng() * 3,
+          vx: (board.rng() - 0.5) * 6.5,
+          vy: -4.5 - board.rng() * 4.2,
+          rot: board.rng() * Math.PI * 2,
+          vrot: (board.rng() - 0.5) * 11,
+          colour: colours[c % colours.length],
+          timer: 0.78,
+          maxTimer: 0.78,
         });
       }
+      for (let i = completed.length - 1; i >= 0; i--) {
+        board.grid.splice(completed[i], 1);
+        board.paintGrid.splice(completed[i], 1);
+        board.slimeGrid.splice(completed[i], 1);
+      }
+      while (board.grid.length < C.TOTAL_ROWS) {
+        board.grid.unshift(new Array(C.COLS).fill(0));
+        board.paintGrid.unshift(new Array(C.COLS).fill(0));
+        board.slimeGrid.unshift(new Array(C.COLS).fill(0));
+      }
+      clearedRows = completed.length;
+      board.linesClearedTotal = (board.linesClearedTotal || 0) + clearedRows;
+      board.skillLinesCleared = (board.skillLinesCleared || 0) + clearedRows;
+      board.score += clearedRows * 120;
+      board.paintChainFx.push({ timer: 0.72, maxTimer: 0.72, blocks: popped });
+      board.rowDropBounce = {
+        rowsDropped: clearedRows,
+        cutoffVisRow: Math.max(0, completed[0] - C.BUFFER_ROWS),
+        timer: 0.32,
+        maxTimer: 0.32,
+      };
+      board.callouts.push({
+        text: 'RAINBOW CLEAR!',
+        colour: '#ff7ad9',
+        accent: '#fffbe0',
+        row: Math.max(4, completed[0] - C.BUFFER_ROWS),
+        timer: C.CALLOUT_SEC,
+        maxTimer: C.CALLOUT_SEC,
+        big: true,
+      });
     }
+
     board.paintbrushFx = {
       timer: 0.96,
       maxTimer: 0.96,
       targets: painted,
+      clearedRows,
     };
-    triggerSkillImpactPunch(board, '#ff7ad9', { hitStop: 0, jolt: 0.16 });
-    return { paintedCount: painted.length };
+    triggerSkillImpactPunch(board, '#ff7ad9', { hitStop: clearedRows > 0 ? 0.06 : 0, jolt: clearedRows > 0 ? 0.24 : 0.16 });
+    return { paintedCount: painted.length, clearedRows, targets: painted };
   }
 
   function applyRainbowBeam(board) {
@@ -1550,9 +1880,11 @@
       const y = occupiedRows[i];
       const shift = i % 2 === 0 ? 1 : -1;
       const row = board.grid[y].slice();
+      const sRow = board.slimeGrid ? board.slimeGrid[y].slice() : null;
       for (let x = 0; x < C.COLS; x++) {
         const nx = (x + shift + C.COLS) % C.COLS;
         board.grid[y][nx] = row[x];
+        if (sRow) board.slimeGrid[y][nx] = sRow[x];
       }
       fxRows.push({ row: y - C.BUFFER_ROWS, shift });
     }
@@ -1588,7 +1920,11 @@
     board.rescueImmunityTimer = C.RESCUE_IMMUNITY_SEC;
     board.slimeSplatTimer = 0;
     board.frostLockTimer = 0;
+    board.frostLockDrops = 0;
     board.mirrorFlipTimer = 0;
+    if (board.slimeGrid) {
+      for (let y = 0; y < C.TOTAL_ROWS; y++) board.slimeGrid[y].fill(0);
+    }
     if (!board.active) {
       spawnNextPiece(board);
     }
@@ -1642,6 +1978,7 @@
     for (let y = 0; y < C.TOTAL_ROWS; y++) {
       board.grid[y].fill(0);
       if (board.paintGrid) board.paintGrid[y].fill(0);
+      if (board.slimeGrid) board.slimeGrid[y].fill(0);
     }
     for (let i = 0; i < rows; i++) {
       const y = C.TOTAL_ROWS - 1 - i;
@@ -1663,14 +2000,19 @@
     for (let y = 0; y < C.TOTAL_ROWS; y++) {
       board.grid[y].fill(0);
       if (board.paintGrid) board.paintGrid[y].fill(0);
+      if (board.slimeGrid) board.slimeGrid[y].fill(0);
     }
     board.pendingGarbage = [];
     board.activeBombs = [];
     board.frostLockTimer = 0;
+    board.frostLockDrops = 0;
+    board.frostLockMaxDrops = 0;
     board.slimeSplatTimer = 0;
     board.mirrorFlipTimer = 0;
+    board.mirrorFlipIntroTimer = 0;
     board.rainbowWaveTimer = 0;
     board.mysteryRibbonRemaining = 0;
+    board.mysteryRibbonOpenFx = null;
     if (!board.active || !canPlace(board, board.active)) {
       spawnNextPiece(board);
     }
@@ -1696,16 +2038,16 @@
   }
 
   function clearBottomLineForLab(board) {
-    if (!board) return { ok: false, cleared: 0, paintBlasted: 0 };
-    // Pick a row touching any painted block (so Magic Paintbrush chain-pop triggers cleanly), else bottom row
+    if (!board) return { ok: false, cleared: 0, slimeWashed: 0 };
+    // Pick a row with slimed blocks (to test Slime Splat 2-clear wash-off!), else bottom row
     let targetRow = C.TOTAL_ROWS - 1;
-    if (board.paintGrid) {
+    if (board.slimeGrid) {
       for (let y = C.TOTAL_ROWS - 1; y >= C.BUFFER_ROWS; y--) {
-        let hasPaint = false;
+        let hasSlime = false;
         for (let x = 0; x < C.COLS; x++) {
-          if (board.paintGrid[y][x]) { hasPaint = true; break; }
+          if (board.slimeGrid[y][x]) { hasSlime = true; break; }
         }
-        if (hasPaint) { targetRow = y; break; }
+        if (hasSlime) { targetRow = y; break; }
       }
     }
     const palette = [1, 2, 3, 4, 5, 6, 7];
@@ -1714,22 +2056,48 @@
         board.grid[targetRow][x] = palette[(x + targetRow) % palette.length];
       }
     }
-    const fullRows = [targetRow];
-    board.clearFlashTimer = C.CLEAR_FLASH_SEC;
-    board.clearFlashRows = fullRows.slice();
-
-    let touchesPaint = false;
-    if (board.paintGrid) {
-      for (let dy = -1; dy <= 1 && !touchesPaint; dy++) {
-        const cy = targetRow + dy;
-        if (cy < 0 || cy >= C.TOTAL_ROWS) continue;
-        for (let x = 0; x < C.COLS; x++) {
-          if (board.paintGrid[cy][x]) { touchesPaint = true; break; }
-        }
+    const visRow = targetRow - C.BUFFER_ROWS;
+    let hasSlime = false;
+    if (board.slimeGrid && board.slimeGrid[targetRow]) {
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.slimeGrid[targetRow][x]) { hasSlime = true; break; }
       }
     }
+    if (hasSlime) {
+      let washed = 0;
+      const peeled = [];
+      for (let x = 0; x < C.COLS; x++) {
+        if (board.slimeGrid[targetRow][x]) {
+          board.slimeGrid[targetRow][x] = 0;
+          washed++;
+          addBlockImpulse(board, x, visRow, {
+            mode: 'hop',
+            delay: 0.02,
+            maxTimer: 0.42,
+            hopH: 0.48,
+            flashCol: '#4de6c8',
+          });
+        } else if (board.grid[targetRow][x] !== 0) {
+          peeled.push({ x, code: board.grid[targetRow][x] });
+          board.grid[targetRow][x] = 0;
+        }
+      }
+      if (peeled.length) board.peelingRows.push({ row: visRow, blocks: peeled, timer: 0.46, maxTimer: 0.46 });
+      board.sparkleBursts.push({ row: visRow, timer: 0.48, maxTimer: 0.48 });
+      board.callouts.push({
+        text: 'SLIME WASHED!',
+        colour: '#4de6c8',
+        accent: '#fffbe0',
+        row: Math.max(4, visRow),
+        timer: C.CALLOUT_SEC,
+        maxTimer: C.CALLOUT_SEC,
+        big: false,
+      });
+      return { ok: true, cleared: 0, slimeWashed: washed };
+    }
 
-    const visRow = targetRow - C.BUFFER_ROWS;
+    board.clearFlashTimer = C.CLEAR_FLASH_SEC;
+    board.clearFlashRows = [targetRow];
     const blocks = [];
     for (let x = 0; x < C.COLS; x++) {
       if (board.grid[targetRow][x] !== 0) {
@@ -1746,50 +2114,10 @@
       board.paintGrid.splice(targetRow, 1);
       board.paintGrid.unshift(new Array(C.COLS).fill(0));
     }
-
-    let paintBlasted = 0;
-    if (touchesPaint && board.paintGrid) {
-      const popped = [];
-      for (let y = 0; y < C.TOTAL_ROWS; y++) {
-        for (let x = 0; x < C.COLS; x++) {
-          if (board.paintGrid[y][x]) {
-            board.paintGrid[y][x] = 0;
-            if (board.grid[y][x] !== 0) {
-              popped.push({ x, row: y - C.BUFFER_ROWS, code: board.grid[y][x] });
-              board.grid[y][x] = 0;
-              paintBlasted++;
-            }
-          }
-        }
-      }
-      if (popped.length > 0) {
-        board.paintChainFx.push({ timer: 0.68, maxTimer: 0.68, blocks: popped });
-        for (let pi = 0; pi < popped.length; pi++) {
-          const pb = popped[pi];
-          const dist = Math.abs(pb.row - visRow);
-          addFlyingBlock(board, pb.x, pb.row, pb.code, {
-            vx: (pb.x - 4.5) * 0.65 + (board.rng() - 0.5) * 2.2,
-            vy: -6.2 - board.rng() * 3.0,
-            vrot: (board.rng() - 0.5) * 14,
-            delay: Math.min(0.24, dist * 0.055 + pi * 0.025),
-            maxTimer: 0.52,
-            flashCol: '#ff7ad9',
-            confetti: true,
-          });
-        }
-        triggerSkillImpactPunch(board, '#ff7ad9', { hitStop: 0.055, jolt: 0.24 });
-        board.callouts.push({
-          text: 'RAINBOW POP!',
-          colour: '#ff7ad9',
-          accent: '#fffbe0',
-          row: Math.max(4, popped[0].row),
-          timer: C.CALLOUT_SEC,
-          maxTimer: C.CALLOUT_SEC,
-          big: true,
-        });
-      }
+    if (board.slimeGrid) {
+      board.slimeGrid.splice(targetRow, 1);
+      board.slimeGrid.unshift(new Array(C.COLS).fill(0));
     }
-
     board.rowDropBounce = {
       rowsDropped: 1,
       cutoffVisRow: Math.max(0, visRow),
@@ -1797,7 +2125,7 @@
       maxTimer: 0.28,
     };
     board.linesClearedTotal = (board.linesClearedTotal || 0) + 1;
-    return { ok: true, cleared: 1, paintBlasted };
+    return { ok: true, cleared: 1, slimeWashed: 0 };
   }
 
   return {
@@ -1826,6 +2154,7 @@
     addFlyingBlock,
     applyDragonBlastImpact,
     applyThunderZapImpact,
+    applyFrostLockImpact,
     applySlimeSplatImpact,
     triggerBubbleShieldPop,
     triggerGoldenRipple,

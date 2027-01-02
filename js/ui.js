@@ -218,43 +218,98 @@
       const activeDiff = C.DIFFICULTIES[prefs.difficulty] || C.DIFFICULTIES.family;
       el('difficultyHint').textContent = activeDiff.summary;
 
-      // 2-Skill Picker (Bug 4: Allow deselecting + clear Slot 1/Slot 2 & replacement highlight!)
+      // Compact 2-slot Equipped Skills Bar on the one-page Start screen
+      const eqBar = el('equippedSkillsBar');
+      if (eqBar) {
+        eqBar.innerHTML = '';
+        for (let sIdx = 0; sIdx < 2; sIdx++) {
+          const skId = prefs.skills[sIdx];
+          const sk = skId ? C.SKILLS[skId] : null;
+          const slotBtn = document.createElement('button');
+          slotBtn.type = 'button';
+          slotBtn.id = `equippedSkillSlot${sIdx}`;
+          slotBtn.className = `equipped-skill-chip${sk && sk.passive ? ' is-passive' : ''}${!sk ? ' is-empty' : ''}`;
+          slotBtn.title = sk ? `${sk.name} (${sk.cooldownSec || 28}s): ${sk.desc}` : 'Tap to choose a Skill';
+          if (sk) {
+            const cdSec = C.getSkillCooldownSec ? C.getSkillCooldownSec(sk.id) : (sk.cooldownSec || 28);
+            const iconEl = document.createElement('span');
+            iconEl.className = 'equipped-skill-icon';
+            iconEl.textContent = sk.icon;
+            const nameEl = document.createElement('span');
+            nameEl.className = 'equipped-skill-name';
+            nameEl.textContent = sk.name;
+            const cdEl = document.createElement('span');
+            cdEl.className = `skill-cd-pill cd-${cdSec}`;
+            cdEl.textContent = sk.passive ? `${cdSec}s · Auto` : `${cdSec}s`;
+            slotBtn.appendChild(iconEl);
+            slotBtn.appendChild(nameEl);
+            slotBtn.appendChild(cdEl);
+          } else {
+            const emptyEl = document.createElement('span');
+            emptyEl.className = 'equipped-skill-name';
+            emptyEl.textContent = `+ Pick Skill ${sIdx + 1}`;
+            slotBtn.appendChild(emptyEl);
+          }
+          slotBtn.addEventListener('click', () => {
+            if (handlers.onOpenSkillPicker) handlers.onOpenSkillPicker();
+            else openSkillPickerDialog();
+          });
+          eqBar.appendChild(slotBtn);
+        }
+      }
+
+      // 10-Skill Pop-Out Picker Grid (Defence / Mischief / Passive tags + 20s/28s/35s badges + full descriptions)
       const skillGrid = el('skillPickerGrid');
-      skillGrid.innerHTML = '';
-      Object.values(C.SKILLS).forEach((sk) => {
-        const slotIdx = prefs.skills.indexOf(sk.id);
-        const selected = slotIdx !== -1;
-        const justReplaced = !!(replaceInfo && replaceInfo.newId === sk.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `skill-pick-btn${selected ? ' selected' : ''}${justReplaced ? ' just-replaced' : ''}`;
-        btn.dataset.skillId = sk.id;
-        btn.title = selected ? `${sk.desc} (Tap to deselect)` : sk.desc;
-        const head = document.createElement('div');
-        head.className = 'skill-pick-head';
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'skill-pick-title';
-        titleSpan.textContent = `${sk.icon} ${sk.name}`;
-        const tagSpan = document.createElement('span');
-        tagSpan.className = selected ? 'skill-pick-tag skill-slot-badge' : 'skill-pick-tag';
-        tagSpan.textContent = selected ? `Slot ${slotIdx + 1}` : (sk.category === 'defence' ? 'Defence' : 'Mischief');
-        head.appendChild(titleSpan);
-        head.appendChild(tagSpan);
-        const descSpan = document.createElement('span');
-        descSpan.className = 'skill-pick-desc';
-        descSpan.textContent = sk.desc;
-        btn.appendChild(head);
-        btn.appendChild(descSpan);
-        btn.addEventListener('click', () => handlers.onToggleSkill(sk.id));
-        skillGrid.appendChild(btn);
-      });
+      if (skillGrid) {
+        skillGrid.innerHTML = '';
+        Object.values(C.SKILLS).forEach((sk) => {
+          const slotIdx = prefs.skills.indexOf(sk.id);
+          const selected = slotIdx !== -1;
+          const justReplaced = !!(replaceInfo && replaceInfo.newId === sk.id);
+          const cdSec = C.getSkillCooldownSec ? C.getSkillCooldownSec(sk.id) : (sk.cooldownSec || 28);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `skill-pick-btn${selected ? ' selected' : ''}${sk.passive ? ' is-passive' : ''}${justReplaced ? ' just-replaced' : ''}`;
+          btn.dataset.skillId = sk.id;
+          btn.title = selected ? `${sk.desc} (Tap to deselect)` : sk.desc;
+          const head = document.createElement('div');
+          head.className = 'skill-pick-head';
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'skill-pick-title';
+          titleSpan.textContent = `${sk.icon} ${sk.name}`;
+          const badgesWrap = document.createElement('span');
+          badgesWrap.className = 'skill-pick-badges';
+          const cdSpan = document.createElement('span');
+          cdSpan.className = `skill-cd-pill cd-${cdSec}`;
+          cdSpan.textContent = `${cdSec}s`;
+          const tagSpan = document.createElement('span');
+          const catLabel = sk.passive ? 'Passive' : (sk.category === 'defence' ? 'Defence' : 'Mischief');
+          tagSpan.className = selected
+            ? 'skill-pick-tag skill-slot-badge'
+            : `skill-pick-tag${sk.passive ? ' skill-tag-passive' : (sk.category === 'mischief' ? ' skill-tag-mischief' : ' skill-tag-defence')}`;
+          tagSpan.textContent = selected ? `Slot ${slotIdx + 1} · ${catLabel}` : catLabel;
+          badgesWrap.appendChild(cdSpan);
+          badgesWrap.appendChild(tagSpan);
+          head.appendChild(titleSpan);
+          head.appendChild(badgesWrap);
+          const descSpan = document.createElement('span');
+          descSpan.className = 'skill-pick-desc';
+          descSpan.textContent = sk.desc;
+          btn.appendChild(head);
+          btn.appendChild(descSpan);
+          btn.addEventListener('click', () => handlers.onToggleSkill(sk.id));
+          skillGrid.appendChild(btn);
+        });
+      }
       const badgeEl = el('skillCountBadge');
-      if (replaceInfo) {
-        badgeEl.textContent = `Replaced ${replaceInfo.oldName} → ${replaceInfo.newName}`;
-      } else if (prefs.skills.length < 2) {
-        badgeEl.textContent = `${prefs.skills.length} / 2 (pick ${2 - prefs.skills.length} more)`;
-      } else {
-        badgeEl.textContent = '2 / 2';
+      if (badgeEl) {
+        if (replaceInfo) {
+          badgeEl.textContent = `Replaced ${replaceInfo.oldName} → ${replaceInfo.newName}`;
+        } else if (prefs.skills.length < 2) {
+          badgeEl.textContent = `${prefs.skills.length} / 2 (pick ${2 - prefs.skills.length} more)`;
+        } else {
+          badgeEl.textContent = '2 / 2';
+        }
       }
       const isCoop = (roomState ? roomState.gameMode : prefs.gameMode) === 'coop_boss';
       el('skillPickerSection').classList.toggle('hidden', !!prefs.pureClassic && !isCoop);
@@ -835,17 +890,29 @@
           const btn = skillBtnEls[i];
           if (!sk || !btn) continue;
           const cd = Math.max(0, me.skillCooldowns[i] || 0);
+          const maxCd = C.getSkillCooldownSec ? C.getSkillCooldownSec(sk.id) : (sk.cooldownSec || C.SKILL_COOLDOWN_SEC);
+          const isPassive = !!sk.passive;
+          const isArmed = isPassive && !!me.board.bubbleShield && cd <= 0;
           const ready = cd <= 0 && !me.ko && match.status === 'playing';
           btn.classList.toggle('ready', ready);
           btn.classList.toggle('cooling', cd > 0);
+          btn.classList.toggle('skill-passive', isPassive);
+          btn.classList.toggle('shield-armed', isArmed);
+          btn.classList.toggle('shield-pulse', isPassive && (me.board.bubblePulseTimer || 0) > 0);
           const sweep = btn.querySelector('.skill-sweep');
           if (sweep) {
-            const deg = Math.round((cd / C.SKILL_COOLDOWN_SEC) * 360);
+            const deg = Math.round((cd / Math.max(1, maxCd)) * 360);
             sweep.style.setProperty('--sweep-deg', `${deg}deg`);
           }
           const badge = btn.querySelector('.skill-cd-badge');
           if (badge) {
-            badge.textContent = cd > 0 ? `${Math.ceil(cd)}s` : 'READY';
+            if (cd > 0) {
+              badge.textContent = `${Math.ceil(cd)}s`;
+            } else if (isPassive) {
+              badge.textContent = (me.board.bubblePulseTimer || 0) > 0 ? 'AUTO!' : 'ARMED';
+            } else {
+              badge.textContent = 'READY';
+            }
           }
         }
       }
@@ -1159,10 +1226,21 @@
       if (dlg && dlg.open) dlg.close();
     }
 
+    function openSkillPickerDialog() {
+      const dlg = el('skillPickerDialog');
+      if (dlg && !dlg.open) dlg.showModal();
+    }
+
+    function closeSkillPickerDialog() {
+      const dlg = el('skillPickerDialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
     function showLobbyView(arenaId) {
       closeSettingsDialog();
       closeVictoryDialog();
       closeHowToPlayDialog();
+      closeSkillPickerDialog();
       // Bug 5: Clear Sunset Fever tints & backdrop canvas immediately when returning to lobby!
       clearSunsetTint(arenaId || 'windmill_meadow');
       el('matchView').classList.add('hidden');
@@ -1183,6 +1261,8 @@
       togglePetStickerPopover,
       openHowToPlayDialog,
       closeHowToPlayDialog,
+      openSkillPickerDialog,
+      closeSkillPickerDialog,
       openSettingsDialog,
       closeSettingsDialog,
       showVictoryDialog,
