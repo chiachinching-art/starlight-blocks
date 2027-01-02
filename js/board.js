@@ -1327,6 +1327,10 @@
 
     if (!board.active) return { locked: false, bombBlasted, bombBlastedCount };
 
+    if (board.devPauseFalling) {
+      return { locked: false, bombBlasted, bombBlastedCount };
+    }
+
     const baseInterval = getFallInterval(board);
     const interval = softDropHeld ? Math.min(0.055, baseInterval * 0.14) : baseInterval;
 
@@ -1631,6 +1635,56 @@
     return true;
   }
 
+  function fillTestRows(board, rowCount) {
+    if (!board) return { ok: false };
+    const rows = Math.max(1, Math.min(12, rowCount || 5));
+    const palette = [1, 2, 3, 4, 5, 6, 7];
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      board.grid[y].fill(0);
+      if (board.paintGrid) board.paintGrid[y].fill(0);
+    }
+    for (let i = 0; i < rows; i++) {
+      const y = C.TOTAL_ROWS - 1 - i;
+      const gapA = (i * 3 + 2) % C.COLS;
+      const gapB = (i % 2 === 0) ? ((gapA + 4) % C.COLS) : -1;
+      for (let x = 0; x < C.COLS; x++) {
+        if (x === gapA || x === gapB) continue;
+        board.grid[y][x] = palette[(x + i * 2) % palette.length];
+      }
+    }
+    if (!board.active || !canPlace(board, board.active)) {
+      spawnNextPiece(board);
+    }
+    return { ok: true, rows };
+  }
+
+  function clearBoardGrid(board) {
+    if (!board) return { ok: false };
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      board.grid[y].fill(0);
+      if (board.paintGrid) board.paintGrid[y].fill(0);
+    }
+    board.pendingGarbage = [];
+    board.activeBombs = [];
+    board.frostLockTimer = 0;
+    board.slimeSplatTimer = 0;
+    board.mirrorFlipTimer = 0;
+    board.rainbowWaveTimer = 0;
+    board.mysteryRibbonRemaining = 0;
+    if (!board.active || !canPlace(board, board.active)) {
+      spawnNextPiece(board);
+    }
+    return { ok: true };
+  }
+
+  function queueNextPiece(board, pieceType) {
+    if (!board || !C.PIECES[pieceType]) return { ok: false };
+    if (!Array.isArray(board.nextQueue)) board.nextQueue = [];
+    board.nextQueue.unshift(pieceType);
+    if (board.nextQueue.length > 14) board.nextQueue.length = 14;
+    return { ok: true, pieceType };
+  }
+
   return {
     createBoard,
     spawnNextPiece,
@@ -1669,5 +1723,8 @@
     getDangerLevel,
     getSilhouette,
     hydrateBoardFromSilhouette,
+    fillTestRows,
+    clearBoardGrid,
+    queueNextPiece,
   };
 });

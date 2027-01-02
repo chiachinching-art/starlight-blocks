@@ -1565,6 +1565,102 @@ test('39. v2.5 all 10 Skills physical block reactions, <1.2s timing, zero Meteor
 });
 
 // ============================================================================
+// Task 40: v2.6 Future-Proof Developer Testing Toolbox Logic & British English
+// ============================================================================
+test('v2.6 Developer Toolbox passcode, live auto-populating rosters, engine dev hooks & 100% British English', () => {
+  const C = require('../js/constants.js');
+  const B = require('../js/board.js');
+  const M = require('../js/match.js');
+  const Dev = require('../js/devtools.js');
+
+  assertEqual(C.APP_VERSION, 'v2.6', 'APP_VERSION is v2.6');
+  assertEqual(C.DEV_PASSCODE, '1234', 'Default DEV_PASSCODE is 1234');
+  assert(Dev.checkPasscode('1234', C), 'Passcode 1234 unlocks');
+  assert(!Dev.checkPasscode('0000', C), 'Wrong passcode rejected');
+  assert(!Dev.checkPasscode('', C), 'Empty passcode rejected');
+
+  // Auto-population from live rosters
+  const rosters = Dev.getLiveRosters(C);
+  assertEqual(rosters.skills.length, Object.keys(C.SKILLS).length, 'All live Skills auto-populated');
+  assertEqual(rosters.tricks.length, Object.keys(C.TRICKS).length, 'All live Tricks auto-populated');
+  assertEqual(rosters.arenas.length, Object.keys(C.ARENAS).length, 'All live Arenas auto-populated');
+  assertEqual(rosters.pets.length, Object.keys(C.PETS).length, 'All live Pets auto-populated');
+  assertEqual(rosters.pieces.length, Object.keys(C.PIECES).length, 'All live Pieces auto-populated');
+  assertEqual(rosters.partyEvents.length, Object.keys(C.PARTY_EVENTS).length, 'All live Party Events auto-populated');
+  assert(rosters.bossMoves.length >= 2, 'Live Boss moves auto-populated');
+
+  // Confirm future additions appear automatically
+  const mockC = {
+    SKILLS: Object.assign({}, C.SKILLS, { future_laser: { id: 'future_laser', name: 'Future Laser', icon: '⚡' } }),
+    TRICKS: Object.assign({}, C.TRICKS, { future_confetti: { id: 'future_confetti', name: 'Future Confetti', icon: '🎊' } }),
+    ARENAS: Object.assign({}, C.ARENAS, { future_sky: { id: 'future_sky', name: 'Sky Garden', icon: '☁️' } }),
+    PETS: Object.assign({}, C.PETS, { future_fox: { id: 'future_fox', name: 'Pip Fox', badge: '🦊' } }),
+    PIECES: C.PIECES,
+    PARTY_EVENTS: Object.assign({}, C.PARTY_EVENTS, { future_boom: { id: 'future_boom', title: 'Star Boom!', icon: '🌟' } }),
+    BOSS_CONFIG: {
+      slime_king: {
+        name: 'Slime King',
+        moves: C.BOSS_CONFIG.slime_king.moves.concat([{ id: 'future_jump', name: 'Crown Jump!', icon: '👑' }]),
+      },
+    },
+  };
+  const futureRosters = Dev.getLiveRosters(mockC);
+  assert(futureRosters.skills.some((s) => s.id === 'future_laser'), 'Future Skill auto-appears');
+  assert(futureRosters.tricks.some((t) => t.id === 'future_confetti'), 'Future Trick auto-appears');
+  assert(futureRosters.arenas.some((a) => a.id === 'future_sky'), 'Future Arena auto-appears');
+  assert(futureRosters.pets.some((p) => p.id === 'future_fox'), 'Future Pet auto-appears');
+  assert(futureRosters.partyEvents.some((e) => e.id === 'future_boom'), 'Future Party Event auto-appears');
+  assert(futureRosters.bossMoves.some((m) => m.id === 'future_jump'), 'Future Boss Move auto-appears');
+
+  // Engine dev hooks: Zero Cooldown, Fill 5 Test Rows, Clear Board, Queue Next Piece, Pause Falling, Mischief Self/Rival, Tricks Kid Variant
+  const match = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Player', petId: 'sparky', difficulty: 'family', skills: ['star_sweep', 'dragon_blast'], isBot: false },
+      { id: 'bot1', name: 'Pip', petId: 'bloop', difficulty: 'family', skills: ['bubble_shield', 'frost_lock'], isBot: true },
+    ],
+    pureClassic: false,
+    seed: 2601,
+    countdown: false,
+  });
+  const p1 = M.getPlayer(match, 'p1');
+
+  match.devZeroCooldown = true;
+  const skRes = M.useSkill(match, 'p1', 0);
+  assert(skRes.ok && p1.skillCooldowns[0] === 0, 'Zero Cooldown keeps HUD Skill cooldown at 0');
+
+  B.fillTestRows(p1.board, 5);
+  assert(B.getStackHeight(p1.board) >= 5, 'Fill 5 Test Rows populates at least 5 rows');
+
+  B.queueNextPiece(p1.board, 'H1');
+  assertEqual(p1.board.nextQueue[0], 'H1', 'Queue Next Piece places H1 at front of NEXT queue');
+
+  p1.board.devPauseFalling = true;
+  const yBefore = p1.board.active.y;
+  B.stepBoard(p1.board, 2.0, false);
+  assertEqual(p1.board.active.y, yBefore, 'Pause Falling Piece stops automatic gravity');
+  p1.board.devPauseFalling = false;
+
+  const selfDragon = M.devTriggerSkill(match, 'p1', 'dragon_blast', 'self');
+  assert(selfDragon.ok && selfDragon.targetId === 'p1', 'Dragon Blast works on My Board');
+  const rivalThunder = M.devTriggerSkill(match, 'p1', 'thunder_zap', 'rival');
+  assert(rivalThunder.ok && rivalThunder.targetId === 'bot1', 'Thunder Zap works on Rival');
+
+  const kidMirror = M.devTriggerTrick(match, 'p1', 'mirror_flip', 'self', true);
+  assert(kidMirror.ok && kidMirror.isKid && p1.board.rainbowWaveTimer > 0, 'Kid Variant Preview triggers rainbow colour-swap on Mirror Flip');
+
+  const sunset = M.devTriggerSunsetFever(match);
+  assert(sunset.ok && match.sunsetFever, 'Dev Sunset Fever activates cleanly');
+
+  B.clearBoardGrid(p1.board);
+  assertEqual(B.getStackHeight(p1.board), 0, 'Clear Board empties stack cleanly');
+
+  // 100% British English check across devtools.js
+  const devSrc = fs.readFileSync(path.join(ROOT, 'js', 'devtools.js'), 'utf8');
+  assert(!/\bMinimize\b|\bMinimizes\b|\bColor\b|\bDefense\b|\bCenter\b|\bFavorite\b/.test(devSrc),
+    'devtools.js uses 100% British English');
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

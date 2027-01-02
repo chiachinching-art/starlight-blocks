@@ -1,4 +1,4 @@
-# Handoff — Starlight Blocks (`v2.5.1`)
+# Handoff — Starlight Blocks (`v2.6`)
 
 - **Current Branch:** `main`
 - **Live Public URL:** `https://chiachinching-art.github.io/starlight-blocks/` (GitHub Pages from `main`, completely separate from Starlight Meadows)
@@ -6,10 +6,14 @@
 - **Design Document:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md`
 - **Build Plan:** `docs/superpowers/plans/2027-01-01-starlight-blocks-v1.md`
 - **Live Game Brief (Google Doc for Gemini Notebook):** [Starlight Blocks — Live Game Brief](https://docs.google.com/document/d/1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4/edit) (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`)
-- **Tests:** `39/39` logic, v2.5/v2.5.1 Skill spectacle, physical block reactions, Dragon Blast rename, input buffering & multiplayer tests (`node tests/verify_logic.js`) · `37/37` headless Chrome E2E & complete 4-layout checks (`node tests/visual_e2e.js` across Desktop `1280×720`, Mobile Portrait `360×640`–`412×915` / `390×844`, Mobile Landscape `844×390`, Tablet `1024×768` & Compact Laptop `1024×640`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · Real-phone 4× CPU throttled benchmark (`node tests/perf_profile.js`) holding `62–115 FPS` (`70–88 FPS` during full Skill spectacles with `0` dropped >50ms frames) · `node --check` clean on all 9 JS modules.
-- **Visual Proofs (`testing result/v2.5.1/`):**
-  - `v2_5_1_proof_sheet.png` — Single combined v2.5.1 visual proof sheet verifying all 4 fixes across `390×844` Mobile Portrait & `1280×720` Desktop
-  - `22_v25_dragon_blast_390x844.png`, `23_v25_thunder_zap_390x844.png`, `32_v251_desktop_dragon_callout_1280x720.png`, `33_v251_desktop_thunder_3bolts_1280x720.png`, `34_v251_desktop_boss_damage_clear_1280x720.png` — Individual high-res captures for Dragon Blast mouth alignment, Thunder Zap 3 chunky golden bolts, clean Versus banner state, Desktop 4P Skill callout clearance & Desktop Boss damage clearance
+- **Tests:** `40/40` logic, v2.6 Developer Toolbox, v2.5/v2.5.1 Skill spectacle, physical block reactions, input buffering & multiplayer tests (`node tests/verify_logic.js`) · `12/12` v2.6 Developer Toolbox headless Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js` across Desktop `1280×720`, Mobile Portrait `360×640`–`412×915` / `390×844`, Mobile Landscape `844×390`, Tablet `1024×768` & Compact Laptop `1024×640`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all 10 JS modules.
+- **Visual Proofs (`testing result/v2.6/`):**
+  - `v2_6_proof_sheet.png` — Combined v2.6 visual proof sheet across `390×844` Mobile Portrait & `1280×720` Desktop
+  - `01_pin_prompt_390x844.png`, `02_dev_badge_mobile_390x844.png`, `03_dev_drawer_skills_390x844.png`, `04_dev_badge_desktop_1280x720.png`, `05_dev_dragon_blast_automin_390x844.png`, `06_dev_coop_boss_test_1280x720.png`, `07_dev_party_event_390x844.png` — Individual high-res captures
+
+## v2.6 Future-Proof Developer Testing Toolbox (`2027-01-02`)
+- **Discreet Entry & Passcode Lock (Default `1234`):** Added a quiet `"Developer Mode"` row inside Comfort Settings and a subtle tap on the Lobby `v2.6` version label. Tapping opens a native storybook PIN prompt (wrong PIN shakes gently with `"Incorrect passcode"`; `1234` unlocks for the current session only). Unlocked state displays a compact, non-overlapping `"DEV"` badge in the top bar (zero overlap with rival cards, board, NEXT, Pet, Skills, Trick Shop, or thumb pads) plus a 1-tap `"Lock & Exit"` button to restore normal rules and hide all dev UI. Strictly disabled and hidden in live Room Code multiplayer so PvP stays 100% fair.
+- **Future-Proof Auto-Populating Developer Drawer (`js/devtools.js`):** Scrollable 4-tab drawer (**Skills**, **Tricks**, **Board**, **Events & Boss**) for both `390×844` mobile portrait and `1280×720` desktop. Every roster list (all 10 Skills, 5 Tricks, 3 Arenas, 4 Pets, 9 Piece Shapes including `1×1 Helper`, 3 Party Events, and Co-op Boss actions/moves) auto-populates dynamically from the live game rosters in `js/constants.js` so future additions appear automatically. Triggering any visual Skill, Trick, Party Event, Heart Rescue, Sunset Fever, Pet Cheer, or Boss move automatically minimises the drawer so full VFX play unobstructed. 100% British English throughout.
 
 ## v2.5.1 Quick Skill Visual & Layout Polish (`2027-01-01`)
 - **Dragon Blast Direction & Mouth Alignment:** Flipped and oriented the Fire Dragon facing cleanly into the board on both Mobile Portrait (`390×844`) and Desktop (`1280×720`) so the narrow tip of `vfx_dragon_flame.webp` shoots directly out of its mouth and fans wide straight across the hopping, tilting stack.

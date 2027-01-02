@@ -26,6 +26,7 @@
             </div>
           </div>
           <div class="lobby-top-actions">
+            <button type="button" id="lobbyDevBadgeBtn" class="dev-badge-pill hidden" aria-label="Open Developer Toolbox" title="Open Developer Toolbox">🛠️ DEV</button>
             <button type="button" id="howToPlayBtn" class="mini-pill how-to-pill" aria-label="How to Play">❓ How to Play</button>
             <button type="button" id="lobbySoundBtn" class="icon-pill-btn" aria-label="Toggle sound" title="Sound On / Off">🔊</button>
             <button type="button" id="lobbySettingsBtn" class="icon-pill-btn" aria-label="Comfort settings" title="Thumb & Comfort Settings">⚙️</button>
@@ -144,7 +145,7 @@
 
         <footer class="lobby-footer">
           <button type="button" id="startMatchBtn" class="glossy-btn btn-play">▶ Start Match!</button>
-          <p class="footer-pledge">Zero ads · Zero accounts · Zero real money · Fresh start every match</p>
+          <p class="footer-pledge">Zero ads · Zero accounts · Zero real money · Fresh start every match · <button type="button" id="lobbyVersionBtn" class="version-tap-btn" title="Starlight Blocks v2.6">v2.6</button></p>
         </footer>
       </div>
     </main>
@@ -162,6 +163,7 @@
         </div>
         <div id="matchClockPill" class="hud-pill hud-pill-clock">⏱ 3:00</div>
         <div class="topbar-right">
+          <button type="button" id="matchDevBadgeBtn" class="dev-badge-pill hidden" aria-label="Open Developer Toolbox" title="Open Developer Toolbox">DEV</button>
           <button type="button" id="petStickerToggleBtn" class="icon-mini-btn" aria-label="Pet stickers" title="Send a cheerful Pet sticker">💬</button>
           <button type="button" id="matchPauseBtn" class="icon-mini-btn" aria-label="Pause match" title="Pause (Esc / P)">⏸</button>
           <button type="button" id="matchSoundBtn" class="icon-mini-btn" aria-label="Toggle sound">🔊</button>
@@ -390,6 +392,14 @@
           <button type="button" id="toggleSoundDialogBtn" class="mini-pill">On</button>
         </div>
 
+        <div class="setting-item setting-item-quiet" id="settingsDevRow">
+          <div>
+            <div class="setting-name">Developer Mode</div>
+            <div class="setting-desc">Testing toolbox (passcode protected)</div>
+          </div>
+          <button type="button" id="openDevModeBtn" class="mini-pill">Unlock</button>
+        </div>
+
         <div class="dialog-actions" id="settingsMatchActions">
           <button type="button" id="resumeMatchBtn" class="glossy-btn btn-play">Resume</button>
           <button type="button" id="restartMatchBtn" class="glossy-btn btn-gold">🔄 Restart</button>
@@ -471,6 +481,136 @@
 
     <!-- Toggleable Performance Overlay (?perf=1 or Ctrl+Shift+P) -->
     <aside id="perfOverlay" class="perf-overlay hidden" aria-label="Performance Monitor"></aside>
+
+    <!-- ================================================================
+         NATIVE <dialog> DEVELOPER MODE PIN PROMPT (Default: 1234)
+         ================================================================ -->
+    <dialog id="devPinDialog" class="storybook-dialog dev-pin-dialog" aria-labelledby="devPinTitle">
+      <form id="devPinForm" class="dialog-inner dev-pin-inner" novalidate>
+        <div class="dialog-head">
+          <h2 id="devPinTitle">🛠️ Developer Mode</h2>
+          <button type="button" id="devPinCancelBtn" class="icon-mini-btn" aria-label="Close passcode prompt">✕</button>
+        </div>
+        <p class="micro-hint">Enter passcode to unlock the testing toolbox for this session.</p>
+        <input id="devPinInput" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="••••" class="text-input dev-pin-input" aria-label="Developer passcode" autofocus>
+        <p id="devPinError" class="dev-pin-error hidden" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="submit" id="devPinSubmitBtn" class="glossy-btn btn-gold">Unlock</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ================================================================
+         FUTURE-PROOF AUTO-POPULATING DEVELOPER TOOLBOX DRAWER
+         ================================================================ -->
+    <aside id="devDrawer" class="dev-drawer hidden" aria-label="Developer Testing Toolbox">
+      <div class="dev-drawer-head">
+        <div class="dev-drawer-title-wrap">
+          <span class="dev-drawer-title">🛠️ Dev Toolbox</span>
+          <span class="dev-drawer-sub">Auto-minimises on trigger</span>
+        </div>
+        <div class="dev-drawer-head-actions">
+          <button type="button" id="devLockExitBtn" class="mini-pill dev-lock-btn">🔒 Lock &amp; Exit</button>
+          <button type="button" id="devDrawerCloseBtn" class="icon-mini-btn" aria-label="Minimise Developer Toolbox" title="Minimise">✕</button>
+        </div>
+      </div>
+
+      <div id="devTabList" class="dev-tablist" role="tablist" aria-label="Developer Toolbox Sections">
+        <button type="button" id="devTab_skills" class="dev-tab" role="tab" data-tab="skills" aria-selected="true">✨ Skills</button>
+        <button type="button" id="devTab_tricks" class="dev-tab" role="tab" data-tab="tricks" aria-selected="false">🎁 Tricks</button>
+        <button type="button" id="devTab_board" class="dev-tab" role="tab" data-tab="board" aria-selected="false">🧱 Board</button>
+        <button type="button" id="devTab_events" class="dev-tab" role="tab" data-tab="events" aria-selected="false">👑 Events &amp; Boss</button>
+      </div>
+
+      <div class="dev-drawer-body">
+        <p id="devLobbyHint" class="dev-inline-hint hidden">Start a Solo or Co-op Boss match to trigger live board, Skill, Trick, and Boss actions.</p>
+
+        <!-- TAB 1: SKILLS -->
+        <div id="devPanel_skills" role="tabpanel" aria-labelledby="devTab_skills">
+          <div class="dev-panel-inner">
+            <div class="dev-controls-row">
+              <button type="button" id="devZeroCdBtn" class="mini-pill">Zero Cooldown: Off</button>
+              <div class="dev-seg-group" role="group" aria-label="Skill target">
+                <button type="button" id="devSkillTargetRival" class="mini-pill active">🎯 Rival</button>
+                <button type="button" id="devSkillTargetSelf" class="mini-pill">🪵 My Board</button>
+              </div>
+            </div>
+            <div class="dev-section-heading">All Live Skills (Auto-Populated)</div>
+            <div id="devSkillsGrid" class="dev-btn-grid"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: TRICKS -->
+        <div id="devPanel_tricks" role="tabpanel" aria-labelledby="devTab_tricks" hidden>
+          <div class="dev-panel-inner">
+            <div class="dev-controls-row">
+              <button type="button" id="devAddCoinsBtn" class="mini-pill">🪙 +50 Match Coins</button>
+              <button type="button" id="devRotateShopBtn" class="mini-pill">🔄 Rotate Shop Now</button>
+            </div>
+            <div class="dev-controls-row">
+              <div class="dev-seg-group" role="group" aria-label="Trick target">
+                <button type="button" id="devTrickTargetRival" class="mini-pill active">🎯 Rival</button>
+                <button type="button" id="devTrickTargetSelf" class="mini-pill">🪵 My Board</button>
+              </div>
+              <button type="button" id="devKidVariantBtn" class="mini-pill">Kid Variant Preview: Off</button>
+            </div>
+            <div class="dev-section-heading">All Live Tricks (Auto-Populated)</div>
+            <div id="devTricksGrid" class="dev-btn-grid"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: BOARD -->
+        <div id="devPanel_board" role="tabpanel" aria-labelledby="devTab_board" hidden>
+          <div class="dev-panel-inner">
+            <div class="dev-controls-row">
+              <button type="button" id="devFillRowsBtn" class="mini-pill">🧱 Fill 5 Test Rows</button>
+              <button type="button" id="devClearBoardBtn" class="mini-pill">🧹 Clear Board</button>
+            </div>
+            <div class="dev-controls-row">
+              <button type="button" id="devWarn2Btn" class="mini-pill">⚠️ Warning +2</button>
+              <button type="button" id="devWarn4Btn" class="mini-pill">⚠️ Warning +4</button>
+              <button type="button" id="devPauseFallingBtn" class="mini-pill">Pause Falling Piece: Off</button>
+            </div>
+            <div class="dev-section-heading">Spawn Next Piece (Auto-Populated)</div>
+            <div id="devPiecesGrid" class="dev-pieces-grid"></div>
+            <div class="dev-section-heading">Match States &amp; Rescue</div>
+            <div class="dev-controls-row">
+              <button type="button" id="devHeartRescueBtn" class="mini-pill">💛 Heart Rescue</button>
+              <button type="button" id="devSunsetFeverBtn" class="mini-pill">🌅 Sunset Fever (45s)</button>
+              <button type="button" id="devMatchWinBtn" class="mini-pill">🏆 Match Win</button>
+              <button type="button" id="devMatchKoBtn" class="mini-pill">🏳️ Match KO</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: EVENTS & BOSS -->
+        <div id="devPanel_events" role="tabpanel" aria-labelledby="devTab_events" hidden>
+          <div class="dev-panel-inner">
+            <div class="dev-section-heading">Versus Party Events (Auto-Populated)</div>
+            <p id="devPartyEventsHint" class="dev-inline-hint hidden">Switch to Versus mode to test Party Events.</p>
+            <div id="devPartyEventsGrid" class="dev-btn-grid"></div>
+
+            <div class="dev-section-heading">Co-op Boss Actions &amp; Moves (Auto-Populated)</div>
+            <p id="devBossModeHint" class="dev-inline-hint hidden">Switch to Co-op Boss mode to test Slime King triggers.</p>
+            <div id="devBossActionsGrid" class="dev-btn-grid"></div>
+
+            <div class="dev-section-heading">Pet Cheer &amp; Switch Pet (Auto-Populated)</div>
+            <div class="dev-controls-row">
+              <button type="button" id="devPetCheerBtn" class="mini-pill">🎉 Trigger Pet Cheer</button>
+            </div>
+            <div id="devPetsGrid" class="dev-btn-grid"></div>
+
+            <div class="dev-section-heading">Quick Arena Switch (Auto-Populated)</div>
+            <div id="devArenasGrid" class="dev-btn-grid"></div>
+
+            <div class="dev-section-heading">Performance Monitor</div>
+            <div class="dev-controls-row">
+              <button type="button" id="devPerfOverlayBtn" class="mini-pill">FPS / Quality Overlay: Off</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
   </div>
 
   <script src="js/constants.js"></script>
@@ -481,6 +621,7 @@
   <script src="js/net.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/devtools.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

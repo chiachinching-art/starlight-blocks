@@ -914,13 +914,15 @@
     const skillId = p.skills[slotIdx];
     const sk = C.SKILLS[skillId];
     if (!sk) return { ok: false, reason: 'unknown_skill' };
-    if (p.skillCooldowns[slotIdx] > 0) return { ok: false, reason: 'cooldown' };
+    const zeroCd = !!match.devZeroCooldown;
+    if (!zeroCd && p.skillCooldowns[slotIdx] > 0) return { ok: false, reason: 'cooldown' };
+    const nextCd = zeroCd ? 0 : C.SKILL_COOLDOWN_SEC;
 
     const castLead = C.CAST_FIRST_SEC || 0.24;
     if (sk.target === 'rival') {
       // Co-op Boss: offensive skills strike Slime King directly!
       if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
-        p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+        p.skillCooldowns[slotIdx] = nextCd;
         p.petCastTimer = 0.52;
         triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
         spawnSkillCutIn(match, p, skillId, 'boss');
@@ -939,7 +941,7 @@
       const target = getPlayer(match, targetId);
       if (!target) return { ok: false, reason: 'no_target' };
 
-      p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+      p.skillCooldowns[slotIdx] = nextCd;
       p.petCastTimer = 0.52;
       const isKid = target.difficulty === 'kid';
       triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
@@ -1003,7 +1005,7 @@
       return { ok: true, skillId, targetId: target.id, effect: { applied: true, isKid } };
     }
 
-    p.skillCooldowns[slotIdx] = C.SKILL_COOLDOWN_SEC;
+    p.skillCooldowns[slotIdx] = nextCd;
     p.petCastTimer = 0.52;
     p.petAtkTimer = Math.max(p.petAtkTimer || 0, 0.72);
     spawnSkillCutIn(match, p, skillId, p.id);
@@ -1624,6 +1626,280 @@
     }
   }
 
+  function devTriggerSkill(match, playerId, skillId, targetChoice) {
+    if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    const p = getPlayer(match, playerId);
+    const sk = C.SKILLS[skillId];
+    if (!p || !sk) return { ok: false, reason: 'unknown_skill' };
+
+    const castLead = C.CAST_FIRST_SEC || 0.24;
+    const onSelf = targetChoice === 'self' || sk.target === 'self';
+
+    p.petCastTimer = 0.52;
+    p.petAtkTimer = Math.max(p.petAtkTimer || 0, 0.72);
+
+    if (onSelf) {
+      spawnSkillCutIn(match, p, skillId, p.id);
+      if (skillId === 'star_sweep') {
+        const res = B.applyStarSweep(p.board);
+        triggerCheer(p, pick(C.CHEER_BUBBLES.selfSkill, match.rng), { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: res };
+      }
+      if (skillId === 'bubble_shield') {
+        p.board.bubbleShield = true;
+        p.board.bubbleExpandTimer = 0.56;
+        p.board.bubbleExpandMax = 0.56;
+        p.board.bubbleDomeFx = { timer: 0.82, maxTimer: 0.82 };
+        if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(p.board, '#5cd6ff', { hitStop: 0.04, jolt: 0.14 });
+        triggerCheer(p, 'Bubble Shield!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { shield: true } };
+      }
+      if (skillId === 'golden_drop') {
+        B.applyGoldenDrop(p.board);
+        triggerCheer(p, 'Golden 1×1!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { helperQueued: true } };
+      }
+      if (skillId === 'rainbow_beam') {
+        const res = B.applyRainbowBeam(p.board);
+        triggerCheer(p, 'Rainbow Beam!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: res };
+      }
+      if (skillId === 'spark_bomb') {
+        const res = B.applySparkBomb(p.board);
+        triggerCheer(p, '💣 Spark Bomb!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: res };
+      }
+      if (skillId === 'magic_paintbrush') {
+        const res = B.applyMagicPaintbrush(p.board);
+        triggerCheer(p, '🖌️ Rainbow Paint!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: res };
+      }
+      if (skillId === 'dragon_blast') {
+        B.applyDragonBlastImpact(p.board);
+        p.board.garbageRiseTimer = 0.36;
+        p.board.garbageRiseMax = 0.36;
+        p.board.garbageRiseRows = 2;
+        p.board.garbageRiseStyle = 'dragon';
+        markTargetHit(p);
+        triggerCheer(p, '🔥 Dragon Blast!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+      }
+      if (skillId === 'thunder_zap') {
+        B.applyThunderZapImpact(p.board);
+        markTargetHit(p);
+        triggerCheer(p, '⚡ Thunder Zap!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+      }
+      if (skillId === 'frost_lock') {
+        const dur = 4.5;
+        p.board.frostLockTimer = dur;
+        p.board.frostLockMax = dur;
+        p.board.frostLockKid = false;
+        p.board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
+        if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(p.board, '#74d7ff', { hitStop: 0.05, jolt: 0.22 });
+        markTargetHit(p);
+        triggerCheer(p, '❄️ Frost Lock!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+      }
+      if (skillId === 'slime_splat') {
+        const dur = 4.0;
+        const corner = match.rng() < 0.5 ? 'left' : 'right';
+        p.board.slimeSplatTimer = dur;
+        p.board.slimeSplatMax = dur;
+        p.board.slimeSplatKid = false;
+        p.board.slimeColour = '#4de6c8';
+        p.board.slimeImpactTimer = 0.65;
+        p.board.slimeCorner = corner;
+        B.applySlimeSplatImpact(p.board, false, corner);
+        markTargetHit(p);
+        triggerCheer(p, '🫧 Slime Splat!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { selfPreview: true } };
+      }
+      // Future-proof fallback for any newly added Skill in constants.js
+      if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(p.board, sk.colour || '#ffd94a', { hitStop: 0.04, jolt: 0.16 });
+      triggerCheer(p, `${sk.icon || '✨'} ${sk.name}!`, { hop: true, attack: true });
+      return { ok: true, skillId, targetId: p.id, effect: { generic: true } };
+    }
+
+    // Target Rival (or Slime King in Co-op Boss)
+    if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
+      triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+      spawnSkillCutIn(match, p, skillId, 'boss');
+      const dmg = (skillId === 'dragon_blast' || skillId === 'thunder_zap') ? 12 : 8;
+      if (skillId === 'frost_lock') match.boss.attackTimer += 4.0;
+      if (skillId === 'slime_splat') match.boss.weakenedNextWave = true;
+      const bossRes = dealBossDamage(match, p, dmg, { icon: sk.icon, colour: sk.colour });
+      pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: 'boss', damage: bossRes.dealt });
+      return { ok: true, skillId, targetId: 'boss', effect: bossRes };
+    }
+
+    const targetId = resolveTargetId(match, p.id);
+    const target = getPlayer(match, targetId);
+    if (!target) return { ok: false, reason: 'no_target' };
+
+    const isKid = target.difficulty === 'kid';
+    triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+    spawnSkillCutIn(match, p, skillId, target.id);
+
+    if (skillId === 'dragon_blast') {
+      const r = deliverGarbageAttack(match, p, target.id, 2, '🔥 Dragon!', sk.icon, sk.colour, { style: 'dragon', isSkillOrb: true });
+      if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
+      if (!r.blocked) B.applyDragonBlastImpact(target.board);
+      return { ok: true, skillId, targetId: target.id, effect: r };
+    }
+    if (skillId === 'thunder_zap') {
+      const r = deliverGarbageAttack(match, p, target.id, 2, '⚡ Thunder!', sk.icon, sk.colour, { style: 'thunder', isSkillOrb: true });
+      if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
+      if (!r.blocked) B.applyThunderZapImpact(target.board);
+      return { ok: true, skillId, targetId: target.id, effect: r };
+    }
+
+    spawnSpellArc(match, p.id, target.id, { icon: sk.icon, colour: sk.colour, label: sk.shortName || sk.name, castLead, isSkillOrb: true });
+    if (skillId === 'frost_lock') {
+      const dur = isKid ? 2.5 : 4.5;
+      target.board.frostLockTimer = dur;
+      target.board.frostLockMax = dur;
+      target.board.frostLockKid = isKid;
+      target.board.frostWindFx = { timer: 0.92, maxTimer: 0.92 };
+      if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(target.board, '#74d7ff', { hitStop: 0.05, jolt: 0.22 });
+    } else if (skillId === 'slime_splat') {
+      const dur = isKid ? 2.5 : 4.0;
+      const corner = match.rng() < 0.5 ? 'left' : 'right';
+      target.board.slimeSplatTimer = dur;
+      target.board.slimeSplatMax = dur;
+      target.board.slimeSplatKid = isKid;
+      target.board.slimeColour = '#4de6c8';
+      target.board.slimeImpactTimer = 0.65;
+      target.board.slimeCorner = corner;
+      B.applySlimeSplatImpact(target.board, isKid, corner);
+    }
+    target.lastAttackerId = p.id;
+    markTargetHit(target);
+    return { ok: true, skillId, targetId: target.id, effect: { applied: true } };
+  }
+
+  function devTriggerTrick(match, playerId, trickId, targetChoice, forceKidVariant) {
+    if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    const p = getPlayer(match, playerId);
+    const trick = C.TRICKS[trickId];
+    if (!p || !trick) return { ok: false, reason: 'unknown_trick' };
+
+    const onSelf = targetChoice === 'self' || trickId === 'magnet_fix';
+    if (trickId === 'magnet_fix') {
+      const target = onSelf ? p : (getPlayer(match, resolveTargetId(match, p.id)) || p);
+      const res = B.applyMagnetFix(target.board);
+      triggerCheer(p, 'Magnet tidy!', { hop: true });
+      return { ok: true, trickId, targetId: target.id, effect: res };
+    }
+
+    if (!onSelf && match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
+      const dmg = Math.max(4, Math.round((trick.cost || 5) * 1.4));
+      triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+      const bossRes = dealBossDamage(match, p, dmg, { icon: trick.icon, colour: trick.colour });
+      return { ok: true, trickId, targetId: 'boss', effect: bossRes };
+    }
+
+    const target = onSelf ? p : getPlayer(match, resolveTargetId(match, p.id));
+    if (!target) return { ok: false, reason: 'no_target' };
+    const isKid = forceKidVariant != null ? !!forceKidVariant : target.difficulty === 'kid';
+
+    if (!onSelf) {
+      triggerCheer(p, pick(C.CHEER_BUBBLES.cast, match.rng), { attack: true, hop: true });
+      spawnSpellArc(match, p.id, target.id, { icon: trick.icon, colour: trick.colour, label: trick.shortName || trick.name });
+    } else {
+      triggerCheer(p, `${trick.icon || '✨'} ${trick.name}!`, { hop: true });
+    }
+
+    let effect = {};
+    if (trickId === 'giggle_twist') {
+      effect = B.applyGiggleTwist(target.board, isKid);
+    } else if (trickId === 'mystery_ribbon') {
+      target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
+      target.board.mysteryRibbonKid = isKid;
+      target.board.mysteryRibbonPopTimer = 0.58;
+      target.board.mysteryRibbonPopMax = 0.58;
+      effect = { wrapped: target.board.mysteryRibbonRemaining, clue: isKid };
+    } else if (trickId === 'row_scrambler') {
+      effect = B.applyRowScrambler(target.board, isKid);
+    } else if (trickId === 'mirror_flip') {
+      target.board.mirrorSheenTimer = 0.65;
+      target.board.mirrorSheenMax = 0.65;
+      target.board.mirrorSheenKid = isKid;
+      if (isKid) {
+        target.board.rainbowWaveTimer = 4.0;
+        effect = { rainbowWave: true };
+      } else {
+        target.board.mirrorFlipTimer = 5.0;
+        effect = { mirrored: true };
+      }
+    } else {
+      if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(target.board, trick.colour || '#ff8ad4', { hitStop: 0.03, jolt: 0.14 });
+      effect = { generic: true };
+    }
+
+    markTargetHit(target);
+    return { ok: true, trickId, targetId: target.id, isKid, effect };
+  }
+
+  function devRotateTrickShop(match, playerId) {
+    if (!match) return { ok: false };
+    const p = getPlayer(match, playerId);
+    if (!p || !Array.isArray(p.trickSlots)) return { ok: false };
+    for (let s = 0; s < p.trickSlots.length; s++) {
+      const slot = p.trickSlots[s];
+      slot.cooldown = 0;
+      slot.trickId = pickNextTrickForSlot(p.trickSlots, s, match.rng);
+      slot.pendingNextId = null;
+      slot.rotateTimer = C.TRICK_ROTATE_SEC;
+      slot.rotateSeq = (slot.rotateSeq || 0) + 1;
+    }
+    return { ok: true, slots: p.trickSlots.map((sl) => sl.trickId) };
+  }
+
+  function devTriggerBossAttack(match, moveId) {
+    if (!match || match.mode !== 'coop_boss' || !match.boss || match.boss.defeated || match.status !== 'playing') {
+      return { ok: false, reason: 'not_boss_mode' };
+    }
+    const moves = (C.BOSS_CONFIG.slime_king && C.BOSS_CONFIG.slime_king.moves) || [];
+    if (moveId) {
+      const found = moves.find((m) => m.id === moveId);
+      if (found) match.boss.nextMove = found;
+    }
+    match.boss.telegraphTimer = 0.02;
+    stepMatch(match, 0.05);
+    return { ok: true, move: match.boss.nextMove ? match.boss.nextMove.id : null };
+  }
+
+  function devTriggerHeartRescue(match, playerId) {
+    if (!match || match.status !== 'playing') return { ok: false };
+    const p = getPlayer(match, playerId);
+    if (!p || p.ko) return { ok: false };
+    if (match.mode === 'coop_boss') {
+      if ((match.teamHearts || 0) <= 0) match.teamHearts = 1;
+    } else if (match.mode === 'heart_rescue') {
+      if ((p.hearts || 0) <= 0) p.hearts = 1;
+    } else {
+      // Classic Knockout: demonstrate half-board rescue safely without ending match
+      p.rescueFlashTimer = 1.1;
+      B.applyRescueClear(p.board);
+      triggerCheer(p, 'Fresh start!', { hop: true, duration: 2.3 });
+      return { ok: true, rescued: true };
+    }
+    return Object.assign({ ok: true }, handlePlayerTopOut(match, p.id));
+  }
+
+  function devTriggerSunsetFever(match) {
+    if (!match || match.status !== 'playing' || match.mode === 'coop_boss') return { ok: false, reason: 'versus_only' };
+    match.timerRemaining = Math.min(match.timerRemaining || C.SUNSET_FEVER_SEC, C.SUNSET_FEVER_SEC);
+    match.sunsetFever = true;
+    match.sunsetBannerTimer = 4.0;
+    for (let i = 0; i < match.players.length; i++) {
+      match.players[i].board.sunsetSpeedMult = 0.86;
+    }
+    pushEvent(match, { type: 'sunset_fever' });
+    return { ok: true };
+  }
+
   return {
     createMatch,
     getPlayer,
@@ -1650,5 +1926,11 @@
     triggerPartyEvent,
     dealBossDamage,
     advanceStarlightMeter,
+    devTriggerSkill,
+    devTriggerTrick,
+    devRotateTrickShop,
+    devTriggerBossAttack,
+    devTriggerHeartRescue,
+    devTriggerSunsetFever,
   };
 });

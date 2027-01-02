@@ -6,6 +6,8 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
+  const APP_VERSION = 'v2.6';
+  const DEV_PASSCODE = '1234';
   const COLS = 10;
   const VISIBLE_ROWS = 20;
   const BUFFER_ROWS = 4;
@@ -645,6 +647,8 @@
   const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
   return {
+    APP_VERSION,
+    DEV_PASSCODE,
     COLS,
     VISIBLE_ROWS,
     BUFFER_ROWS,
