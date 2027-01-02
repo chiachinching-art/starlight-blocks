@@ -1,6 +1,6 @@
 # Handoff — Starlight Blocks (`v3.0`)
 
-- **Current Branch:** `feat/v29-smart-bots-music-awards-polish` (ready to merge/push to `main` when requested)
+- **Current Branch:** `main` (published live to GitHub Pages)
 - **Live Public URL:** `https://chiachinching-art.github.io/starlight-blocks/` (GitHub Pages from `main`, completely separate from Starlight Meadows)
 - **GitHub Repository:** `https://github.com/chiachinching-art/starlight-blocks`
 - **Design Documents:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md` · Skill Lab: `docs/superpowers/specs/2027-01-02-skill-lab-design.md`
