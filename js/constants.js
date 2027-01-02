@@ -637,14 +637,14 @@
       id: 'giggle_twist',
       name: 'Giggle Twist',
       shortName: 'Twist',
-      bossName: 'Slime Spin',
+      bossName: 'Boss Spin',
       bossShortName: 'Spin Zap',
       icon: '🌀',
       cost: 3,
       target: 'rival',
       colour: '#ff8ad4',
       desc: 'Spins rival’s falling piece once (Kid: Next piece).',
-      bossDesc: 'Spins Slime King dizzy for bonus Boss damage!',
+      bossDesc: 'Spins the Boss dizzy for bonus Boss damage!',
     },
     mystery_ribbon: {
       id: 'mystery_ribbon',
@@ -657,7 +657,7 @@
       target: 'rival',
       colour: '#ff7096',
       desc: 'Wraps rival’s next 2 pieces in gift boxes (Kid: 1 with clue).',
-      bossDesc: 'Tosses a cheeky gift box at Slime King for bonus Boss damage!',
+      bossDesc: 'Tosses a cheeky gift box at the Boss for bonus Boss damage!',
     },
     magnet_fix: {
       id: 'magnet_fix',
@@ -683,7 +683,7 @@
       target: 'rival',
       colour: '#4dd6b8',
       desc: 'Slides rival’s bottom 2–3 rows in a wave (Kid: 1 row).',
-      bossDesc: 'Splashes Slime King with a mighty wave for extra Boss damage!',
+      bossDesc: 'Splashes the Boss with a mighty wave for extra Boss damage!',
     },
     mirror_flip: {
       id: 'mirror_flip',
@@ -696,7 +696,7 @@
       target: 'rival',
       colour: '#b882ff',
       desc: 'Flips rival’s board for 5s (Kid: rainbow colour-swap).',
-      bossDesc: 'Dazzles Slime King with a huge rainbow mirror blast!',
+      bossDesc: 'Dazzles the Boss with a huge rainbow mirror blast!',
     },
   };
 

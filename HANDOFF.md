@@ -1,4 +1,4 @@
-# Handoff — Starlight Blocks (`v3.0`)
+# Handoff — Starlight Blocks (`v3.1`)
 
 - **Current Branch:** `main` (published live to GitHub Pages)
 - **Live Public URL:** `https://chiachinching-art.github.io/starlight-blocks/` (GitHub Pages from `main`, completely separate from Starlight Meadows)
@@ -8,10 +8,26 @@
 - **Live Game Brief (Google Doc for Gemini Notebook):** [Starlight Blocks — Live Game Brief](https://docs.google.com/document/d/1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4/edit) (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`)
 - **Game Review & Future Ideas (Google Doc):** [Starlight Blocks — Game Review & Future Ideas](https://docs.google.com/document/d/1ijQVQneJP3EjP7fUWzSCtpY1SN9At5uG-4d-f8HIg0Q/edit) (`1ijQVQneJP3EjP7fUWzSCtpY1SN9At5uG-4d-f8HIg0Q`)
 - **Action Plan (Google Doc):** [Starlight Blocks — Action Plan](https://docs.google.com/document/d/1pbHg1R_gJ4DzGhyxFni4WXecYEpG6iYfrqrK1diokX0/edit) (`1pbHg1R_gJ4DzGhyxFni4WXecYEpG6iYfrqrK1diokX0`)
-- **Tests (All Green):** `59/59` logic, v2.9/v2.10/v3.0 rules, bots, audio, Boss trio, 2v2 Teams & Skill Lab tests (`node tests/verify_logic.js`) · `7/7` v3.0 Mobile & Desktop E2E + visual proof checks (`node tests/verify_v30.js`) · `9/9` Skill Lab Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all 10 JS modules.
-- **Visual Proofs (`testing result/v3.0/`):**
+- **Tests (All Green):** `60/60` logic, v2.9/v2.10/v3.0/v3.1 rules, bots, audio, Boss trio, 2v2 Teams, Cheer, Frost Shield, Idle Economy & Skill Lab tests (`node tests/verify_logic.js`) · `7/7` v3.0+ Mobile & Desktop E2E + visual proof checks (`node tests/verify_v30.js`) · `9/9` Skill Lab Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all JS modules.
+- **Measured Phone-Size Performance (`testing result/v3.1/perf_v31.json`, Headless Chrome DPR 2, 4× Mobile CPU throttle):**
+  - `360×640` (board `346×672`): Normal `67.9 FPS` (`14.7ms` avg / `4.7ms` work, `1` task >50ms, `0` pt) · 2v2 Teams `65.5 FPS` (`15.3ms` / `4.8ms` work, `0` >50ms, `12` pt) · 4P `60.4 FPS` (`16.6ms` / `5.4ms` work, `0` >50ms) · Party Events `66.9 FPS` (`0` >50ms) · Boss Stress `34.6 FPS` (`8.9ms` work, `88` pt).
+  - `390×844` (board `490×954`): Normal `70.9 FPS` (`14.1ms` / `4.4ms` work, `0` >50ms) · 2v2 Teams `61.8 FPS` (`16.2ms` / `5.0ms` work, `0` >50ms, `12` pt) · 4P `60.5 FPS` (`16.5ms` / `5.0ms` work, `0` >50ms) · Party Events `63.7 FPS` (`0` >50ms) · Boss Stress `39.8 FPS` (`8.9ms` work, `88` pt).
+  - `412×915` (board `556×1080`): Normal `76.3 FPS` (`13.1ms` / `4.0ms` work, `0` >50ms) · 2v2 Teams `57.9 FPS` (`17.3ms` / `5.4ms` work, `0` >50ms, `12` pt) · 4P `53.6 FPS` (`18.7ms` / `5.5ms` work, `0` >50ms) · Party Events `63.7 FPS` (`0` >50ms) · Boss Stress `35.3 FPS` (`9.0ms` work, `88` pt).
+  - Touch input buffering verified in `verify_logic` #38 (`0` dropped inputs across hit-pause/spawn, ghost & active columns synced same-frame).
+- **Remaining Unverified Items (Need Live Retest):** Desktop live 2v2/Co-op session (confirming Auto Quality stays High on 60Hz/120Hz), Mobile Landscape (Rotate Gate), Mobile Portrait on a physical device, Tablet layout, and real 120fps-capable phone smoothness (headless Chrome emulates 60Hz vsync with 4× CPU throttle, not real 120Hz hardware).
+- **Visual Proofs (`testing result/v3.0/` & `testing result/v3.1/`):**
   - `v3_0_proof_sheet.png` — Combined 2×3 v3.0 visual proof sheet across `390×844` Mobile Portrait & `1280×720` Desktop
   - `01_lobby_v30_mobile_390x844.png`, `02_lobby_v30_desktop_1280x720.png`, `03_coop_frost_yeti_mobile_390x844.png`, `04_coop_truffle_toad_desktop_1280x720.png`, `05_2v2_teams_mobile_390x844.png`, `06_2v2_victory_awards_desktop_1280x720.png`
+
+## v3.1 Live Desktop QA Fixes, Animation Juice & Auto-Quality Calibration (`2027-01-02`)
+- **2v2 Knocked-Out Cheer Defaults to Partner:** Added partner-first default cheer targeting (`getDefaultCheerTarget`) so knocked-out Sun/Moon players always default to cheering their partner, and any Cheer Spark help benefit never goes to opponents even if a player manually cycles to cheer a rival.
+- **Incoming & Counter Indicator Clamped Inside Playfield:** Clamped warning bar segments and `+N` badge strictly inside the board frame bounds and added a compact inside-frame `⚠️ +N · Clear to Counter!` pill so nothing ever overflows below the wooden frame.
+- **Compact 2v2 Toss-a-Helper Button:** Stopped `.toss-helper-pill` from stretching full card width inside `.rival-meta`, giving it crisp tappable button sizing on both mobile and desktop.
+- **Frost Yeti Readability & Bubble Shield Feedback:** Lowered Frost Lock ice glaze opacity (`0.16–0.28`), slimmed the top icicle fringe, tucked the `❄️ FROZEN` pill above the frozen seam so frozen blocks stay 100% readable, guarded `blizzard_roar` Bubble Shield blocking before freeze application, and named the actual blocker in `shield_block` toasts so a teammate's Bubble Shield block never contradicts the local player's board.
+- **Graphics Auto-Quality Fix:** Fixed the 60Hz deadlock where `avgF < 14` could never recover on 60Hz monitors (`16.67ms`), added a `2.5s` match-start warmup and `>120ms` tab-spike filter, and gated downgrades on sustained work + frame time so healthy desktops stay on Auto High while recovering cleanly (`<= 18.5ms`).
+- **Piece Animation Polish:** Added crisp horizontal slide tween (`moveOffsetX`), stronger readable move lean, springy rotate overshoot + scale pop, brighter hard-drop trail + outlined landing dust, and firmer board thump while keeping cut-ins completely clear of the falling piece and board.
+- **Naming, Copy & Grammar Cleanup:** Removed hardcoded `Slime King` leaks from Co-op Trick descriptions (now dynamically names Frost Yeti / Truffle Toad), updated **How to Play** with 2v2 Teams, Toss a Helper, Boss Trio, and Party Events, fixed 2v2 Pause copy (`2v2 Teams match paused`), prevented Boss warning pill clipping, showed Natural vs Skill lines in Victory results & HUD, and fixed singular `1 line` grammar.
+- **Fair Idle Economy & Helper Placement:** Stopped untouched idle players from farming free `pieceCoins` (while active players & bots earn identically), blocked coin accrual while KO'd, and made `H1` Golden Helpers spawn over the shallowest/best-gap column instead of auto-towering in the centre.
 
 ## v3.0 Storybook Boss Trio, Themed Arena Board Trims & 2v2 Family Teams (`2027-01-02`)
 - **3 Signature Arena Co-op Bosses (1 Boss per Storybook Arena + 4 New Hand-Painted WebP Sprites, 27–32 KB each):**

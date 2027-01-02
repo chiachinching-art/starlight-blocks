@@ -2617,6 +2617,127 @@ test('Task 8: 2v2 Team Versus zero friendly fire, partner Helper toss, 3.5s Team
 });
 
 // ============================================================================
+// 60. v3.1 Live Desktop QA Fixes (2v2 Cheer, Frost Shield, Idle Economy, Helper Placement & Motion)
+// ============================================================================
+test('60. v3.1 2v2 knocked-out Cheer defaults to partner, Frost Shield never freezes, idle coins & helper placement fair', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  // 1. 2v2 Knocked-out Sun player defaults Cheer to Sun partner (even when Moon rival is earlier in players array!)
+  const tm = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'SunLead', petId: 'sparky', difficulty: 'family', teamId: 'sun' },
+      { id: 'p2', name: 'MoonA', petId: 'bloop', difficulty: 'family', isBot: true, teamId: 'moon' },
+      { id: 'p3', name: 'SunMate', petId: 'mocha', difficulty: 'family', isBot: true, teamId: 'sun' },
+      { id: 'p4', name: 'MoonB', petId: 'rexy', difficulty: 'family', isBot: true, teamId: 'moon' },
+    ],
+    gameMode: 'versus_teams',
+    seed: 3101,
+  });
+  const p1 = M.getPlayer(tm, 'p1');
+  const p2 = M.getPlayer(tm, 'p2');
+  const p3 = M.getPlayer(tm, 'p3');
+  p1.hearts = 0;
+  M.handlePlayerTopOut(tm, 'p1');
+  assertEqual(p1.isSupporter, true, 'Knocked-out Sun player becomes supporter');
+  const defTarget = M.getDefaultCheerTarget(tm, p1);
+  assertEqual(defTarget.id, 'p3', 'Default 2v2 cheer target is Sun partner, NOT Moon rival p2');
+  const tapRes = M.tapSidelineCheer(tm, 'p1', null);
+  assertEqual(tapRes.ok, true, 'Sideline cheer tap succeeds');
+  assertEqual(tapRes.targetId, 'p3', 'Sideline cheer defaults to Sun partner');
+  // Even if player explicitly chooses Moon rival p2, no help benefit (coins/helper) is ever given to rival
+  p1.cheerTargetId = 'p2';
+  p1.cheerSparkCount = 4;
+  p2.coins = 0;
+  const rivalSpark = M.tapSidelineCheer(tm, 'p1', 'p2');
+  assertEqual(rivalSpark.sparked, true, 'Explicit rival cheer spark triggers celebratory animation');
+  assertEqual(rivalSpark.coinsAwarded, 0, 'Rival never receives coin benefit from cheer');
+  assertEqual(rivalSpark.helperQueued, false, 'Rival never receives helper benefit from cheer');
+
+  // 2. Frost Yeti Snowball Freeze & Blizzard Roar blocked by Bubble Shield NEVER applies FROZEN
+  const cm = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Hero', petId: 'sparky', difficulty: 'family', skills: ['bubble_shield', 'star_sweep'] },
+      { id: 'p2', name: 'Mate', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    gameMode: 'coop_boss',
+    arena: 'arctic_pairs',
+    seed: 3102,
+  });
+  const hero = M.getPlayer(cm, 'p1');
+  hero.board.bubbleShield = true;
+  hero.board.frostLockDrops = 0;
+  cm.boss.nextMove = C.BOSS_CONFIG.frost_yeti.moves[0]; // snowball_freeze
+  cm.boss.telegraphTimer = 0.05;
+  M.stepMatch(cm, 0.08);
+  assertEqual(hero.board.bubbleShield, false, 'Bubble Shield consumed blocking Snowball Freeze');
+  assertEqual(hero.board.frostLockDrops, 0, 'FROZEN never applied when Bubble Shield blocked Snowball Freeze');
+
+  hero.board.bubbleShield = true;
+  hero.board.frostLockDrops = 0;
+  cm.boss.nextMove = C.BOSS_CONFIG.frost_yeti.phase2Move; // blizzard_roar
+  cm.boss.telegraphTimer = 0.05;
+  M.stepMatch(cm, 0.08);
+  assertEqual(hero.board.bubbleShield, false, 'Bubble Shield consumed blocking Blizzard Roar');
+  assertEqual(hero.board.frostLockDrops, 0, 'FROZEN never applied when Bubble Shield blocked Blizzard Roar');
+
+  // 3. Idle player does NOT farm free pieceCoins, while active player DOES
+  const idleB = B.createBoard({ difficulty: 'kid', seed: 3103 });
+  let idleCoins = 0;
+  for (let i = 0; i < 6; i++) {
+    // Let gravity auto-drop & lock without any player input (actedThisPiece === false)
+    let lockedRes = null;
+    for (let step = 0; step < 300; step++) {
+      const r = B.stepBoard(idleB, 0.1, false);
+      if (r && r.locked) { lockedRes = r; break; }
+    }
+    assert(lockedRes && lockedRes.locked, 'Idle piece auto-dropped and locked');
+    idleCoins += lockedRes.pieceCoins || 0;
+  }
+  assertEqual(idleCoins, 0, 'Untouched idle player earns 0 free pieceCoins');
+
+  const activeB = B.createBoard({ difficulty: 'kid', seed: 3104 });
+  let activeCoins = 0;
+  for (let i = 0; i < 4; i++) {
+    B.movePiece(activeB, i % 2 === 0 ? -1 : 1, 0);
+    const r = B.hardDrop(activeB);
+    activeCoins += r.pieceCoins || 0;
+  }
+  assert(activeCoins >= 2, `Active player earns normal pieceCoins (got ${activeCoins})`);
+
+  // 4. H1 Golden Helper spawns over shallow/low column instead of towering in centre column 4
+  const hBoard = B.createBoard({ difficulty: 'kid', seed: 3105 });
+  // Build a tall centre spire in columns 3, 4, 5
+  for (let y = C.TOTAL_ROWS - 10; y < C.TOTAL_ROWS; y++) {
+    hBoard.grid[y][3] = 1;
+    hBoard.grid[y][4] = 2;
+    hBoard.grid[y][5] = 3;
+  }
+  hBoard.nextQueue[0] = 'H1';
+  B.spawnNextPiece(hBoard);
+  assertEqual(hBoard.active.type, 'H1', 'H1 helper spawned');
+  const hCells = B.getActiveCells(hBoard.active);
+  assert(hCells[0].x < 3 || hCells[0].x > 5, `H1 helper spawns in a low column (col ${hCells[0].x}) instead of towering centre`);
+
+  // 5. Piece animation state triggers & decays cleanly
+  const animB = B.createBoard({ difficulty: 'family', seed: 3106 });
+  animB.active = { type: 'T', rot: 0, x: 4, y: C.BUFFER_ROWS + 2 };
+  B.movePiece(animB, 1, 0);
+  assert(Math.abs(animB.moveOffsetX) > 0.5 && animB.moveLean > 0.5, 'Move sets horizontal tween offset & lean');
+  B.rotatePiece(animB, 1);
+  assert(animB.rotSpring > 0.5 && animB.rotPop > 0.5, 'Rotate sets spring overshoot & pop scale');
+  B.stepBoard(animB, 0.05, false);
+  assert(Math.abs(animB.moveOffsetX) < 1.0 && animB.rotPop < 1.0, 'Animation state decays smoothly over time');
+
+  // 6. Zero hardcoded Slime King copy leak in Co-op Boss Trick descriptions
+  Object.values(C.TRICKS).forEach((tr) => {
+    assert(!/Slime King/i.test(tr.bossDesc || ''), `Trick ${tr.id} bossDesc has zero Slime King leak`);
+    assert(!/Slime Spin/i.test(tr.bossName || ''), `Trick ${tr.id} bossName has zero Slime King leak`);
+  });
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

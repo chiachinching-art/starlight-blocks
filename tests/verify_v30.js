@@ -219,7 +219,7 @@ async function main() {
       return { overflow: Math.max(0, card.scrollHeight - card.clientHeight), hOverflow, ver, modes, musicBtn };
     })()`);
     assert(mobStart.overflow <= 2 && mobStart.hOverflow <= 1, `Mobile 390x844 Lobby overflow: ${JSON.stringify(mobStart)}`);
-    assert(mobStart.ver === 'v3.0' && mobStart.modes === 3 && mobStart.musicBtn, `Mobile Lobby v3.0 check failed: ${JSON.stringify(mobStart)}`);
+    assert(/^v3\.\d+$/.test(mobStart.ver) && mobStart.modes === 3 && mobStart.musicBtn, `Mobile Lobby v3.x check failed: ${JSON.stringify(mobStart)}`);
     await capture(cdp, '01_lobby_v30_mobile_390x844.png');
     checks.push(`Mobile 390x844 Lobby clean: 0px overflow, ${mobStart.ver}, 3 modes, Music toggle present`);
 

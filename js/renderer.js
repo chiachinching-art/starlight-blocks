@@ -678,7 +678,7 @@
     const gridW = cell * C.COLS;
     const gridH = cell * C.VISIBLE_ROWS;
     const thumpOffset = (shakeOn && board.thumpTimer > 0)
-      ? Math.sin((board.thumpTimer / C.BOARD_THUMP_SEC) * Math.PI) * 3.6
+      ? Math.sin((board.thumpTimer / C.BOARD_THUMP_SEC) * Math.PI) * 4.4
       : 0;
     let joltX = 0;
     let joltY = 0;
@@ -761,9 +761,12 @@
         grad.addColorStop(0.65, st.colour || '#ffd94a');
         grad.addColorStop(1, st.highlight || '#ffffff');
         ctx.save();
-        ctx.globalAlpha = alpha * 0.42;
+        ctx.globalAlpha = alpha * 0.56;
         ctx.fillStyle = grad;
-        ctx.fillRect(sx + cell * 0.14, syTop, cell * 0.72, Math.max(cell, syBot - syTop));
+        ctx.fillRect(sx + cell * 0.12, syTop, cell * 0.76, Math.max(cell, syBot - syTop));
+        ctx.globalAlpha = alpha * 0.34;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(sx + cell * 0.38, syTop + cell * 0.2, cell * 0.24, Math.max(cell * 0.6, syBot - syTop - cell * 0.2));
         ctx.restore();
       }
     }
@@ -1052,11 +1055,14 @@
         const d = board.hardDropDust[i];
         const t = 1 - d.timer / d.maxTimer;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, (1 - t) * 0.78);
+        ctx.globalAlpha = Math.max(0, (1 - t) * 0.88);
         ctx.beginPath();
-        ctx.arc(gx + d.x * cell, gy + d.y * cell, Math.max(1.5, cell * 0.22 * (1 - t * 0.5)), 0, Math.PI * 2);
+        ctx.arc(gx + d.x * cell, gy + d.y * cell, Math.max(2.0, cell * 0.28 * (1 - t * 0.45)), 0, Math.PI * 2);
         ctx.fillStyle = d.colour || '#fff9e6';
         ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(76, 43, 26, 0.45)';
+        ctx.stroke();
         ctx.restore();
       }
     }
@@ -1118,28 +1124,32 @@
         }
       }
 
-      // Active falling piece (with tactile move lean + springy rotate overshoot!)
+      // Active falling piece (with smooth slide tween, readable move lean & springy rotate overshoot/pop!)
       const activeCells = B.getActiveCells(board.active);
+      const slideX = (board.moveOffsetX || 0) * cell * 0.72;
       let avgAx = 0, avgAy = 0, aCount = 0;
       for (let i = 0; i < activeCells.length; i++) {
         const vy = activeCells[i].y - C.BUFFER_ROWS;
         if (vy >= 0 && vy < C.VISIBLE_ROWS) {
-          avgAx += gx + (activeCells[i].x + 0.5) * cell;
+          avgAx += gx + (activeCells[i].x + 0.5) * cell + slideX;
           avgAy += gy + (vy + 0.5) * cell;
           aCount++;
         }
       }
-      const leanAngle = (board.moveLean || 0) * 0.055;
+      const leanAngle = (board.moveLean || 0) * 0.095;
       const rs = board.rotSpring || 0;
-      const springAngle = rs > 0 ? Math.sin(rs * Math.PI * 2.2) * rs * 0.2 * (board.rotSpringDir || 1) : 0;
+      const springAngle = rs > 0 ? Math.sin(rs * Math.PI * 2.2) * rs * 0.28 * (board.rotSpringDir || 1) : 0;
       const totalAngle = leanAngle + springAngle;
+      const rp = board.rotPop || 0;
+      const rotScale = rp > 0 ? (1 + Math.sin(rp * Math.PI) * 0.075) : 1;
 
       ctx.save();
-      if (aCount > 0 && Math.abs(totalAngle) > 0.002) {
+      if (aCount > 0 && (Math.abs(totalAngle) > 0.002 || Math.abs(rotScale - 1) > 0.002)) {
         const cx0 = avgAx / aCount;
         const cy0 = avgAy / aCount;
         ctx.translate(cx0, cy0);
-        ctx.rotate(totalAngle);
+        if (Math.abs(totalAngle) > 0.002) ctx.rotate(totalAngle);
+        if (Math.abs(rotScale - 1) > 0.002) ctx.scale(rotScale, 2 - rotScale);
         ctx.translate(-cx0, -cy0);
       }
       for (let i = 0; i < activeCells.length; i++) {
@@ -1148,7 +1158,7 @@
           const rainbowFill = rainbowActive
             ? RAINBOW_PALETTE[(activeCells[i].x + vy + Math.floor(timeSec * 10)) % RAINBOW_PALETTE.length]
             : null;
-          drawBlock(ctx, gx + activeCells[i].x * cell, gy + vy * cell, cell, def, { rainbowFill, assets });
+          drawBlock(ctx, gx + activeCells[i].x * cell + slideX, gy + vy * cell, cell, def, { rainbowFill, assets });
         }
       }
       ctx.restore();
@@ -2040,55 +2050,58 @@
       }
     }
 
-    // v2.8 Frost Lock: Slams glossy icicles across bottom 2 rows, freezing them solid until 3 pieces drop (Kid: 1)!
+    // v3.1 Frost Lock: Translucent frost glaze & crisp rim so frozen blocks underneath stay 100% readable!
     if ((board.frostLockDrops || 0) > 0) {
       const fTop = gy + (C.VISIBLE_ROWS - 2) * cell;
       const fH = cell * 2;
       const slamP = (board.frostImpactTimer || 0) > 0 ? Math.min(1, 1 - board.frostImpactTimer / 0.85) : 1;
       ctx.save();
       const iceGrad = ctx.createLinearGradient(gx, fTop, gx, fTop + fH);
-      iceGrad.addColorStop(0, 'rgba(175, 240, 255, 0.56)');
-      iceGrad.addColorStop(0.5, 'rgba(92, 206, 255, 0.62)');
-      iceGrad.addColorStop(1, 'rgba(145, 232, 255, 0.72)');
+      iceGrad.addColorStop(0, 'rgba(185, 242, 255, 0.16)');
+      iceGrad.addColorStop(0.5, 'rgba(104, 212, 255, 0.22)');
+      iceGrad.addColorStop(1, 'rgba(145, 232, 255, 0.28)');
       ctx.fillStyle = iceGrad;
       ctx.fillRect(gx, fTop, gridW, fH);
-      // Glossy diagonal crystal sheen lines
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.lineWidth = 2;
+      // Subtle translucent crystal sheen lines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(gx + cell * 0.8, fTop + 3);
-      ctx.lineTo(gx + cell * 2.4, fTop + fH - 3);
+      ctx.lineTo(gx + cell * 2.2, fTop + fH - 3);
       ctx.moveTo(gx + cell * 5.2, fTop + 3);
-      ctx.lineTo(gx + cell * 6.8, fTop + fH - 3);
+      ctx.lineTo(gx + cell * 6.6, fTop + fH - 3);
       ctx.stroke();
-      // Glossy icicles sprite slammed across the top edge of the bottom 2 rows
+      // Slim translucent icicle fringe along the top seam (never hides the blocks underneath!)
       const icicleImg = assets && assets.vfx_frost_icicles;
       if (icicleImg) {
-        const dropOff = -(1 - Math.min(1, slamP * 3.5)) * cell * 1.4;
-        ctx.drawImage(icicleImg, gx - 2, fTop + dropOff - cell * 0.35, gridW + 4, cell * 1.45);
+        ctx.save();
+        ctx.globalAlpha = 0.52;
+        const dropOff = -(1 - Math.min(1, slamP * 3.5)) * cell * 1.1;
+        ctx.drawImage(icicleImg, gx - 1, fTop + dropOff - cell * 0.22, gridW + 2, cell * 0.72);
+        ctx.restore();
       }
-      // Crisp icy top border
-      ctx.strokeStyle = '#e8fbff';
-      ctx.lineWidth = 2.6;
-      ctx.strokeRect(gx + 1, fTop + 1, gridW - 2, fH - 2);
-      // Clear icy countdown pill showing pieces remaining until shatter!
+      // Crisp icy perimeter border
+      ctx.strokeStyle = '#d8f8ff';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(gx + 1.5, fTop + 1.5, gridW - 3, fH - 3);
+      // Compact FROZEN countdown pill tucked cleanly above the frozen seam so blocks stay unobstructed!
       const rem = board.frostLockDrops;
       const pillText = `❄️ FROZEN (${rem} ${rem === 1 ? 'drop' : 'drops'})`;
-      ctx.font = `900 ${Math.max(10, Math.round(cell * 0.50))}px system-ui, sans-serif`;
-      const tw = ctx.measureText(pillText).width + 16;
-      const ph = Math.max(18, Math.round(cell * 0.82));
-      const px = gx + (gridW - tw) / 2;
-      const py = fTop + (fH - ph) / 2;
+      ctx.font = `900 ${Math.max(9.5, Math.round(cell * 0.44))}px system-ui, sans-serif`;
+      const tw = Math.min(gridW - 8, ctx.measureText(pillText).width + 14);
+      const ph = Math.max(16, Math.round(cell * 0.70));
+      const px = gx + gridW - tw - 4;
+      const py = Math.max(gy + 4, fTop - ph - 3);
       roundRectPath(ctx, px, py, tw, ph, ph / 2);
-      ctx.fillStyle = 'rgba(22, 74, 118, 0.88)';
+      ctx.fillStyle = 'rgba(20, 68, 110, 0.84)';
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.strokeStyle = '#baf0ff';
       ctx.stroke();
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pillText, gx + gridW / 2, py + ph / 2 + 0.5);
+      ctx.fillText(pillText, px + tw / 2, py + ph / 2 + 0.5);
       ctx.restore();
     }
 
@@ -2464,24 +2477,26 @@
       const maxRows = C.MAX_PENDING_GARBAGE || 4;
       const clamped = Math.min(maxRows, pendingTotal);
       const segGap = 3;
-      const segH = Math.max(12, Math.floor((barH - 6 - (maxRows - 1) * segGap) / maxRows));
-      // Layered glow strokes (zero shadowBlur!)
+      const usableBarH = Math.max(24, barH - 22);
+      const segH = Math.max(10, Math.floor((usableBarH - (maxRows - 1) * segGap) / maxRows));
+      // Layered glow strokes strictly clamped inside the playfield frame (zero overflow!)
       for (let i = 0; i < clamped; i++) {
-        const sy = barY + barH - 3 - (i + 1) * segH - i * segGap;
-        roundRectPath(ctx, barX, sy - 1.5, barW, segH + 3, 4);
+        const sy = Math.max(barY + 18, barY + barH - 3 - (i + 1) * segH - i * segGap);
+        const drawH = Math.max(4, Math.min(segH, (barY + barH - 3) - sy));
+        roundRectPath(ctx, barX, sy - 1, barW, drawH + 2, 4);
         ctx.fillStyle = glowCol;
         ctx.globalAlpha = progress >= 0.68 ? 0.36 : 0.24;
         ctx.fill();
         ctx.globalAlpha = 1;
-        roundRectPath(ctx, barX + 1.5, sy, barW - 3, segH, 3);
+        roundRectPath(ctx, barX + 1.5, sy, barW - 3, drawH, 3);
         ctx.fillStyle = fillCol;
         ctx.fill();
         ctx.fillStyle = hiCol;
-        ctx.fillRect(barX + 2.5, sy + 2, 2, Math.max(4, segH - 4));
+        ctx.fillRect(barX + 2.5, sy + 2, 2, Math.max(2, drawH - 4));
       }
 
-      // Crisp "+N" count badge right above the active pips
-      const badgeY = Math.max(barY + 10, barY + barH - 6 - clamped * (segH + segGap) - 8);
+      // Crisp "+N" count badge & counter-ready hint strictly inside playfield frame bounds!
+      const badgeY = Math.max(barY + 10, Math.min(barY + barH - 10, barY + barH - 6 - clamped * (segH + segGap) - 8));
       ctx.font = '900 10px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2490,6 +2505,24 @@
       ctx.strokeText(`+${pendingTotal}`, barX + barW / 2, badgeY);
       ctx.fillStyle = fillCol;
       ctx.fillText(`+${pendingTotal}`, barX + barW / 2, badgeY);
+
+      // Compact inside-frame incoming/counter pill pinned to top-left inside playfield (never overflows below frame!)
+      const warnLabel = `⚠️ +${pendingTotal} · Clear to Counter!`;
+      ctx.font = `900 ${Math.max(9.5, Math.round(cell * 0.42))}px system-ui, sans-serif`;
+      const wt = Math.min(gridW - 10, ctx.measureText(warnLabel).width + 14);
+      const wh = Math.max(16, Math.round(cell * 0.68));
+      const wx = gx + (gridW - wt) / 2;
+      const wy = gy + 5;
+      roundRectPath(ctx, wx, wy, wt, wh, wh / 2);
+      ctx.fillStyle = progress >= 0.68 ? 'rgba(186, 26, 48, 0.88)' : 'rgba(66, 38, 18, 0.84)';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = fillCol;
+      ctx.stroke();
+      ctx.fillStyle = '#fffbe0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(warnLabel, wx + wt / 2, wy + wh / 2 + 0.5);
     }
     ctx.restore();
 

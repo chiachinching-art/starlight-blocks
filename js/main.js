@@ -37,6 +37,7 @@
     highFrames: 0,
     lowFrames: 0,
     lastCheckTs: 0,
+    warmupUntilTs: 0,
   };
 
   function applyEffectiveQuality(level) {
@@ -46,32 +47,43 @@
 
   function stepAutoQualityScaler(ts, rawDeltaMs, workMs) {
     if (!prefs || (prefs.qualityMode || 'auto') !== 'auto') return;
+    if (isPaused || document.hidden) return;
+    if (ts < (autoQuality.warmupUntilTs || 0)) return;
     if (ts - autoQuality.lastCheckTs < 250) return;
     autoQuality.lastCheckTs = ts;
     const samples = perfState.samples;
     const works = perfState.workSamples;
-    if (samples.length < 20) return;
+    if (samples.length < 24) return;
     let sumF = 0;
     let sumW = 0;
+    let validN = 0;
     const take = Math.min(30, samples.length);
-    for (let i = samples.length - take; i < samples.length; i++) sumF += samples[i];
-    for (let i = works.length - take; i < works.length; i++) sumW += works[i];
-    const avgF = sumF / take;
-    const avgW = sumW / take;
+    for (let i = samples.length - take; i < samples.length; i++) {
+      // Ignore tab-switch / modal resume spikes (> 120ms) so desktop never falsely drops to Low
+      if (samples[i] > 120) continue;
+      sumF += samples[i];
+      sumW += works[i] || 0;
+      validN++;
+    }
+    if (validN < 16) return;
+    const avgF = sumF / validN;
+    const avgW = sumW / validN;
     const cur = R.getQuality ? R.getQuality() : 'high';
 
-    if (avgF > 23 || avgW > 12) {
+    // Only downgrade under real sustained GPU/CPU stress (never on healthy 60Hz desktop ~16.7ms / 2-4ms work)
+    if ((avgF > 28 && avgW > 10) || avgF > 36) {
       autoQuality.highFrames += 1;
       autoQuality.lowFrames = 0;
-      if (autoQuality.highFrames >= 5) {
+      if (autoQuality.highFrames >= 10) {
         autoQuality.highFrames = 0;
         if (cur === 'high') applyEffectiveQuality('medium');
         else if (cur === 'medium') applyEffectiveQuality('low');
       }
-    } else if (avgF < 14 && avgW < 6) {
+    } else if (avgF <= 18.5 && avgW < 8) {
+      // Allow clean recovery on both 60Hz (16.67ms) and 120Hz (8.33ms) displays!
       autoQuality.lowFrames += 1;
       autoQuality.highFrames = 0;
-      if (autoQuality.lowFrames >= 16) {
+      if (autoQuality.lowFrames >= 12) {
         autoQuality.lowFrames = 0;
         if (cur === 'low') applyEffectiveQuality('medium');
         else if (cur === 'medium') applyEffectiveQuality('high');
@@ -355,8 +367,12 @@
       const me = M.getPlayer(match, localPlayerId);
       const standing = M.getStandingPlayers(match);
       if (!me || !standing.length) return;
-      const curIdx = standing.findIndex((p) => p.id === me.cheerTargetId);
-      me.cheerTargetId = standing[(curIdx + 1) % standing.length].id;
+      // Order partner first in 2v2 so cycling always feels natural and team-first
+      const ordered = match.isTeams && me.teamId
+        ? standing.slice().sort((a, b) => ((b.teamId === me.teamId ? 1 : 0) - (a.teamId === me.teamId ? 1 : 0)))
+        : standing;
+      const curIdx = ordered.findIndex((p) => p.id === me.cheerTargetId);
+      me.cheerTargetId = ordered[(curIdx + 1) % ordered.length].id;
       A.playButton();
       ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
     },
@@ -512,6 +528,9 @@
     }
     isPaused = false;
     victoryShown = false;
+    autoQuality.highFrames = 0;
+    autoQuality.lowFrames = 0;
+    autoQuality.warmupUntilTs = performance.now() + 2500;
     victoryOpenedAt = 0;
     lastSeenEventSeq = 0;
     lastCountdownStep = match.countdownTimer > 0 ? Math.ceil(match.countdownTimer) : -1;
@@ -800,7 +819,12 @@
           if (p && p.isBot) roomCtrl.sendActionEvent({ kind: 'ko', sourceId: p.id });
         }
       } else if (ev.type === 'shield_block') {
-        ui.showToast('🫧 Bubble Shield blocked an attack!');
+        if (ev.by === localPlayerId) {
+          ui.showToast('🫧 Your Bubble Shield blocked the attack!');
+        } else {
+          const blocker = M.getPlayer(match, ev.by);
+          if (blocker) ui.showToast(`🫧 ${blocker.name}’s Bubble Shield blocked an attack!`);
+        }
       } else if (ev.type === 'match_end') {
         if (A.stopBgm) A.stopBgm();
         A.playVictory();
@@ -1121,7 +1145,7 @@
       if (!liveMp) isPaused = true;
       clearAllRepeats();
       ui.togglePetStickerPopover(false);
-      ui.openSettingsDialog(true, liveMp, match ? match.mode : null, match ? !!match.pureClassic : false);
+      ui.openSettingsDialog(true, liveMp, match ? match.mode : null, match ? !!match.pureClassic : false, match ? !!match.isTeams : false);
     };
     document.getElementById('matchSettingsBtn').addEventListener('click', openMatchPause);
     document.getElementById('matchPauseBtn').addEventListener('click', openMatchPause);
@@ -1290,7 +1314,7 @@
           if (!roomCtrl) isPaused = true;
           clearAllRepeats();
           ui.togglePetStickerPopover(false);
-          ui.openSettingsDialog(true, !!roomCtrl, match ? match.mode : null, match ? !!match.pureClassic : false);
+          ui.openSettingsDialog(true, !!roomCtrl, match ? match.mode : null, match ? !!match.pureClassic : false, match ? !!match.isTeams : false);
         }
         return;
       }
@@ -1671,7 +1695,7 @@
     closeSkillPicker() { ui.closeSkillPickerDialog(); },
     openPause() {
       isPaused = true;
-      ui.openSettingsDialog(true, false, match ? match.mode : null, match ? !!match.pureClassic : false);
+      ui.openSettingsDialog(true, false, match ? match.mode : null, match ? !!match.pureClassic : false, match ? !!match.isTeams : false);
     },
     closePause() {
       ui.closeSettingsDialog();

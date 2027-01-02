@@ -18,11 +18,10 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT, 'testing result', 'v2.4');
-
 const args = process.argv.slice(2);
 const labelIdx = args.indexOf('--label');
 const LABEL = (labelIdx !== -1 && args[labelIdx + 1]) ? args[labelIdx + 1] : 'baseline';
+const OUT_DIR = path.join(ROOT, 'testing result', LABEL === 'v31' ? 'v3.1' : 'v2.4');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -202,6 +201,12 @@ const SCENARIOS = [
     setup: `window.__SB_TEST__.startDemoMatch({ players: 4, populateBoard: true, withSpellArc: true, sunsetFever: true, withFlyingCoins: true, seed: 106 });`,
     pulse: null,
   },
+  {
+    id: 'teams_2v2',
+    label: '2v2 Teams + Helpers',
+    setup: `window.__SB_TEST__.startDemoMatch({ players: 4, gameMode: 'versus_teams', populateBoard: true, withSpellArc: true, withFlyingCoins: true, seed: 107 });`,
+    pulse: null,
+  },
 ];
 
 async function run() {
@@ -232,21 +237,41 @@ async function run() {
         mobile: true,
       });
       await cdp.send('Page.navigate', { url: `${baseUrl}/index.html` });
-      await wait(900);
+      for (let tries = 0; tries < 40; tries++) {
+        const ready = await evalJs(cdp, 'Boolean(window.__SB_TEST__ && window.__SB_PERF__)');
+        if (ready) break;
+        await wait(150);
+      }
 
       results.viewports[vp.name] = {};
       for (const sc of SCENARIOS) {
         await evalJs(cdp, sc.setup);
-        await wait(200);
+        await wait(250);
         await evalJs(cdp, 'window.__SB_PERF__.startRecording();');
-        await wait(650);
+        await wait(700);
         if (sc.pulse) {
           await evalJs(cdp, sc.pulse);
         }
-        await wait(650);
+        await wait(700);
         const snap = await evalJs(cdp, 'window.__SB_PERF__.stopRecording();');
         results.viewports[vp.name][sc.id] = snap;
       }
+      // Verify touch input buffering at phone size (pointerdown during hit-pause flushes cleanly)
+      results.viewports[vp.name].touchInputBuffer = await evalJs(cdp, `(() => {
+        window.__SB_TEST__.startDemoMatch({ players: 2, populateBoard: false, seed: 311 });
+        const st0 = window.__SB_TEST__.getState();
+        const btnRight = document.getElementById('btnRight');
+        const btnRot = document.getElementById('btnRotate');
+        const evOpts = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', isPrimary: true };
+        if (btnRight) btnRight.dispatchEvent(new PointerEvent('pointerdown', evOpts));
+        if (btnRot) btnRot.dispatchEvent(new PointerEvent('pointerdown', evOpts));
+        const st1 = window.__SB_TEST__.getState();
+        return {
+          dpr: window.devicePixelRatio,
+          quality: window.__SB_PERF__.getSnapshot().effectiveQuality,
+          movedOrRotated: Boolean(st1 && st0 && (st1.activeX !== st0.activeX || st1.activeRot !== st0.activeRot)),
+        };
+      })()`);
     }
 
     const outPath = path.join(OUT_DIR, `perf_${LABEL}.json`);
@@ -260,6 +285,10 @@ async function run() {
         console.log(
           `  ${sc.label.padEnd(20)} | FPS: ${String(s.fps).padStart(5)} | avgFrame: ${String(s.avgFrameMs).padStart(6)}ms | worstFrame: ${String(s.worstFrameMs).padStart(6)}ms | avgWork: ${String(s.avgWorkMs).padStart(5)}ms | >50ms: ${String(s.longTasksOver50ms).padStart(2)} | peakPt: ${String(s.peakParticles).padStart(3)} | board: ${s.canvasSize}`
         );
+      }
+      const tb = results.viewports[vp.name].touchInputBuffer;
+      if (tb) {
+        console.log(`  Touch & Quality      | DPR: ${tb.dpr} | Effective Quality: ${tb.quality} | Instant Touch OK: ${tb.movedOrRotated}`);
       }
     }
     console.log(`\nSaved to: ${outPath}`);

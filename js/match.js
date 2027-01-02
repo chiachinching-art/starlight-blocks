@@ -970,7 +970,7 @@
         }
       }
       const pieceCoins = res.pieceCoins || 0;
-      totalCoins = lineCoins + pieceCoins;
+      totalCoins = player.ko ? 0 : (lineCoins + pieceCoins);
       if (totalCoins > 0) {
         player.coins += totalCoins;
         player.coinBounceTimer = 0.35;
@@ -1533,6 +1533,16 @@
     return { ok: true, fromId: sender.id, targetId: target.id, patched: !!patchRes.patched };
   }
 
+  function getDefaultCheerTarget(match, sender) {
+    const standing = getStandingPlayers(match);
+    if (!standing.length) return null;
+    if (sender && match && (match.isTeams || match.mode === 'coop_boss')) {
+      const partner = standing.find((p) => p.id !== sender.id && (match.mode === 'coop_boss' || (sender.teamId && p.teamId === sender.teamId)));
+      if (partner) return partner;
+    }
+    return standing[0];
+  }
+
   function tapSidelineCheer(match, senderId, targetId) {
     if (!match || match.status !== 'playing') return { ok: false, reason: 'not_playing' };
     const sender = getPlayer(match, senderId);
@@ -1546,7 +1556,8 @@
     if (!target || target.ko) {
       target = sender.cheerTargetId ? getPlayer(match, sender.cheerTargetId) : null;
     }
-    if (!target || target.ko) target = standing[0];
+    if (!target || target.ko) target = getDefaultCheerTarget(match, sender);
+    if (!target) return { ok: false, reason: 'no_target' };
     sender.cheerTargetId = target.id;
     sender.cheerSparkCount = (sender.cheerSparkCount || 0) + 1;
 
@@ -1559,7 +1570,10 @@
     target.petDanceTimer = Math.max(target.petDanceTimer || 0, 1.8);
     spawnSpellArc(match, sender.id, target.id, { icon: '💖', colour: '#ff85b3', label: 'Cheer Spark!' });
     triggerCheer(target, '💖 Cheer Spark!', { hop: true, duration: 2.2 });
-    const isCoopGift = match.mode === 'coop_boss';
+    const isTeammateTarget = match.mode === 'coop_boss'
+      || (match.isTeams && sender.teamId && target.teamId && sender.teamId === target.teamId);
+    // Help benefits (coins & Helper cube) ONLY ever go to teammates, NEVER to opponents!
+    const isCoopGift = match.mode === 'coop_boss' && isTeammateTarget;
     if (isCoopGift) {
       target.coins = (target.coins || 0) + 2;
       target.coinBounceTimer = 0.35;
@@ -1942,6 +1956,11 @@
                 const corner = match.rng() < 0.5 ? 'left' : 'right';
                 B.applySlimeSplatImpact(tp.board, true, corner);
               }
+              continue;
+            }
+            if (tp.board.rescueImmunityTimer > 0) continue;
+            if (tp.board.bubbleShield) {
+              consumeBubbleShield(match, tp, 'boss', { kind: 'boss_attack' });
               continue;
             }
             const qRows = (move.id === 'slime_drop' || move.id === 'crown_bounce' || move.id === 'blizzard_roar') ? 1 : rows;
@@ -2437,6 +2456,7 @@
     buyTrick,
     applyIncomingPower,
     tossTeammateHelper,
+    getDefaultCheerTarget,
     tapSidelineCheer,
     sendSupporterSticker,
     sendPetSticker,

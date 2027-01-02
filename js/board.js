@@ -119,9 +119,45 @@
     return C.BUFFER_ROWS - minOffY;
   }
 
+  function findBestHelperSpawnX(board) {
+    // Pick the lowest column (preferring gaps away from a towering centre) so 1x1 Helpers
+    // helpfully land over low spots and never auto-tower in the centre on an idle player!
+    let bestCol = 4;
+    let bestScore = Infinity;
+    for (let x = 0; x < C.COLS; x++) {
+      let colH = 0;
+      for (let y = 0; y < C.TOTAL_ROWS; y++) {
+        if (board.grid[y][x] !== 0) {
+          colH = C.TOTAL_ROWS - y;
+          break;
+        }
+      }
+      // Slight preference for columns adjacent to filled blocks (fills valleys nicely) while avoiding tall stacks
+      const leftH = x > 0 ? getColHeight(board, x - 1) : colH;
+      const rightH = x < C.COLS - 1 ? getColHeight(board, x + 1) : colH;
+      const valleyBonus = (leftH > colH && rightH > colH) ? -1.2 : ((leftH > colH || rightH > colH) ? -0.4 : 0);
+      // Tiny spread tie-breaker based on piecesPlaced so repeated helpers spread evenly on empty boards
+      const spreadTie = ((x + (board.piecesPlaced || 0) * 3) % C.COLS) * 0.01;
+      const score = colH + valleyBonus + spreadTie;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCol = x;
+      }
+    }
+    // H1 piece has local offset [1, 0], so x = bestCol - 1 places the block in bestCol
+    return bestCol - 1;
+  }
+
+  function getColHeight(board, x) {
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      if (board.grid[y][x] !== 0) return C.TOTAL_ROWS - y;
+    }
+    return 0;
+  }
+
   function spawnPieceOfType(board, type, initialRot) {
     const rot = ((initialRot || 0) % 4 + 4) % 4;
-    const x = 3;
+    const x = type === 'H1' ? findBestHelperSpawnX(board) : 3;
     const baseY = getSpawnY(type, rot);
     const tries = [baseY, baseY - 1, baseY - 2];
     for (let i = 0; i < tries.length; i++) {
@@ -131,9 +167,12 @@
         board.gravityTimer = 0;
         board.lockTimer = 0;
         board.lockResets = 0;
-        // Reset visual lean & rotate spring so new piece spawns crisp & column-accurate!
+        board.actedThisPiece = false;
+        // Reset visual lean, slide & rotate spring so new piece spawns crisp & column-accurate!
         board.moveLean = 0;
+        board.moveOffsetX = 0;
         board.rotSpring = 0;
+        board.rotPop = 0;
         return { spawned: true, toppedOut: false };
       }
     }
@@ -345,7 +384,9 @@
     board.active = candidate;
     if (dx !== 0) {
       resetLockIfAllowed(board);
+      board.actedThisPiece = true;
       board.moveLean = Math.max(-1, Math.min(1, dx > 0 ? 1 : -1));
+      board.moveOffsetX = Math.max(-1.4, Math.min(1.4, (board.moveOffsetX || 0) - dx));
     }
     if (dy > 0) board.gravityTimer = 0;
     return true;
@@ -368,8 +409,10 @@
       };
       if (canPlace(board, candidate)) {
         board.active = candidate;
+        board.actedThisPiece = true;
         board.rotSpring = 1.0;
         board.rotSpringDir = dir < 0 ? -1 : 1;
+        board.rotPop = 1.0;
         resetLockIfAllowed(board);
         return true;
       }
@@ -667,7 +710,7 @@
     let garbageLanded = 0;
     let allClear = false;
     let backToBack = false;
-    const pieceCoins = (!board.pureClassic && (board.piecesPlaced % (C.PIECES_PER_COIN || 2) === 0)) ? 1 : 0;
+    const pieceCoins = (!board.pureClassic && (board.actedThisPiece || linesCleared > 0) && (board.piecesPlaced % (C.PIECES_PER_COIN || 2) === 0)) ? 1 : 0;
 
     if (splicedRows.length > 0) {
       board.clearFlashTimer = C.CLEAR_FLASH_SEC;
@@ -893,6 +936,7 @@
 
   function hardDrop(board) {
     if (!board.active) return lockActivePiece(board);
+    board.actedThisPiece = true;
     const def = C.PIECES[board.active.type];
     const startCells = getActiveCells(board.active);
     const ghost = computeGhostPiece(board);
@@ -1415,13 +1459,20 @@
     const safeDt = Math.max(0, Math.min(0.1, dt || 0));
     board.elapsedSec += safeDt;
 
-    // Smoothly decay piece lean & rotation spring
+    // Smoothly decay piece slide, lean & rotation spring
+    if (Math.abs(board.moveOffsetX || 0) > 0.004) {
+      board.moveOffsetX *= Math.max(0, 1 - safeDt * 22);
+      if (Math.abs(board.moveOffsetX) < 0.008) board.moveOffsetX = 0;
+    }
     if (Math.abs(board.moveLean || 0) > 0.005) {
-      board.moveLean *= Math.max(0, 1 - safeDt * 14);
+      board.moveLean *= Math.max(0, 1 - safeDt * 10);
       if (Math.abs(board.moveLean) < 0.01) board.moveLean = 0;
     }
     if ((board.rotSpring || 0) > 0) {
-      board.rotSpring = Math.max(0, board.rotSpring - safeDt * 6.5);
+      board.rotSpring = Math.max(0, board.rotSpring - safeDt * 4.4);
+    }
+    if ((board.rotPop || 0) > 0) {
+      board.rotPop = Math.max(0, board.rotPop - safeDt * 6.5);
     }
     if ((board.lockGlowTimer || 0) > 0) board.lockGlowTimer = Math.max(0, board.lockGlowTimer - safeDt);
     if ((board.zoomPunchTimer || 0) > 0) board.zoomPunchTimer = Math.max(0, board.zoomPunchTimer - safeDt);
@@ -1640,7 +1691,10 @@
       while (board.gravityTimer >= interval) {
         board.gravityTimer -= interval;
         if (movePiece(board, 0, 1)) {
-          if (softDropHeld) board.score += 1;
+          if (softDropHeld) {
+            board.actedThisPiece = true;
+            board.score += 1;
+          }
         } else {
           break;
         }
@@ -1711,11 +1765,14 @@
 
   function applyGoldenDrop(board) {
     ensureNextQueue(board);
-    board.nextQueue.unshift('H1');
+    if (board.nextQueue[0] !== 'H1') {
+      board.nextQueue.unshift('H1');
+    }
     const stackH = getStackHeight(board);
     const landRow = Math.max(4, C.VISIBLE_ROWS - Math.max(2, stackH));
-    board.goldenDropFx = { timer: 0.98, maxTimer: 0.98, landCol: 4.5, landRow };
-    triggerGoldenRipple(board, 4.5, landRow);
+    const landCol = findBestHelperSpawnX(board) + 1;
+    board.goldenDropFx = { timer: 0.98, maxTimer: 0.98, landCol: Math.max(0.5, Math.min(C.COLS - 0.5, landCol)), landRow };
+    triggerGoldenRipple(board, landCol, landRow);
     triggerSkillImpactPunch(board, '#ffe04f', { hitStop: 0.05, jolt: 0.2 });
     return true;
   }

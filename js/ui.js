@@ -923,18 +923,33 @@
         : (match.mode === 'knockout_bo3' ? `📊 ${me.board.linesClearedTotal}L` : `⭐ ${me.starPoints}`);
       el('desktopSelfHearts').textContent = myHearts;
       el('desktopSelfStars').textContent = isCoop ? `⚔️ ${me.bossDamage || 0} dmg` : `⭐ ${me.starPoints}`;
+      function formatLines(n) {
+        const count = Math.max(0, Math.floor(n || 0));
+        return count === 1 ? '1 line' : `${count} lines`;
+      }
+
       const skillRows = me.board.skillLinesCleared || 0;
+      const totalRows = me.board.linesClearedTotal || 0;
+      const naturalRows = Math.max(0, totalRows - skillRows);
       el('desktopSelfLines').textContent = skillRows > 0
-        ? `${me.board.linesClearedTotal} lines (${skillRows} Skill)`
-        : `${me.board.linesClearedTotal} lines`;
+        ? `${formatLines(totalRows)} (${naturalRows} + ${skillRows}✨)`
+        : formatLines(totalRows);
 
       // Supporter overlay + 5-Tap Cheer Spark HUD
       el('supporterOverlay').classList.toggle('hidden', !me.isSupporter);
       if (me.isSupporter) {
-        const standing = M.getStandingPlayers(match);
-        const target = (me.cheerTargetId ? M.getPlayer(match, me.cheerTargetId) : null) || standing[0];
+        let target = me.cheerTargetId ? M.getPlayer(match, me.cheerTargetId) : null;
+        if (!target || target.ko) {
+          target = M.getDefaultCheerTarget ? M.getDefaultCheerTarget(match, me) : M.getStandingPlayers(match)[0];
+          if (target) me.cheerTargetId = target.id;
+        }
         const ctBtn = el('cheerTargetBtn');
-        if (ctBtn) ctBtn.textContent = target ? `📣 Cheering: ${target.name}` : '📣 Cheering: Family';
+        if (ctBtn) {
+          const isPartnerTarget = !!(target && match.isTeams && me.teamId && target.teamId === me.teamId);
+          ctBtn.textContent = target
+            ? `📣 Cheering: ${target.name}${isPartnerTarget ? ' (Partner)' : ''}`
+            : '📣 Cheering: Family';
+        }
         const spBtn = el('cheerSparkBtn');
         if (spBtn) {
           const cd = Math.ceil(me.supporterSparkCooldown || 0);
@@ -967,9 +982,11 @@
           if (!tr) continue;
           const cost = M.getTrickCost(match, tr.id);
           const canBuy = slot.cooldown <= 0 && me.coins >= cost && !me.ko && match.status === 'playing';
+          const activeBossName = (isCoop && match.boss && match.boss.name) ? match.boss.name : 'the Boss';
           const dispName = isCoop ? (tr.bossName || tr.name) : tr.name;
           const dispShort = isCoop ? (tr.bossShortName || tr.shortName) : tr.shortName;
-          const dispDesc = isCoop ? (tr.bossDesc || tr.desc) : tr.desc;
+          const rawDesc = isCoop ? (tr.bossDesc || tr.desc) : tr.desc;
+          const dispDesc = isCoop ? rawDesc.replace(/\bthe Boss\b/g, activeBossName) : rawDesc;
           const sig = `${tr.id}|${cost}|${canBuy ? 1 : 0}|${slot.cooldown > 0 ? 1 : 0}|${cost < tr.cost ? 1 : 0}|${dispShort}`;
           if (btn._lastSig !== sig) {
             btn._lastSig = sig;
@@ -1092,12 +1109,14 @@
         const atkPill = el('bossAttackPill');
         if (atkPill) {
           if (boss.telegraphTimer > 0) {
-            const moveName = (boss.nextMove && boss.nextMove.name) || 'Slime Drop!';
+            const moveName = (boss.nextMove && boss.nextMove.name) || 'Boss Attack!';
             const need = Math.max(1, boss.attackCounterNeed - boss.attackCounterProgress);
-            atkPill.textContent = `⚠️ ${moveName} Clear ${need}L!`;
+            atkPill.textContent = `⚠️ ${moveName} · ${need}L!`;
+            atkPill.title = `${moveName} Clear ${need} ${need === 1 ? 'line' : 'lines'} to counter!`;
             atkPill.classList.add('telegraphing');
           } else {
             atkPill.textContent = `⏳ Next: ${Math.ceil(boss.attackTimer)}s`;
+            atkPill.title = '';
             atkPill.classList.remove('telegraphing');
           }
         }
@@ -1158,7 +1177,7 @@
           entry.card.classList.toggle('hit-shake', (rv.hitShakeTimer || 0) > 0);
           entry.heartsEl.textContent = renderHearts(rv, match.mode);
           entry.pointsEl.textContent = match.mode === 'knockout_bo3'
-            ? `${rv.board.linesClearedTotal} lines`
+            ? (rv.board.linesClearedTotal === 1 ? '1 line' : `${rv.board.linesClearedTotal} lines`)
             : `⭐ ${rv.starPoints} · ${rv.board.linesClearedTotal}L`;
           entry.targetBadge.classList.toggle('hidden', !isTargeted);
           if (entry.crownBadge) {
@@ -1264,7 +1283,7 @@
       if (dlg && dlg.open) dlg.close();
     }
 
-    function openSettingsDialog(inMatch, isLiveMultiplayer, matchMode, pureClassic) {
+    function openSettingsDialog(inMatch, isLiveMultiplayer, matchMode, pureClassic, isTeams) {
       const dlg = el('settingsDialog');
       if (!dlg) return;
       el('settingsMatchActions').classList.toggle('hidden', !inMatch);
@@ -1277,9 +1296,13 @@
         if (isLiveMultiplayer) {
           pauseNote = matchMode === 'coop_boss'
             ? 'Live Co-op Boss room continues smoothly while you adjust comfort toggles.'
-            : 'Live Room Code match continues smoothly while you adjust comfort toggles.';
+            : (isTeams
+              ? 'Live 2v2 Teams room continues smoothly while you adjust comfort toggles.'
+              : 'Live Room Code match continues smoothly while you adjust comfort toggles.');
         } else if (matchMode === 'coop_boss') {
           pauseNote = 'Co-op Boss match paused — take your time!';
+        } else if (isTeams) {
+          pauseNote = '2v2 Teams match paused — take your time!';
         } else if (pureClassic) {
           pauseNote = 'Pure Classic match paused — take your time!';
         } else {
@@ -1384,11 +1407,18 @@
         const aw = awards[p.id];
         const row = document.createElement('div');
         row.className = `standing-row${idx === 0 ? ' winner' : ''}`;
+        const totL = p.board.linesClearedTotal || 0;
+        const skL = p.board.skillLinesCleared || 0;
+        const natL = Math.max(0, totL - skL);
+        const lineStatCompact = skL > 0 ? `${totL}L (${natL}+${skL}✨)` : `${totL}L`;
+        const lineStatWords = skL > 0
+          ? `${totL === 1 ? '1 line' : `${totL} lines`} (${natL} + ${skL}✨)`
+          : (totL === 1 ? '1 line' : `${totL} lines`);
         const stat = match.mode === 'coop_boss'
-          ? `⚔️ ${p.bossDamage || 0} dmg · 💛 ${p.rescuesUsed || 0} · ${p.board.linesClearedTotal}L`
+          ? `⚔️ ${p.bossDamage || 0} dmg · 💛 ${p.rescuesUsed || 0} · ${lineStatCompact}`
           : (match.mode === 'knockout_bo3'
-            ? `👑 ${p.crowns} · ${p.board.linesClearedTotal} lines`
-            : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${p.board.linesClearedTotal}L`);
+            ? `👑 ${p.crowns} · ${lineStatWords}`
+            : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${lineStatCompact}`);
         const leftWrap = document.createElement('div');
         leftWrap.className = 'standing-left';
         const leftSpan = document.createElement('span');
