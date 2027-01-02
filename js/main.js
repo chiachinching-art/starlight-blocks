@@ -483,7 +483,7 @@
         name: b.name,
         petId: b.petId,
         difficulty: b.difficulty,
-        skills: C.DEFAULT_SKILLS.slice(),
+        skills: Bot.pickBotSkills ? Bot.pickBotSkills(b.difficulty, i, Math.random) : C.DEFAULT_SKILLS.slice(),
         isBot: true,
       });
     }

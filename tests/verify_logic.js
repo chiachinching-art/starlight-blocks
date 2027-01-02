@@ -1907,6 +1907,121 @@ test('Task 1: Zero positive shadowBlur in renderer.js, dynamic skill tooltip, ac
 });
 
 // ============================================================================
+// Task 2 (v2.9): Smart All-10-Skills Bot Loadouts & Tactical Triggers
+// ============================================================================
+test('Task 2: Bot.pickBotSkills covers all 10 skills with valid distinct pairs', () => {
+  const C = require('../js/constants.js');
+  const Bot = require('../js/bot.js');
+  assertEqual(typeof Bot.pickBotSkills, 'function', 'Bot.pickBotSkills is exported');
+
+  const seen = new Set();
+  const diffs = ['kid', 'family', 'pro'];
+  let seed = 101;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (let d = 0; d < diffs.length; d++) {
+    for (let s = 0; s < 12; s++) {
+      const pair = Bot.pickBotSkills(diffs[d], s, rng);
+      assert(Array.isArray(pair) && pair.length === 2, 'pickBotSkills returns a 2-skill pair');
+      assert(pair[0] !== pair[1], 'pickBotSkills returns 2 distinct skills');
+      assert(C.SKILLS[pair[0]] && C.SKILLS[pair[1]], `pickBotSkills returns valid skill IDs: ${pair.join(',')}`);
+      seen.add(pair[0]);
+      seen.add(pair[1]);
+    }
+  }
+  const allSkillIds = Object.keys(C.SKILLS);
+  for (const sid of allSkillIds) {
+    assert(seen.has(sid), `Bot skill pools cover skill ${sid}`);
+  }
+});
+
+test('Task 2: Bot uses discounted trick cost, tactical paintbrush/beam waits, and aims BOMB at tallest column', () => {
+  const C = require('../js/constants.js');
+  const M = require('../js/match.js');
+  const Bot = require('../js/bot.js');
+
+  // 1. Lucky Mystery Tricks discount: bot with 2 coins buys a 3-coin trick discounted to 1 coin
+  const m1 = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'Human', petId: 'sparky', difficulty: 'family', skills: ['star_sweep', 'golden_drop'] },
+      { id: 'b1', name: 'Pip', petId: 'bloop', difficulty: 'pro', skills: ['bubble_shield', 'magic_paintbrush'], isBot: true },
+    ],
+    seed: 2920,
+  });
+  m1.countdownTimer = 0;
+  m1.status = 'playing';
+  m1.activePartyEvent = { id: 'lucky_tricks', timer: 15, maxTimer: 15 };
+  const b1 = M.getPlayer(m1, 'b1');
+  b1.coins = 2; // less than base 3 cost, enough for discounted 1 cost
+  b1.trickSlots[0] = { trickId: 'giggle_twist', cooldown: 0 };
+  b1.trickSlots[1] = { trickId: 'mirror_flip', cooldown: 0 };
+  const botCtrl1 = Bot.createBotController('b1', 'pro');
+  botCtrl1.powerTimer = 0.01;
+  botCtrl1.pauseTimer = 10; // only test powers
+  Bot.stepBot(botCtrl1, m1, 0.05);
+  assertEqual(b1.coins, 1, 'Bot buys discounted 3->1 coin trick during Lucky Mystery Tricks');
+  assertEqual(b1.skillCooldowns[1], 0, 'Bot did not waste Magic Paintbrush on empty board with no trapped holes');
+
+  // 2. Rainbow Beam waits for stack height >= 5
+  const m2 = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'Human', petId: 'sparky', difficulty: 'family' },
+      { id: 'b1', name: 'Clover', petId: 'mocha', difficulty: 'pro', skills: ['rainbow_beam', 'bubble_shield'], isBot: true },
+    ],
+    seed: 2921,
+  });
+  m2.countdownTimer = 0;
+  m2.status = 'playing';
+  const b2 = M.getPlayer(m2, 'b1');
+  b2.coins = 0;
+  // Stack height 3 -> should NOT fire rainbow_beam
+  for (let r = 0; r < 3; r++) b2.board.grid[C.TOTAL_ROWS - 1 - r][4] = 2;
+  const botCtrl2 = Bot.createBotController('b1', 'pro');
+  botCtrl2.powerTimer = 0.01;
+  botCtrl2.pauseTimer = 10;
+  Bot.stepBot(botCtrl2, m2, 0.05);
+  assertEqual(b2.skillCooldowns[0], 0, 'Bot waits on Rainbow Beam when stack height < 5');
+  // Raise to height 5 -> SHOULD fire rainbow_beam
+  b2.board.grid[C.TOTAL_ROWS - 4][4] = 2;
+  b2.board.grid[C.TOTAL_ROWS - 5][4] = 2;
+  botCtrl2.powerTimer = 0.01;
+  Bot.stepBot(botCtrl2, m2, 0.05);
+  assert(b2.skillCooldowns[0] > 0, 'Bot fires Rainbow Beam once stack height >= 5');
+
+  // 3. BOMB piece aiming: bot aims BOMB at the tallest/densest column (col 7), not empty cols
+  const m3 = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'Human', petId: 'sparky', difficulty: 'family' },
+      { id: 'b1', name: 'Bramble', petId: 'rexy', difficulty: 'pro', skills: ['spark_bomb', 'golden_drop'], isBot: true },
+    ],
+    seed: 2922,
+  });
+  m3.countdownTimer = 0;
+  m3.status = 'playing';
+  const b3 = M.getPlayer(m3, 'b1');
+  // Build a tall messy stack centred around column 7 (rows bottom-1 to bottom-6)
+  for (let y = C.TOTAL_ROWS - 1; y >= C.TOTAL_ROWS - 6; y--) {
+    b3.board.grid[y][7] = 3;
+    if (y >= C.TOTAL_ROWS - 4) {
+      b3.board.grid[y][6] = 2;
+      b3.board.grid[y][8] = 2;
+    }
+  }
+  b3.board.active = { type: 'BOMB', rot: 0, x: 4, y: C.BUFFER_ROWS };
+  const botCtrl3 = Bot.createBotController('b1', 'pro');
+  botCtrl3.pauseTimer = 0;
+  botCtrl3.actionTimer = 0;
+  Bot.stepBot(botCtrl3, m3, 0.05);
+  assert(botCtrl3.plan && botCtrl3.plan.x >= 6 && botCtrl3.plan.x <= 8,
+    `Bot aims BOMB at tall/dense cluster (col 6..8), got col ${botCtrl3.plan ? botCtrl3.plan.x : 'null'}`);
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

@@ -25,6 +25,59 @@
     pro: { actionInterval: 0.13, piecePause: 0.35, mistakeRate: 0.04, powerInterval: 4.2, hardDropChance: 0.85 },
   };
 
+  // Curated personality-matched 2-skill pairs covering all 10 Skills across Kid / Family / Pro bots
+  const BOT_SKILL_POOLS = {
+    kid: [
+      ['bubble_shield', 'golden_drop'],
+      ['magic_paintbrush', 'star_sweep'],
+      ['golden_drop', 'rainbow_beam'],
+      ['bubble_shield', 'spark_bomb'],
+      ['magic_paintbrush', 'golden_drop'],
+    ],
+    family: [
+      ['spark_bomb', 'slime_splat'],
+      ['magic_paintbrush', 'frost_lock'],
+      ['rainbow_beam', 'dragon_blast'],
+      ['bubble_shield', 'thunder_zap'],
+      ['star_sweep', 'slime_splat'],
+      ['golden_drop', 'frost_lock'],
+    ],
+    pro: [
+      ['spark_bomb', 'thunder_zap'],
+      ['star_sweep', 'dragon_blast'],
+      ['rainbow_beam', 'frost_lock'],
+      ['magic_paintbrush', 'slime_splat'],
+      ['bubble_shield', 'dragon_blast'],
+      ['spark_bomb', 'frost_lock'],
+    ],
+  };
+
+  function pickBotSkills(difficulty, seatIndex, rng) {
+    const pool = BOT_SKILL_POOLS[difficulty] || BOT_SKILL_POOLS.family;
+    const r = typeof rng === 'function' ? rng() : Math.random();
+    const baseIdx = Math.abs(Math.floor((seatIndex || 0) + Math.floor(r * pool.length))) % pool.length;
+    const pair = pool[baseIdx];
+    const valid = pair.filter((id) => C.SKILLS && C.SKILLS[id]);
+    if (valid.length === 2 && valid[0] !== valid[1]) return valid.slice();
+    return C.DEFAULT_SKILLS.slice();
+  }
+
+  function countBottomTrappedHoles(board, rowCount) {
+    let holes = 0;
+    const startY = Math.max(C.BUFFER_ROWS, C.TOTAL_ROWS - (rowCount || 4));
+    for (let x = 0; x < C.COLS; x++) {
+      let hasAbove = false;
+      for (let y = C.BUFFER_ROWS; y < C.TOTAL_ROWS; y++) {
+        if (board.grid[y][x] !== 0) {
+          hasAbove = true;
+        } else if (hasAbove && y >= startY) {
+          holes++;
+        }
+      }
+    }
+    return holes;
+  }
+
   function createBotController(playerId, difficulty) {
     const diff = BOT_TUNING[difficulty] ? difficulty : 'family';
     return {
@@ -81,6 +134,41 @@
   function choosePlacement(board, difficulty, rng) {
     if (!board.active) return null;
     const type = board.active.type;
+    // Aimable Spark Bomb: score each landing column by cross-blast impact (landing row + 3 blocks down) + height relief
+    if (type === 'BOMB') {
+      const bombCandidates = [];
+      for (let x = 0; x < C.COLS; x++) {
+        const piece = { type, rot: 0, x, y: board.active.y };
+        if (!B.canPlace(board, piece)) continue;
+        while (B.canPlace(board, { type, rot: 0, x, y: piece.y + 1 })) {
+          piece.y++;
+        }
+        const ly = piece.y;
+        let rowBlocks = 0;
+        for (let cx = 0; cx < C.COLS; cx++) {
+          if (board.grid[ly] && board.grid[ly][cx] !== 0) rowBlocks++;
+        }
+        let colDownBlocks = 0;
+        let slimeBonus = 0;
+        for (let dy = 1; dy <= 3; dy++) {
+          const ny = ly + dy;
+          if (ny < C.TOTAL_ROWS && board.grid[ny][x] !== 0) {
+            colDownBlocks++;
+            if (board.slimeGrid && board.slimeGrid[ny] && board.slimeGrid[ny][x]) slimeBonus += 1.5;
+          }
+        }
+        const colHeight = Math.max(0, C.TOTAL_ROWS - 1 - ly);
+        const score = colHeight * 2.8 + colDownBlocks * 3.5 + rowBlocks * 1.4 + slimeBonus;
+        bombCandidates.push({ rot: 0, x, score });
+      }
+      if (!bombCandidates.length) return null;
+      bombCandidates.sort((a, b) => b.score - a.score);
+      const tuning = BOT_TUNING[difficulty] || BOT_TUNING.family;
+      if (bombCandidates.length > 2 && rng() < tuning.mistakeRate * 0.5) {
+        return bombCandidates[1];
+      }
+      return bombCandidates[0];
+    }
     const maxRots = (type === 'O' || type === 'H1') ? 1 : (type === 'I' || type === 'S' || type === 'Z' ? 2 : 4);
     const candidates = [];
 
@@ -118,21 +206,27 @@
 
   function tryBotPowers(bot, match, player) {
     if (match.pureClassic || player.ko) return;
-    // Check ready (0s cooldown) skills first
+    const stackH = B.getStackHeight(player.board);
+    // Check ready (0s cooldown) skills first with smart tactical triggers
     for (let i = 0; i < 2; i++) {
       const sk = C.SKILLS[player.skills[i]];
       if (!sk || sk.passive || player.skillCooldowns[i] > 0) continue;
-      if (sk.id === 'star_sweep' && B.getStackHeight(player.board) < 6) continue;
+      if (sk.id === 'star_sweep' && stackH < 6) continue;
+      if (sk.id === 'rainbow_beam' && stackH < 5) continue;
+      if (sk.id === 'spark_bomb' && stackH < 4) continue;
+      if (sk.id === 'magic_paintbrush' && countBottomTrappedHoles(player.board, 4) < 1) continue;
       M.useSkill(match, player.id, i);
       return;
     }
-    // Check affordable tricks
+    // Check affordable tricks (respecting Lucky Mystery Tricks -2 coin discount!)
     for (let s = 0; s < player.trickSlots.length; s++) {
       const slot = player.trickSlots[s];
       if (!slot || slot.cooldown > 0) continue;
       const trick = C.TRICKS[slot.trickId];
-      if (!trick || player.coins < trick.cost) continue;
-      if (trick.id === 'magnet_fix' && B.getStackHeight(player.board) < 4) continue;
+      if (!trick) continue;
+      const cost = M.getTrickCost ? M.getTrickCost(match, trick.id) : trick.cost;
+      if (player.coins < cost) continue;
+      if (trick.id === 'magnet_fix' && stackH < 4) continue;
       M.buyTrick(match, player.id, s);
       return;
     }
@@ -213,6 +307,7 @@
 
   return {
     createBotController,
+    pickBotSkills,
     stepBot,
   };
 });

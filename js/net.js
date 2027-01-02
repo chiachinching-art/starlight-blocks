@@ -368,11 +368,18 @@
         if (state.seats.length >= MAX_PLAYERS || state.phase === 'match') return false;
         const pets = Object.keys(C.PETS);
         const id = `bot_${++botSeq}`;
+        const botApi = typeof window !== 'undefined'
+          ? window.StarlightBlocksBot
+          : (typeof require === 'function' ? require('./bot.js') : null);
+        const pickedSkills = botApi && typeof botApi.pickBotSkills === 'function'
+          ? botApi.pickBotSkills(difficulty || 'family', state.seats.length, Math.random)
+          : C.DEFAULT_SKILLS.slice();
         const seat = sanitizeProfile({
           id,
           name: C.BOT_NAMES[(botSeq - 1) % C.BOT_NAMES.length],
           petId: petId || pets[state.seats.length % pets.length],
           difficulty: difficulty || 'family',
+          skills: pickedSkills,
           isBot: true,
         }, id);
         state.seats.push(seat);
