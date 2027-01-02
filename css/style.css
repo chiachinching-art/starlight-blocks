@@ -2967,31 +2967,141 @@ input {
   animation: devPinShake 0.34s ease;
 }
 
-.dev-drawer {
-  position: fixed;
-  left: 8px;
-  right: 8px;
-  bottom: 8px;
-  z-index: 80;
-  max-block-size: 62dvh;
+.skill-lab-panel {
+  order: 5;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
+  max-block-size: 38dvh;
+  min-block-size: 0;
+  margin-top: 4px;
   border: 3px solid var(--outline);
-  border-radius: 18px;
+  border-radius: 16px;
   background: linear-gradient(180deg, #fffdf4 0%, #f6e4bc 100%);
-  box-shadow: 0 12px 30px rgba(42, 20, 8, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 18px rgba(42, 20, 8, 0.3), inset 0 2px 0 rgba(255, 255, 255, 0.85);
   overflow: hidden;
 }
 
-.dev-drawer-head {
+.lab-panel-head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
-  border-bottom: 2px solid rgba(76, 43, 26, 0.22);
+  padding: 6px 10px;
+  border-bottom: 2px solid rgba(76, 43, 26, 0.2);
   background: linear-gradient(180deg, #fff5d1 0%, #f4dc9e 100%);
+}
+
+.lab-top-btn {
+  background: linear-gradient(180deg, #fffdf4 0%, #f4dfa8 100%);
+  color: var(--outline);
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.lab-mobile-switch {
+  order: 4;
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  padding: 4px 2px 2px;
+}
+
+.lab-mode-btn {
+  flex: 1 1 0;
+  padding: 6px 10px;
+  border: 2.5px solid var(--outline);
+  border-radius: 12px;
+  background: rgba(255, 250, 232, 0.92);
+  box-shadow: 0 2px 0 var(--outline);
+  font-size: 12px;
+  font-weight: 900;
+  color: #7b4e2d;
+  cursor: pointer;
+}
+
+.lab-mode-btn.active {
+  background: linear-gradient(180deg, #ffe770 0%, #f7b727 100%);
+  color: var(--outline);
+}
+
+.lab-quick-bar {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 7px 8px;
+  border-top: 2px solid rgba(76, 43, 26, 0.2);
+  background: linear-gradient(180deg, #fff5d6 0%, #f3d999 100%);
+}
+
+.lab-quick-btn {
+  padding: 6px 4px;
+  border: 2px solid var(--outline);
+  border-radius: 10px;
+  background: #fffdf5;
+  box-shadow: 0 2px 0 var(--outline);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--outline);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lab-quick-btn:active {
+  transform: translateY(1px);
+}
+
+.dev-action-btn.lab-just-fired {
+  background: linear-gradient(180deg, #ffe770 0%, #f7b727 100%) !important;
+  transform: scale(0.98);
+}
+
+/* Skill Lab Mode: hide normal match clutter so only your board + Skill Lab show */
+.match-view.mode-skill-lab #matchClockPill,
+.match-view.mode-skill-lab #petStickerToggleBtn,
+.match-view.mode-skill-lab #matchPauseBtn,
+.match-view.mode-skill-lab #targetStrategyBtn,
+.match-view.mode-skill-lab #rivalBand,
+.match-view.mode-skill-lab #bossBanner,
+.match-view.mode-skill-lab #actionStrip,
+.match-view.mode-skill-lab #skillButtonsRow,
+.match-view.mode-skill-lab #desktopSelfCard,
+.match-view.mode-skill-lab .portrait-self-pills {
+  display: none !important;
+}
+
+.arena-layout.mode-skill-lab {
+  padding-top: 2px;
+}
+
+.arena-layout.mode-skill-lab .board-stage {
+  order: 2;
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+
+/* Mobile Portrait Skill Lab: toggle cleanly between Effects Panel and Play Controls */
+@media (max-width: 899px) {
+  .arena-layout.mode-skill-lab[data-lab-mobile="effects"] #thumbArc {
+    display: none !important;
+  }
+
+  .arena-layout.mode-skill-lab[data-lab-mobile="play"] #skillLabPanel {
+    display: none !important;
+  }
+
+  .arena-layout.mode-skill-lab[data-lab-mobile="play"] #thumbArc {
+    order: 5;
+    margin-top: 4px;
+  }
+
+  .arena-layout.mode-skill-lab .lab-panel-head {
+    display: none;
+  }
 }
 
 .dev-drawer-title-wrap {
@@ -3213,12 +3323,38 @@ input {
     font-size: 11.5px;
   }
 
-  .dev-drawer {
-    left: auto;
-    right: 14px;
-    top: 50px;
-    bottom: auto;
-    inline-size: 350px;
+  .lab-mobile-switch {
+    display: none !important;
+  }
+
+  .arena-layout.mode-skill-lab {
+    grid-template-columns: 224px 1fr 346px;
+    grid-template-areas: "left centre rivals";
+    gap: 14px;
+  }
+
+  .arena-layout.mode-skill-lab .skill-lab-panel {
+    grid-area: rivals;
+    order: 0;
+    margin-top: 0;
     max-block-size: calc(100dvh - 64px);
+    block-size: 100%;
+    align-self: stretch;
+  }
+
+  .arena-layout.mode-skill-lab .desktop-left-panel {
+    padding-top: 0;
+    justify-content: center;
+  }
+
+  .arena-layout.mode-skill-lab .powers-only-key {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1140px) {
+  .arena-layout.mode-skill-lab {
+    grid-template-columns: 196px 1fr 300px;
+    gap: 10px;
   }
 }
