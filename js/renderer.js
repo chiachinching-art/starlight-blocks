@@ -863,6 +863,37 @@
             ctx.stroke();
             ctx.setLineDash([]);
           }
+          // v3.2 Slime Puddle: bouncy translucent turquoise jelly bumper blocking empty cell for 2 drops (Kid: 1)!
+          const slimeDrops = (board.slimeGrid && board.slimeGrid[gyIdx]) ? board.slimeGrid[gyIdx][x] : 0;
+          if (slimeDrops > 0) {
+            const sx = gx + x * cell + (sc ? sc.slideX : 0);
+            const sy = gy + vy * cell + sweepDropPx + dropY + garbageRisePx + (sc ? sc.rippleY : 0);
+            const jiggle = Math.sin(timeSec * 7 + x * 1.3 + vy * 0.9) * 1.2;
+            ctx.save();
+            ctx.fillStyle = 'rgba(77, 230, 200, 0.78)';
+            ctx.strokeStyle = OUTLINE;
+            ctx.lineWidth = 1.8;
+            roundRectPath(ctx, sx + 1.5, sy + 2 + jiggle * 0.4, cell - 3, cell - 3.5 - jiggle * 0.3, Math.max(5, cell * 0.34));
+            ctx.fill();
+            ctx.stroke();
+            // Glossy inner highlight
+            ctx.fillStyle = 'rgba(235, 255, 250, 0.82)';
+            ctx.beginPath();
+            ctx.ellipse(sx + cell * 0.34, sy + cell * 0.28 + jiggle * 0.25, cell * 0.16, cell * 0.09, -0.3, 0, Math.PI * 2);
+            ctx.fill();
+            // Crisp drop-countdown badge ("2" or "1")
+            if (cell >= 12) {
+              ctx.font = `900 ${Math.max(9, Math.round(cell * 0.48))}px "Nunito", sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.lineWidth = 2.4;
+              ctx.strokeStyle = OUTLINE;
+              ctx.strokeText(String(slimeDrops), sx + cell * 0.52, sy + cell * 0.56);
+              ctx.fillStyle = '#fffbe0';
+              ctx.fillText(String(slimeDrops), sx + cell * 0.52, sy + cell * 0.56);
+            }
+            ctx.restore();
+          }
           continue;
         }
         const style = C.CODE_TO_STYLE[code] || C.GARBAGE_STYLE;
@@ -947,29 +978,6 @@
           ctx.stroke();
           drawStar(ctx, bx + cell * 0.72, by + cell * 0.28, 3.2, 1.3, 4);
           ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.restore();
-        }
-        // v2.8 Slime Splat: Jiggly sticky turquoise slime coat on blocks taking 2 line clears!
-        if (board.slimeGrid && board.slimeGrid[gyIdx] && board.slimeGrid[gyIdx][x]) {
-          const jiggle = Math.sin(timeSec * 8 + x * 1.4 + vy * 0.9) * 1.2;
-          ctx.save();
-          ctx.fillStyle = 'rgba(77, 230, 200, 0.86)';
-          ctx.strokeStyle = OUTLINE;
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(bx + 2, by + cell * 0.45);
-          ctx.quadraticCurveTo(bx + cell * 0.5, by - 1.5 + jiggle, bx + cell - 2, by + cell * 0.45);
-          ctx.lineTo(bx + cell - 2, by + cell * 0.72 + jiggle * 0.5);
-          ctx.quadraticCurveTo(bx + cell * 0.74, by + cell + 1.5, bx + cell * 0.52, by + cell * 0.68);
-          ctx.quadraticCurveTo(bx + cell * 0.28, by + cell + 1.2, bx + 2, by + cell * 0.72 - jiggle * 0.5);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Glossy jelly highlight dot
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.beginPath();
-          ctx.ellipse(bx + cell * 0.34, by + cell * 0.28 + jiggle * 0.3, cell * 0.14, cell * 0.08, -0.35, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -1782,40 +1790,41 @@
       ctx.restore();
     }
 
-    // 9. Rainbow Beam: Chunky prism star (~3.6 blocks!) flares above tallest column & fires thick multi-coloured beam; blocks glow white-hot, rattle & pop top-to-bottom!
+    // 9. Rainbow Beam (v3.2 Top-Shave): Sweeps a thick horizontal rainbow laser across the top 2 occupied rows!
     if (board.rainbowBeamFx && board.rainbowBeamFx.timer > 0 && board.rainbowBeamFx.timer <= board.rainbowBeamFx.maxTimer) {
       const fx = board.rainbowBeamFx;
       const life = fx.timer / fx.maxTimer; // 1 -> 0
       const prog = 1 - life; // 0 -> 1
-      const bx = gx + fx.col * cell;
-      const bw = cell;
+      const rows = (fx.rows && fx.rows.length) ? fx.rows : [C.VISIBLE_ROWS - 2, C.VISIBLE_ROWS - 1];
+      const topRow = Math.min.apply(null, rows);
+      const bandRows = Math.max(1, rows.length);
+      const by0 = gy + topRow * cell;
+      const bandH = bandRows * cell;
       ctx.save();
       ctx.globalAlpha = Math.min(1, life * 1.5);
-      // Thick multi-coloured rainbow beam (wider than 1 column for bold spectacle, zero shadowBlur!)
-      if (prog >= 0.10) {
-        const beamP = Math.min(1, (prog - 0.10) / 0.24);
-        const beamH = Math.min(gridH, gridH * beamP);
-        const beamW = bw * 1.32;
-        const beamX = bx - (beamW - bw) * 0.5;
-        const rGrad = ctx.createLinearGradient(beamX, gy, beamX + beamW, gy);
+      // Thick horizontal multi-coloured rainbow beam sweeping left-to-right across the top 2 peak rows!
+      if (prog >= 0.08) {
+        const beamP = Math.min(1, (prog - 0.08) / 0.26);
+        const beamW = gridW * beamP;
+        const rGrad = ctx.createLinearGradient(gx, by0, gx, by0 + bandH);
         rGrad.addColorStop(0, '#ff6b9d');
-        rGrad.addColorStop(0.22, '#ffd94a');
-        rGrad.addColorStop(0.48, '#6ce077');
-        rGrad.addColorStop(0.74, '#4fd2ff');
+        rGrad.addColorStop(0.24, '#ffd94a');
+        rGrad.addColorStop(0.5, '#6ce077');
+        rGrad.addColorStop(0.76, '#4fd2ff');
         rGrad.addColorStop(1, '#c27dff');
         ctx.fillStyle = rGrad;
-        ctx.fillRect(beamX, gy + cell * 1.2, beamW, Math.max(0, beamH - cell * 1.2));
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-        ctx.fillRect(bx + bw * 0.28, gy + cell * 1.2, bw * 0.44, Math.max(0, beamH - cell * 1.2));
+        ctx.fillRect(gx, by0 - cell * 0.08, beamW, bandH + cell * 0.16);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.fillRect(gx, by0 + bandH * 0.3, beamW, bandH * 0.4);
       }
-      // Chunky flaring prism star + wand (~3.6 blocks!) above tallest column
-      const prismCx = bx + bw / 2;
-      const prismCy = gy + cell * 1.65;
-      const flareScale = prog < 0.2 ? (0.7 + (prog / 0.2) * 0.55) : (1.1 + Math.sin(prog * 22) * 0.12);
+      // Flaring prism star + wand at the left edge of the swept band
+      const prismCx = gx + cell * 1.1;
+      const prismCy = by0 + bandH * 0.5;
+      const flareScale = prog < 0.2 ? (0.7 + (prog / 0.2) * 0.55) : (1.05 + Math.sin(prog * 22) * 0.12);
       ctx.save();
       ctx.translate(prismCx, prismCy);
       ctx.scale(flareScale, flareScale);
-      drawStar(ctx, 0, 0, cell * 1.45, cell * 0.62, 6);
+      drawStar(ctx, 0, 0, cell * 1.35, cell * 0.58, 6);
       ctx.fillStyle = '#fffbe0';
       ctx.fill();
       ctx.lineWidth = 2.4;
@@ -1823,27 +1832,30 @@
       ctx.stroke();
       const wandImg = assets && assets.fx_rainbow_wand;
       if (wandImg) {
-        const ws = cell * 3.4;
+        const ws = cell * 3.1;
         ctx.rotate(Math.sin(prog * 14) * 0.16);
         ctx.drawImage(wandImg, -ws / 2, -ws / 2, ws, ws);
       }
       ctx.restore();
-      // Up to 4 blocks glow white-hot, rattle rapidly, then pop top-to-bottom into rainbow confetti!
+      // Peak blocks glow white-hot, rattle, then pop left-to-right into rainbow sparkles!
       const zb = fx.zappedBlocks || [];
       for (let i = 0; i < zb.length; i++) {
         const item = zb[i];
-        const rattleStart = 0.08 + i * 0.13;
-        const popStart = rattleStart + 0.16;
-        const cx0 = bx + bw * 0.5;
-        const cy0 = gy + (item.row + 0.5) * cell;
+        const colIdx = item.col != null ? item.col : 0;
+        const rattleStart = 0.06 + (colIdx / C.COLS) * 0.22;
+        const popStart = rattleStart + 0.14;
+        const ix = gx + colIdx * cell;
+        const iy = gy + item.row * cell;
+        const cx0 = ix + cell * 0.5;
+        const cy0 = iy + cell * 0.5;
         if (prog < popStart) {
-          const rat = prog >= rattleStart ? Math.sin(prog * 85 + i * 3) * 3.6 : 0;
+          const rat = prog >= rattleStart ? Math.sin(prog * 85 + i * 3) * 3.2 : 0;
           const st = C.CODE_TO_STYLE[item.code] || C.GARBAGE_STYLE;
-          drawBlock(ctx, bx + rat, gy + item.row * cell, cell, st, { assets });
+          drawBlock(ctx, ix + rat, iy, cell, st, { assets });
           if (prog >= rattleStart) {
             ctx.save();
             ctx.globalAlpha = 0.78;
-            roundRectPath(ctx, bx + rat + 1, gy + item.row * cell + 1, cell - 2, cell - 2, 4);
+            roundRectPath(ctx, ix + rat + 1, iy + 1, cell - 2, cell - 2, 4);
             ctx.fillStyle = '#ffffff';
             ctx.fill();
             ctx.restore();
@@ -1854,22 +1866,22 @@
             ctx.save();
             ctx.globalAlpha = Math.max(0, 1 - localP);
             ctx.beginPath();
-            ctx.arc(cx0, cy0, cell * (0.35 + localP * 1.35), 0, Math.PI * 2);
+            ctx.arc(cx0, cy0, cell * (0.32 + localP * 1.2), 0, Math.PI * 2);
             ctx.strokeStyle = RAINBOW_PALETTE[i % RAINBOW_PALETTE.length];
-            ctx.lineWidth = 3.5 * (1 - localP * 0.5);
+            ctx.lineWidth = 3.2 * (1 - localP * 0.5);
             ctx.stroke();
-            const confCount = currentQuality === 'low' ? 4 : 7;
+            const confCount = currentQuality === 'low' ? 3 : 6;
             for (let s = 0; s < confCount; s++) {
               const a = (s * Math.PI * 2) / confCount + localP * 2.8;
-              const d = cell * (0.25 + localP * 1.65);
+              const d = cell * (0.22 + localP * 1.45);
               const px = cx0 + Math.cos(a) * d;
-              const py = cy0 + Math.sin(a) * d - localP * 8;
+              const py = cy0 + Math.sin(a) * d - localP * 7;
               ctx.fillStyle = RAINBOW_PALETTE[(i + s) % RAINBOW_PALETTE.length];
               if (s % 2 === 0) {
-                drawStar(ctx, px, py, 5.8 * (1 - localP * 0.3), 2.3, 4);
+                drawStar(ctx, px, py, 5.2 * (1 - localP * 0.3), 2.1, 4);
                 ctx.fill();
               } else {
-                ctx.fillRect(px - 4, py - 2.2, 8, 4.4);
+                ctx.fillRect(px - 3.5, py - 2, 7, 4);
               }
             }
             ctx.restore();

@@ -1,14 +1,14 @@
-# Handoff — Starlight Blocks (`v3.1`)
+# Handoff — Starlight Blocks (`v3.2`)
 
 - **Current Branch:** `main` (published live to GitHub Pages)
 - **Live Public URL:** `https://chiachinching-art.github.io/starlight-blocks/` (GitHub Pages from `main`, completely separate from Starlight Meadows)
 - **GitHub Repository:** `https://github.com/chiachinching-art/starlight-blocks`
-- **Design Documents:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md` · Skill Lab: `docs/superpowers/specs/2027-01-02-skill-lab-design.md`
+- **Design Documents:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md` · Skill Lab: `docs/superpowers/specs/2027-01-02-skill-lab-design.md` · v3.2 Skill Balance: `docs/superpowers/specs/2027-01-02-skill-balance-v32-design.md`
 - **Master Build Plan (`v2.9 → v3.0`):** `docs/superpowers/plans/2027-01-02-master-oneshot-v29-to-v30.md`
 - **Live Game Brief (Google Doc for Gemini Notebook):** [Starlight Blocks — Live Game Brief](https://docs.google.com/document/d/1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4/edit) (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`)
 - **Game Review & Future Ideas (Google Doc):** [Starlight Blocks — Game Review & Future Ideas](https://docs.google.com/document/d/1ijQVQneJP3EjP7fUWzSCtpY1SN9At5uG-4d-f8HIg0Q/edit) (`1ijQVQneJP3EjP7fUWzSCtpY1SN9At5uG-4d-f8HIg0Q`)
 - **Action Plan (Google Doc):** [Starlight Blocks — Action Plan](https://docs.google.com/document/d/1pbHg1R_gJ4DzGhyxFni4WXecYEpG6iYfrqrK1diokX0/edit) (`1pbHg1R_gJ4DzGhyxFni4WXecYEpG6iYfrqrK1diokX0`)
-- **Tests (All Green):** `60/60` logic, v2.9/v2.10/v3.0/v3.1 rules, bots, audio, Boss trio, 2v2 Teams, Cheer, Frost Shield, Idle Economy & Skill Lab tests (`node tests/verify_logic.js`) · `7/7` v3.0+ Mobile & Desktop E2E + visual proof checks (`node tests/verify_v30.js`) · `9/9` Skill Lab Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all JS modules.
+- **Tests (All Green):** `61/61` logic, v2.9–v3.2 rules, bots, audio, Boss trio, 2v2 Teams, Skill Balance & Skill Lab tests (`node tests/verify_logic.js`) · `7/7` v3.0+ Mobile & Desktop E2E + visual proof checks (`node tests/verify_v30.js`) · `9/9` Skill Lab Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all JS modules.
 - **Measured Phone-Size Performance (`testing result/v3.1/perf_v31.json`, Headless Chrome DPR 2, 4× Mobile CPU throttle):**
   - `360×640` (board `346×672`): Normal `67.9 FPS` (`14.7ms` avg / `4.7ms` work, `1` task >50ms, `0` pt) · 2v2 Teams `65.5 FPS` (`15.3ms` / `4.8ms` work, `0` >50ms, `12` pt) · 4P `60.4 FPS` (`16.6ms` / `5.4ms` work, `0` >50ms) · Party Events `66.9 FPS` (`0` >50ms) · Boss Stress `34.6 FPS` (`8.9ms` work, `88` pt).
   - `390×844` (board `490×954`): Normal `70.9 FPS` (`14.1ms` / `4.4ms` work, `0` >50ms) · 2v2 Teams `61.8 FPS` (`16.2ms` / `5.0ms` work, `0` >50ms, `12` pt) · 4P `60.5 FPS` (`16.5ms` / `5.0ms` work, `0` >50ms) · Party Events `63.7 FPS` (`0` >50ms) · Boss Stress `39.8 FPS` (`8.9ms` work, `88` pt).
@@ -18,6 +18,12 @@
 - **Visual Proofs (`testing result/v3.0/` & `testing result/v3.1/`):**
   - `v3_0_proof_sheet.png` — Combined 2×3 v3.0 visual proof sheet across `390×844` Mobile Portrait & `1280×720` Desktop
   - `01_lobby_v30_mobile_390x844.png`, `02_lobby_v30_desktop_1280x720.png`, `03_coop_frost_yeti_mobile_390x844.png`, `04_coop_truffle_toad_desktop_1280x720.png`, `05_2v2_teams_mobile_390x844.png`, `06_2v2_victory_awards_desktop_1280x720.png`
+
+## v3.2 Skill Balance & Slime Puddle Rework (`2027-01-02`)
+- **Slime Splat Rework (Empty-Space Jelly Puddles, 28s):** Replaced the old floating stuck-block trap with **4 bouncy turquoise jelly puddles** (Kid: **2**; Co-op Boss slime moves: **2**, Kid: **1**) splattered onto reachable empty spaces along the rival's active building surface (never in the top 4 spawn rows, never overlapping the falling piece). Pieces cannot enter or land inside slimed spaces; after **2 piece drops** (Kid: **1**), all puddles pop cleanly with a jelly splash and `SLIME POPPED!` callout — zero floating blocks or eaten line clears.
+- **Golden 1×1 Upgrade (Golden Twin Cubes, 16s):** Fastest skill in the game (**16s** recharge). Queues **2** Golden `1×1` helper cubes in a row, and clearing a line with a Golden `1×1` awards **+2 bonus Match Coins** (`+2🪙 GOLDEN!` callout).
+- **Rainbow Beam Rework (Rainbow Top-Shave, 24s):** Sweeps a horizontal rainbow laser across the **top 2 occupied rows** of your stack, cleanly vaporising messy peaks, overhangs, and any slime puddles up there.
+- **Thunder Zap Polish (32s):** Tuned to **2 jagged holes** inside the rival's lower stack (down from 3; Kid stays **1 hole**) at a brisker **32s** recharge.
 
 ## v3.1 Live Desktop QA Fixes, Animation Juice & Auto-Quality Calibration (`2027-01-02`)
 - **2v2 Knocked-Out Cheer Defaults to Partner:** Added partner-first default cheer targeting (`getDefaultCheerTarget`) so knocked-out Sun/Moon players always default to cheering their partner, and any Cheer Spark help benefit never goes to opponents even if a player manually cycles to cheer a rival.

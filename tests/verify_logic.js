@@ -100,8 +100,8 @@ test('test_constants_spec_values', () => {
   assertEqual(skills.filter((s) => s.category === 'defence').length, 5, '5 defence skills');
   assertEqual(skills.filter((s) => s.category === 'passive').length, 1, '1 passive skill (Bubble Shield)');
   assertEqual(skills.filter((s) => s.category === 'mischief').length, 4, '4 mischief skills');
-  assertEqual(C.getSkillCooldownSec('golden_drop'), 20, '20s Quick Utility cooldown');
-  assertEqual(C.getSkillCooldownSec('rainbow_beam'), 20, '20s Quick Utility cooldown');
+  assertEqual(C.getSkillCooldownSec('golden_drop'), 16, '16s Golden 1×1 fast cooldown');
+  assertEqual(C.getSkillCooldownSec('rainbow_beam'), 24, '24s Rainbow Top-Shave cooldown');
   assertEqual(C.getSkillCooldownSec('spark_bomb'), 28, '28s Tactical cooldown');
   assertEqual(C.getSkillCooldownSec('magic_paintbrush'), 28, '28s Tactical cooldown');
   assertEqual(C.getSkillCooldownSec('frost_lock'), 28, '28s Tactical cooldown');
@@ -109,7 +109,7 @@ test('test_constants_spec_values', () => {
   assertEqual(C.getSkillCooldownSec('bubble_shield'), 28, '28s Passive cooldown');
   assertEqual(C.getSkillCooldownSec('star_sweep'), 35, '35s Heavy Hitter cooldown');
   assertEqual(C.getSkillCooldownSec('dragon_blast'), 35, '35s Heavy Hitter cooldown');
-  assertEqual(C.getSkillCooldownSec('thunder_zap'), 35, '35s Heavy Hitter cooldown');
+  assertEqual(C.getSkillCooldownSec('thunder_zap'), 32, '32s Thunder Zap cooldown');
   assertEqual(Object.keys(C.ARENAS).length, 3, '3 storybook arenas');
   assertEqual(Object.keys(C.PARTY_EVENTS).length, 6, '6 party events (v2.10)');
 
@@ -969,7 +969,7 @@ test('test_v12_pvp_targeting_crown_sunset_and_stickers', () => {
   for (let x = 1; x < C.COLS; x++) m.players[0].board.grid[C.TOTAL_ROWS - 1][x] = 2;
   m.players[0].board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
   M.applyPlayerAction(m, 'p1', 'hard');
-  assertEqual(m.players[0].coins, 4, 'Sunset Fever awards double Match Coins on line clears (2x2=4)');
+  assertEqual(m.players[0].coins, 8, 'Sunset Fever awards double Match Coins on Golden 1×1 line clear ((2+2)x2=8)');
 
   // 1-Tap Pet Stickers
   const st = M.sendPetSticker(m, 'p1', 'woohoo');
@@ -1034,15 +1034,17 @@ test('test_v20_rainbow_beam_thunder_zap_and_cutins', () => {
     skillCutIns: 'on',
   });
 
-  // Stack 6 blocks in column 4 (tallest column) for p1
+  // Stack 6 blocks in column 4 (tallest peak) + extra top block in col 5 for p1
   const b1 = m.players[0].board;
   for (let y = C.TOTAL_ROWS - 6; y < C.TOTAL_ROWS; y++) b1.grid[y][4] = 3;
+  b1.grid[C.TOTAL_ROWS - 5][5] = 4;
   b1.grid[C.TOTAL_ROWS - 1][2] = 2;
 
   const rb = M.useSkill(m, 'p1', 0);
   assertEqual(rb.ok, true, 'Rainbow Beam fires');
-  assertEqual(rb.effect.col, 4, 'Rainbow Beam targets tallest column');
-  assertEqual(rb.effect.zapped, 4, 'Rainbow Beam zaps up to 4 blocks');
+  assertEqual(rb.effect.rows.length, 2, 'Rainbow Beam sweeps top 2 occupied rows horizontally');
+  assertEqual(rb.effect.rows[0], C.VISIBLE_ROWS - 6, 'Rainbow Beam starts at highest occupied row');
+  assertEqual(rb.effect.zapped, 3, 'Rainbow Beam slices all blocks in top 2 peak rows');
   // v2.2: Compact side/bottom callouts NEVER freeze player input or obscure the board!
   assertEqual(M.isPlayerFrozenByCutIn(m, 'p1'), false, 'Compact callout never freezes caster');
   assertEqual(M.isPlayerFrozenByCutIn(m, 'p2'), false, 'Other players NOT frozen by self skill callout');
@@ -1410,31 +1412,43 @@ test('test_v28_frost_lock_slime_2clear_thunder_holes_and_passive_bubble_shield',
   assertEqual(p2.board.frostLockDrops, 0, '3rd drop shatters Frost Lock');
   assertEqual(d3.lockResult.linesCleared, 1, 'Full frozen row immediately bursts clear on shatter');
 
-  // 3. Slime Splat coats 4 blocks taking 2 line clears to remove (1st washes slime off, 2nd clears!)
+  // 3. v3.2 Slime Splat places 4 bouncy empty-space puddles blocking placement for 2 piece drops, then pops cleanly!
   B.clearBoardGrid(p2.board);
   for (let x = 0; x < 9; x++) p2.board.grid[C.TOTAL_ROWS - 1][x] = 3;
   const sl = M.useSkill(m, 'p1', 1); // slime_splat -> p2
-  assertEqual(sl.effect.coatedCount, 4, 'Slime Splat coats 4 blocks');
+  assertEqual(sl.effect.puddlesPlaced, 4, 'Slime Splat places 4 empty-space slime puddles');
+  assertEqual(sl.effect.drops, 2, 'Slime puddles last 2 drops for Family/Pro');
+  // Verify slime puddle blocks canPlace at one of the slimed empty cells
+  const p0 = sl.effect.puddles[0];
+  const p0GridY = p0.row + C.BUFFER_ROWS;
+  assertEqual(p2.board.grid[p0GridY][p0.x], 0, 'Slime puddle sits on an empty cell');
+  assertEqual(p2.board.slimeGrid[p0GridY][p0.x], 2, 'Slime puddle starts with 2 drops remaining');
+  assertEqual(B.canPlace(p2.board, { type: 'H1', rot: 0, x: p0.x - 1, y: p0GridY - 1 }), false, 'Slime puddle blocks piece placement');
   M.stepMatch(m, 0.1);
+  // 1st drop -> decrements puddles 2 -> 1
   p2.board.active = { type: 'H1', rot: 0, x: 8, y: C.BUFFER_ROWS };
-  const firstClear = M.applyPlayerAction(m, 'p2', 'hard');
-  assertEqual(firstClear.lockResult.linesCleared, 0, '1st clear washes slime off without splicing slimed blocks');
-  let remainingBlocks = 0;
-  let remainingSlime = 0;
-  for (let x = 0; x < C.COLS; x++) {
-    if (p2.board.grid[C.TOTAL_ROWS - 1][x] !== 0) remainingBlocks++;
-    if (p2.board.slimeGrid[C.TOTAL_ROWS - 1][x]) remainingSlime++;
+  M.applyPlayerAction(m, 'p2', 'hard');
+  let afterFirstMax = 0;
+  for (let y = 0; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) if (p2.board.slimeGrid[y][x] > afterFirstMax) afterFirstMax = p2.board.slimeGrid[y][x];
   }
-  assertEqual(remainingSlime, 0, 'All slime washed off on 1st clear');
-  assertEqual(remainingBlocks, 4, '4 washed blocks remain for 2nd clear');
+  assertEqual(afterFirstMax, 1, '1st drop decrements slime puddles to 1');
+  // 2nd drop -> pops all puddles cleanly to 0!
+  p2.board.active = { type: 'H1', rot: 0, x: 0, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(m, 'p2', 'hard');
+  let remainingSlime = 0;
+  for (let y = 0; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) if (p2.board.slimeGrid[y][x] > 0) remainingSlime++;
+  }
+  assertEqual(remainingSlime, 0, 'All slime puddles pop cleanly after 2 drops');
 
-  // 4. Thunder Zap punches 3 jagged holes in rival lower stack (no garbage rows!)
+  // 4. Thunder Zap punches 2 jagged holes in rival lower stack (no garbage rows!)
   B.clearBoardGrid(p1.board);
   for (let y = C.TOTAL_ROWS - 3; y < C.TOTAL_ROWS; y++) {
     for (let x = 0; x < C.COLS; x++) p1.board.grid[y][x] = 5;
   }
   const tz = M.useSkill(m, 'p2', 1); // thunder_zap -> p1
-  assertEqual(tz.effect.holesPunched, 3, 'Thunder Zap punches 3 jagged holes');
+  assertEqual(tz.effect.holesPunched, 2, 'Thunder Zap punches 2 jagged holes');
   assertEqual(B.getPendingGarbageTotal(p1.board), 0, 'Thunder Zap pushes 0 garbage rows');
 });
 
@@ -1602,7 +1616,7 @@ test('39. v2.5 all 10 Skills physical block reactions, <1.2s timing, zero Meteor
   const tzRes = M.useSkill(m, 'p1', 1);
   assert(tzRes.ok, 'Thunder Zap casts');
   const tzTarget = M.getPlayer(m, tzRes.targetId);
-  assert(tzTarget.board.thunderFx && tzTarget.board.thunderFx.cols.length === 3 && tzTarget.board.thunderFx.maxTimer <= 1.2, 'Thunder Zap slams 3 bolts under 1.2s');
+  assert(tzTarget.board.thunderFx && tzTarget.board.thunderFx.cols.length === 2 && tzTarget.board.thunderFx.maxTimer <= 1.2, 'Thunder Zap slams 2 bolts under 1.2s');
   assert(tzTarget.board.blockImpulses.some((i) => i.mode === 'jolt'), 'Thunder Zap jolts hit blocks upward');
 
   // 3. Star Sweep -> bowling-pin flyingBlocks + rowDropBounce (<1.2s)
@@ -1662,7 +1676,7 @@ test('v2.6 Developer Toolbox passcode, live auto-populating rosters, engine dev 
   const M = require('../js/match.js');
   const Dev = require('../js/devtools.js');
 
-  assertEqual(C.APP_VERSION, 'v3.0', 'APP_VERSION is v3.0');
+  assertEqual(C.APP_VERSION, 'v3.2', 'APP_VERSION is v3.2');
   assertEqual(C.DEV_PASSCODE, '1234', 'Default DEV_PASSCODE is 1234');
   assert(Dev.checkPasscode('1234', C), 'Passcode 1234 unlocks');
   assert(!Dev.checkPasscode('0000', C), 'Wrong passcode rejected');
@@ -2292,7 +2306,7 @@ test('Task 5: 3 New Party Events (Bubble Blessing, Spark Bonanza, Rainbow Rush) 
   for (let x = 1; x < C.COLS; x++) p1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
   p1.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
   M.applyPlayerAction(cm, 'p1', 'hard');
-  assertEqual(p1.coins, (C.LINE_COIN_TABLE[1] || 2) * 2, 'Rainbow Rush awards 2x Match Coins on line clears');
+  assertEqual(p1.coins, ((C.LINE_COIN_TABLE[1] || 2) + 2) * 2, 'Rainbow Rush awards 2x Match Coins on Golden 1×1 line clear');
 });
 
 // ============================================================================
@@ -2735,6 +2749,59 @@ test('60. v3.1 2v2 knocked-out Cheer defaults to partner, Frost Shield never fre
     assert(!/Slime King/i.test(tr.bossDesc || ''), `Trick ${tr.id} bossDesc has zero Slime King leak`);
     assert(!/Slime Spin/i.test(tr.bossName || ''), `Trick ${tr.id} bossName has zero Slime King leak`);
   });
+});
+
+test('test_v32_skill_balance_golden_twins_rainbow_shave_slime_puddles', () => {
+  const C = require(path.join(ROOT, 'js', 'constants.js'));
+  const B = require(path.join(ROOT, 'js', 'board.js'));
+  const M = require(path.join(ROOT, 'js', 'match.js'));
+
+  const m = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Star', petId: 'sparky', difficulty: 'family', skills: ['golden_drop', 'rainbow_beam'] },
+      { id: 'p2', name: 'Mia', petId: 'bloop', difficulty: 'kid', skills: ['slime_splat', 'thunder_zap'], isBot: true },
+    ],
+    seed: 3201,
+  });
+  const p1 = m.players[0];
+  const p2 = m.players[1];
+
+  // 1. Golden 1x1 queues 2 H1 cubes at 16s cooldown & awards +2 bonus coins on clear
+  const gd = M.useSkill(m, 'p1', 0);
+  assertEqual(gd.ok, true, 'Golden 1×1 casts cleanly');
+  assertEqual(p1.skillCooldowns[0], 16, 'Golden 1×1 enters 16s cooldown');
+  assertEqual(p1.board.nextQueue[0], 'H1', '1st queued piece is Golden 1×1');
+  assertEqual(p1.board.nextQueue[1], 'H1', '2nd queued piece is Golden 1×1');
+  p1.coins = 0;
+  p1.board.piecesPlaced = 0;
+  M.stepMatch(m, 0.1);
+  p1.board.grid[C.TOTAL_ROWS - 2][5] = 1;
+  for (let x = 1; x < C.COLS; x++) p1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  p1.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
+  const clearRes = M.applyPlayerAction(m, 'p1', 'hard');
+  assertEqual(clearRes.lockResult.linesCleared, 1, 'Golden 1×1 completes line');
+  assertEqual(p1.coins, (C.LINE_COIN_TABLE[1] || 2) + 2, 'Golden 1×1 awards +2 bonus Match Coins on line clear');
+
+  // 2. Rainbow Beam (24s) sweeps top 2 occupied rows horizontally AND pops slime puddles in those rows
+  B.clearBoardGrid(p1.board);
+  p1.board.grid[C.TOTAL_ROWS - 5][2] = 1;
+  p1.board.grid[C.TOTAL_ROWS - 4][6] = 2;
+  p1.board.grid[C.TOTAL_ROWS - 1][0] = 3;
+  p1.board.slimeGrid[C.TOTAL_ROWS - 5][3] = 2;
+  const rb = M.useSkill(m, 'p1', 1);
+  assertEqual(rb.ok, true, 'Rainbow Beam casts');
+  assertEqual(p1.skillCooldowns[1], 24, 'Rainbow Beam enters 24s cooldown');
+  assertEqual(rb.effect.zapped, 2, 'Rainbow Beam vaporises both peak blocks in top 2 rows');
+  assertEqual(rb.effect.slimePopped, 1, 'Rainbow Beam pops slime puddle in top 2 rows');
+  assertEqual(p1.board.grid[C.TOTAL_ROWS - 1][0], 3, 'Lower rows below top 2 remain untouched');
+
+  // 3. Kid Slime Splat target gets 2 puddles for 1 drop, never in top 4 visible rows
+  B.clearBoardGrid(p2.board);
+  for (let x = 0; x < C.COLS; x++) p2.board.grid[C.TOTAL_ROWS - 1][x] = x === 4 ? 0 : 1;
+  const kidSlime = B.applySlimeSplatImpact(p2.board, true, 'left');
+  assertEqual(kidSlime.puddlesPlaced, 2, 'Kid target receives 2 slime puddles');
+  assertEqual(kidSlime.drops, 1, 'Kid slime puddles last 1 drop');
+  assert(kidSlime.puddles.every((pt) => pt.row >= 4), 'Slime puddles never spawn in top 4 visible spawn rows');
 });
 
 // ============================================================================

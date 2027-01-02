@@ -1296,10 +1296,10 @@
       return { ok: true, skillId, effect: res };
     }
     if (skillId === 'golden_drop') {
-      B.applyGoldenDrop(p.board);
-      triggerCheer(p, 'Golden 1×1!', { hop: true, attack: true });
-      pushEvent(match, { type: 'skill', playerId: p.id, skillId });
-      return { ok: true, skillId, effect: { helperQueued: true } };
+      B.applyGoldenDrop(p.board, 2);
+      triggerCheer(p, 'Golden ×2!', { hop: true, attack: true });
+      pushEvent(match, { type: 'skill', playerId: p.id, skillId, count: 2 });
+      return { ok: true, skillId, effect: { helperQueued: true, count: 2 } };
     }
     if (skillId === 'rainbow_beam') {
       const res = B.applyRainbowBeam(p.board);
@@ -1974,7 +1974,7 @@
               tp.board.joltMax = 0.36;
               if ((move.id === 'slime_drop' || move.id === 'crown_bounce') && tp.board.rescueImmunityTimer <= 0) {
                 const corner = match.rng() < 0.5 ? 'left' : 'right';
-                B.applySlimeSplatImpact(tp.board, isKid, corner);
+                B.applySlimeSplatImpact(tp.board, isKid, corner, isKid ? 1 : 2);
               } else if (move.id === 'blizzard_roar' && tp.board.rescueImmunityTimer <= 0) {
                 B.applyFrostLockImpact(tp.board, isKid);
                 tp.board.frostLockDrops = isKid ? 1 : 2;

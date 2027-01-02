@@ -6,7 +6,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const APP_VERSION = 'v3.0';
+  const APP_VERSION = 'v3.2';
   const DEV_PASSCODE = '1234';
   const COLS = 10;
   const VISIBLE_ROWS = 20;
@@ -345,13 +345,13 @@
       shortName: '1×1',
       icon: '🟨',
       category: 'defence',
-      cooldownSec: 20,
+      cooldownSec: 16,
       chargeLines: 4,
       target: 'self',
       colour: '#ffe04f',
       fxAsset: 'fx_golden_drop',
       bannerText: 'GOLDEN 1×1!',
-      desc: 'Drops a handy 1×1 golden helper cube next to plug any awkward gap.',
+      desc: 'Queues 2 golden 1×1 helper cubes next; clearing a line with a golden cube earns +2 bonus coins!',
     },
     rainbow_beam: {
       id: 'rainbow_beam',
@@ -359,13 +359,13 @@
       shortName: 'Rainbow',
       icon: '🌈',
       category: 'defence',
-      cooldownSec: 20,
+      cooldownSec: 24,
       chargeLines: 5,
       target: 'self',
       colour: '#ff78c8',
       fxAsset: 'fx_rainbow_wand',
       bannerText: 'RAINBOW BEAM!',
-      desc: 'Fires a rainbow laser down your tallest column, zapping up to 4 blocks.',
+      desc: 'Sweeps a horizontal rainbow laser across the top 2 rows of your stack, slicing off messy peaks and slime puddles.',
     },
     spark_bomb: {
       id: 'spark_bomb',
@@ -435,7 +435,7 @@
       colour: '#4de6c8',
       fxAsset: 'fx_slime_splat',
       bannerText: 'SLIME SPLAT!',
-      desc: 'Giant grinning turquoise slime belly-flops onto a rival’s board, coating 4 blocks (Kid: 2) in sticky slime taking 2 line clears to remove.',
+      desc: 'Giant grinning turquoise slime splatters 4 bouncy jelly puddles (Kid: 2) onto a rival’s open surface, blocking placement for 2 piece drops (Kid: 1).',
     },
     thunder_zap: {
       id: 'thunder_zap',
@@ -443,13 +443,13 @@
       shortName: 'Thunder',
       icon: '⚡',
       category: 'mischief',
-      cooldownSec: 35,
+      cooldownSec: 32,
       chargeLines: 6,
       target: 'rival',
       colour: '#ffd94a',
       fxAsset: 'vfx_thunder_zap',
       bannerText: 'THUNDER ZAP!',
-      desc: 'Storm cloud slams 3 chunky golden bolts into a rival’s lower stack, punching 3 jagged holes inside their rows (Kid: 1 hole).',
+      desc: 'Storm cloud slams 2 chunky golden bolts into a rival’s lower stack, punching 2 jagged holes inside their rows (Kid: 1 hole).',
     },
   };
 
