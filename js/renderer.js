@@ -2371,17 +2371,20 @@
       const clamped = Math.min(maxRows, pendingTotal);
       const segGap = 3;
       const segH = Math.max(12, Math.floor((barH - 6 - (maxRows - 1) * segGap) / maxRows));
-      ctx.shadowColor = glowCol;
-      ctx.shadowBlur = progress >= 0.68 ? 12 : 8;
+      // Layered glow strokes (zero shadowBlur!)
       for (let i = 0; i < clamped; i++) {
         const sy = barY + barH - 3 - (i + 1) * segH - i * segGap;
+        roundRectPath(ctx, barX, sy - 1.5, barW, segH + 3, 4);
+        ctx.fillStyle = glowCol;
+        ctx.globalAlpha = progress >= 0.68 ? 0.36 : 0.24;
+        ctx.fill();
+        ctx.globalAlpha = 1;
         roundRectPath(ctx, barX + 1.5, sy, barW - 3, segH, 3);
         ctx.fillStyle = fillCol;
         ctx.fill();
         ctx.fillStyle = hiCol;
         ctx.fillRect(barX + 2.5, sy + 2, 2, Math.max(4, segH - 4));
       }
-      ctx.shadowBlur = 0;
 
       // Crisp "+N" count badge right above the active pips
       const badgeY = Math.max(barY + 10, barY + barH - 6 - clamped * (segH + segGap) - 8);
@@ -2396,15 +2399,17 @@
     }
     ctx.restore();
 
-    // Crisp incoming-attack edge warning flash
+    // Crisp incoming-attack edge warning flash (layered translucent strokes, zero shadowBlur!)
     if (player.edgeFlashTimer > 0) {
       const fAlpha = Math.min(0.75, (player.edgeFlashTimer / C.EDGE_FLASH_SEC) * 0.85);
       ctx.save();
+      roundRectPath(ctx, fx - 4, fy - 4, fw + 8, fh + 8, 17);
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = `rgba(255, 84, 104, ${(fAlpha * 0.35).toFixed(3)})`;
+      ctx.stroke();
       roundRectPath(ctx, fx - 1, fy - 1, fw + 2, fh + 2, 14);
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = `rgba(255, 92, 108, ${fAlpha})`;
-      ctx.shadowColor = '#ff5468';
-      ctx.shadowBlur = 14;
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = `rgba(255, 92, 108, ${fAlpha.toFixed(3)})`;
       ctx.stroke();
       ctx.restore();
     }
@@ -2822,16 +2827,20 @@
       ctx.restore();
     }
 
-    // Cast-First glowing magic ring & charging sparkles behind Pet when casting!
+    // Cast-First glowing magic ring & charging sparkles behind Pet when casting! (zero shadowBlur!)
     if (isCasting) {
       const cp = Math.min(1, (player.petCastTimer || 0) / 0.52);
+      const ringR = spriteSize * (0.42 + (1 - cp) * 0.14);
       ctx.save();
+      ctx.strokeStyle = 'rgba(255, 217, 74, 0.34)';
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.arc(w / 2, sy + spriteSize * 0.52, ringR, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.strokeStyle = '#ffe45c';
-      ctx.shadowColor = '#ffd94a';
-      ctx.shadowBlur = 14;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(w / 2, sy + spriteSize * 0.52, spriteSize * (0.42 + (1 - cp) * 0.14), 0, Math.PI * 2);
+      ctx.arc(w / 2, sy + spriteSize * 0.52, ringR, 0, Math.PI * 2);
       ctx.stroke();
       for (let s = 0; s < 4; s++) {
         const a = timeSec * 9 + (s * Math.PI) / 2;
@@ -2880,16 +2889,18 @@
       ctx.restore();
     }
 
-    // Glowing Star Crown Bounty perched cleanly above Pet's head (+1 outgoing attack row for this match only)
+    // Glowing Star Crown Bounty perched cleanly above Pet's head (layered halo, zero shadowBlur!)
     if (player.hasStarCrown && !player.ko) {
-      const crownY = sy + spriteSize * 0.08 + Math.sin(timeSec * 5.2) * 1.8;
+      const crownY = Math.max(24, sy + spriteSize * 0.08 + Math.sin(timeSec * 5.2) * 1.8);
       ctx.save();
-      ctx.shadowColor = 'rgba(255, 217, 74, 0.95)';
-      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(w / 2, crownY, Math.max(12, spriteSize * 0.18), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 217, 74, 0.32)';
+      ctx.fill();
       ctx.font = `${Math.max(18, Math.round(spriteSize * 0.30))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('👑', w / 2, Math.max(24, crownY));
+      ctx.fillText('👑', w / 2, crownY);
       ctx.restore();
     }
 
@@ -3132,8 +3143,11 @@
             ctx.fill();
           }
           const wob = Math.sin(timeSec * 18 + i) * 2.4;
-          ctx.shadowColor = '#4de6c8';
-          ctx.shadowBlur = 16;
+          // Soft outer slime halo (zero shadowBlur!)
+          ctx.beginPath();
+          ctx.ellipse(cur.x, cur.y, 21 + wob, 18.5 - wob * 0.6, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(77, 230, 200, 0.34)';
+          ctx.fill();
           ctx.beginPath();
           ctx.ellipse(cur.x, cur.y, 16 + wob, 13.5 - wob * 0.6, 0, 0, Math.PI * 2);
           ctx.fillStyle = '#4de6c8';
@@ -3141,7 +3155,6 @@
           ctx.lineWidth = 2.6;
           ctx.strokeStyle = OUTLINE;
           ctx.stroke();
-          ctx.shadowBlur = 0;
           ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
           ctx.beginPath();
           ctx.ellipse(cur.x - 5, cur.y - 4, 4.5, 2.4, -0.4, 0, Math.PI * 2);
@@ -3272,15 +3285,16 @@
         ctx.translate(cx, cy);
         ctx.scale(Math.max(0.4, scale), Math.max(0.4, scale));
         ctx.beginPath();
+        ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 210, 60, 0.32)';
+        ctx.fill();
+        ctx.beginPath();
         ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
         ctx.fillStyle = '#ffd94a';
-        ctx.shadowColor = 'rgba(255, 210, 60, 0.85)';
-        ctx.shadowBlur = 8;
         ctx.fill();
         ctx.lineWidth = 2.2;
         ctx.strokeStyle = OUTLINE;
         ctx.stroke();
-        ctx.shadowBlur = 0;
         ctx.beginPath();
         ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
         ctx.strokeStyle = '#c47a00';

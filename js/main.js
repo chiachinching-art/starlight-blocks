@@ -126,9 +126,11 @@
     for (let i = 0; i < match.players.length; i++) {
       const b = match.players[i].board;
       if (!b) continue;
-      if (b.clearPeelFx) total += b.clearPeelFx.length * 10;
-      if (b.confettiFx) total += b.confettiFx.length;
+      if (b.peelingRows) total += b.peelingRows.length * 10;
+      if (b.lineConfetti) total += b.lineConfetti.length;
       if (b.hardDropDust) total += b.hardDropDust.length;
+      if (b.flyingBlocks) total += b.flyingBlocks.length;
+      if (b.slimeSplashFx) total += b.slimeSplashFx.length;
       if (b.paintChainFx) total += b.paintChainFx.length * 6;
       if (b.bombBlastFx) total += b.bombBlastFx.length * 10;
       if (b.starSweepFx && b.starSweepFx.blocks) total += b.starSweepFx.blocks.length;
@@ -1696,9 +1698,13 @@
       const res = M.devClearBottomLine(match, localPlayerId);
       if (res && res.ok) {
         A.playClear(res.paintBlasted > 0 ? 4 : 1, 1);
-        ui.showToast(res.paintBlasted > 0
-          ? `🌈 Rainbow Pop! Cleared line + ${res.paintBlasted} painted blocks!`
-          : '✨ Bottom line cleared!');
+        if (res.slimeWashed > 0) {
+          ui.showToast(`🫧 Washed sticky slime off ${res.slimeWashed} block${res.slimeWashed === 1 ? '' : 's'}! Clear again to pop!`);
+        } else {
+          ui.showToast(res.paintBlasted > 0
+            ? `🌈 Rainbow Pop! Cleared line + ${res.paintBlasted} painted blocks!`
+            : '✨ Bottom line cleared!');
+        }
         ui.updateMatchHUD(match, localPlayerId, assets, elapsedRenderSec);
       }
       return res;

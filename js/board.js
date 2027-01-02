@@ -520,6 +520,7 @@
 
     const def = C.PIECES[board.active.type];
     const isBombPiece = board.active.type === 'BOMB';
+    const wasGoldenHelper = board.active.type === 'H1';
     const cells = getActiveCells(board.active);
     let maxY = 0;
     let allAboveVisible = true;
@@ -795,7 +796,7 @@
     }
 
     // Golden 1x1 Helper Cube landing ripple through touching blocks!
-    if (board.active && board.active.type === 'H1' && board.lockGlowCells && board.lockGlowCells.length) {
+    if (wasGoldenHelper && board.lockGlowCells && board.lockGlowCells.length) {
       const lc = board.lockGlowCells[0];
       triggerGoldenRipple(board, lc.x, lc.y - C.BUFFER_ROWS);
     }
@@ -1456,7 +1457,8 @@
       const bm = board.activeBombs[i];
       bm.timer -= safeDt;
       if (bm.timer <= 0) {
-        bombBlastedCount += detonateSparkBomb(board, bm);
+        const detRes = detonateSparkBomb(board, bm);
+        bombBlastedCount += detRes && typeof detRes.blasted === 'number' ? detRes.blasted : 0;
         bombBlasted = true;
         board.activeBombs.splice(i, 1);
       }
@@ -1881,10 +1883,12 @@
       const shift = i % 2 === 0 ? 1 : -1;
       const row = board.grid[y].slice();
       const sRow = board.slimeGrid ? board.slimeGrid[y].slice() : null;
+      const pRow = board.paintGrid ? board.paintGrid[y].slice() : null;
       for (let x = 0; x < C.COLS; x++) {
         const nx = (x + shift + C.COLS) % C.COLS;
         board.grid[y][nx] = row[x];
         if (sRow) board.slimeGrid[y][nx] = sRow[x];
+        if (pRow) board.paintGrid[y][nx] = pRow[x];
       }
       fxRows.push({ row: y - C.BUFFER_ROWS, shift });
     }

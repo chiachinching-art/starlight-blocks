@@ -1813,6 +1813,100 @@ test('test_v27_skill_lab_mode_and_helpers', () => {
 });
 
 // ============================================================================
+// Task 1 (v2.9): Core Engine, VFX & Zero-shadowBlur Regression Tests
+// ============================================================================
+test('Task 1: Golden H1 lock ripple, Row Scrambler paintGrid shift, armed bomb numeric blast', () => {
+  const C = require('../js/constants.js');
+  const B = require('../js/board.js');
+  const b1 = B.createBoard({ difficulty: 'family', rng: () => 0.42 });
+  b1.grid[C.TOTAL_ROWS - 1][3] = 2;
+  b1.active = { type: 'H1', rot: 0, x: 4, y: C.TOTAL_ROWS - 1 };
+  b1.blockImpulses = [];
+  B.hardDrop(b1);
+  assert(b1.blockImpulses.some((imp) => imp.mode === 'ripple'), 'Locking a Golden 1x1 H1 piece triggers golden ripple impulses');
+
+  // Row Scrambler shifts paintGrid alongside grid & slimeGrid
+  const b2 = B.createBoard({ difficulty: 'family', rng: () => 0.42 });
+  const rowY = C.TOTAL_ROWS - 1;
+  b2.grid[rowY][2] = 3;
+  b2.paintGrid[rowY][2] = 1;
+  b2.slimeGrid[rowY][2] = 1;
+  B.applyRowScrambler(b2, true); // shift = +1 on index 0
+  assertEqual(b2.grid[rowY][3], 3, 'Row Scrambler shifts grid block');
+  assertEqual(b2.slimeGrid[rowY][3], 1, 'Row Scrambler shifts slimeGrid');
+  assertEqual(b2.paintGrid[rowY][3], 1, 'Row Scrambler shifts paintGrid alongside grid');
+  assertEqual(b2.paintGrid[rowY][2], 0, 'Row Scrambler clears old paintGrid cell');
+
+  // Armed activeBombs detonation adds numeric blasted count (not NaN)
+  const b3 = B.createBoard({ difficulty: 'family', rng: () => 0.42 });
+  b3.grid[C.TOTAL_ROWS - 1][4] = 2;
+  b3.grid[C.TOTAL_ROWS - 1][5] = 2;
+  b3.activeBombs.push({ x: 4, y: C.TOTAL_ROWS - 1, timer: 0.05 });
+  const stepRes = B.stepBoard(b3, 0.1, 1);
+  assertEqual(typeof stepRes.bombBlastedCount, 'number', 'bombBlastedCount is a number');
+  assert(!Number.isNaN(stepRes.bombBlastedCount), 'bombBlastedCount is never NaN');
+  assert(stepRes.bombBlastedCount >= 2, 'Armed bomb detonation reports numeric blasted blocks');
+});
+
+test('Task 1: Dragon Blast rescue-immunity guard & Slime King slime_drop coats slimeGrid', () => {
+  const C = require('../js/constants.js');
+  const M = require('../js/match.js');
+  const m = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family', skills: ['dragon_blast', 'golden_drop'] },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family', skills: ['star_sweep', 'golden_drop'] },
+    ],
+    seed: 2904,
+  });
+  m.countdownTimer = 0;
+  m.status = 'playing';
+  const p2 = M.getPlayer(m, 'p2');
+  p2.board.rescueImmunityTimer = 2.0;
+  p2.board.dragonBlastFx = null;
+  M.useSkill(m, 'p1', 0);
+  assertEqual(p2.board.dragonBlastFx, null, 'Dragon Blast does not trigger dragonBlastFx on rescue-immune target');
+
+  // Co-op Boss Slime King slime_drop routes through applySlimeSplatImpact (coats slimeGrid)
+  const cm = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2905,
+  });
+  cm.countdownTimer = 0;
+  cm.status = 'playing';
+  const cp1 = M.getPlayer(cm, 'p1');
+  cp1.board.bubbleShield = false;
+  for (let x = 0; x < 6; x++) cp1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  cm.boss.nextMove = C.BOSS_CONFIG.slime_king.moves[0]; // slime_drop
+  cm.boss.telegraphTimer = 0.05;
+  M.stepMatch(cm, 0.1);
+  let coated = 0;
+  for (let y = 0; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) if (cp1.board.slimeGrid[y][x]) coated++;
+  }
+  assert(coated >= 1, 'Slime King slime_drop coats blocks in slimeGrid via applySlimeSplatImpact');
+});
+
+test('Task 1: Zero positive shadowBlur in renderer.js, dynamic skill tooltip, accurate particle/slimeWashed hooks', () => {
+  const rendererSrc = fs.readFileSync(path.join(ROOT, 'js', 'renderer.js'), 'utf8');
+  const shadowMatches = (rendererSrc.match(/ctx\.shadowBlur\s*=\s*[^;\r\n]+/g) || [])
+    .filter((s) => !/=\s*0\s*$/.test(s));
+  assertEqual(shadowMatches.length, 0, `Expected 0 positive ctx.shadowBlur in renderer.js, found: ${shadowMatches.join(', ')}`);
+
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'js', 'ui.js'), 'utf8');
+  assert(!uiSrc.includes('(15s cooldown)'), 'ui.js must not hardcode (15s cooldown) in skill button tooltip');
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8');
+  assert(!mainSrc.includes('b.clearPeelFx') && !mainSrc.includes('b.confettiFx'), 'main.js countActiveParticles uses real board field names');
+  assert(mainSrc.includes('b.peelingRows') && mainSrc.includes('b.lineConfetti'), 'main.js countActiveParticles reads peelingRows and lineConfetti');
+  assert(mainSrc.includes('slimeWashed'), 'main.js Skill Lab Clear Line shows slimeWashed feedback');
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

@@ -1015,7 +1015,7 @@
       if (skillId === 'dragon_blast') {
         const r = deliverGarbageAttack(match, p, target.id, 2, '🔥 Dragon!', sk.icon, sk.colour, { style: 'dragon', isSkillOrb: true });
         if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
-        if (!r.blocked) {
+        if (!r.blocked && target.board.rescueImmunityTimer <= 0) {
           B.applyDragonBlastImpact(target.board);
         }
         pushEvent(match, { type: 'skill', playerId: p.id, skillId, targetId: target.id });
@@ -1058,16 +1058,6 @@
       triggerCheer(p, pick(C.CHEER_BUBBLES.selfSkill, match.rng), { hop: true, attack: true });
       pushEvent(match, { type: 'skill', playerId: p.id, skillId, clearedRows: res.clearedRows });
       return { ok: true, skillId, effect: res };
-    }
-    if (skillId === 'bubble_shield') {
-      p.board.bubbleShield = true;
-      p.board.bubbleExpandTimer = 0.56;
-      p.board.bubbleExpandMax = 0.56;
-      p.board.bubbleDomeFx = { timer: 0.82, maxTimer: 0.82 };
-      if (B.triggerSkillImpactPunch) B.triggerSkillImpactPunch(p.board, '#5cd6ff', { hitStop: 0.04, jolt: 0.14 });
-      triggerCheer(p, 'Bubble Shield!', { hop: true, attack: true });
-      pushEvent(match, { type: 'skill', playerId: p.id, skillId });
-      return { ok: true, skillId, effect: { shield: true } };
     }
     if (skillId === 'golden_drop') {
       B.applyGoldenDrop(p.board);
@@ -1207,7 +1197,7 @@
       spawnSkillCutIn(match, from, payload.skillId, target.id);
       if (payload.skillId === 'dragon_blast') {
         const r = deliverGarbageAttack(match, from, target.id, 2, '🔥 Dragon!', sk.icon, sk.colour, { style: 'dragon', isSkillOrb: true });
-        if (!r.blocked) {
+        if (!r.blocked && target.board.rescueImmunityTimer <= 0) {
           B.applyDragonBlastImpact(target.board);
         }
         return Object.assign({ ok: true }, r);
@@ -1589,14 +1579,8 @@
               tp.board.joltTimer = 0.36;
               tp.board.joltMax = 0.36;
               if (move.id === 'slime_drop' && tp.board.rescueImmunityTimer <= 0) {
-                const isKid = tp.difficulty === 'kid';
-                const dur = isKid ? 2.2 : 3.2;
-                tp.board.slimeSplatTimer = dur;
-                tp.board.slimeSplatMax = dur;
-                tp.board.slimeSplatKid = isKid;
-                tp.board.slimeColour = '#4de6c8';
-                tp.board.slimeImpactTimer = 0.44;
-                tp.board.slimeCorner = match.rng() < 0.5 ? 'left' : 'right';
+                const corner = match.rng() < 0.5 ? 'left' : 'right';
+                B.applySlimeSplatImpact(tp.board, tp.difficulty === 'kid', corner);
               }
             }
           }
@@ -1783,7 +1767,7 @@
     if (skillId === 'dragon_blast') {
       const r = deliverGarbageAttack(match, p, target.id, 2, '🔥 Dragon!', sk.icon, sk.colour, { style: 'dragon', isSkillOrb: true });
       if (match.spellArcs.length) match.spellArcs[match.spellArcs.length - 1].timer = -castLead;
-      if (!r.blocked) B.applyDragonBlastImpact(target.board);
+      if (!r.blocked && target.board.rescueImmunityTimer <= 0) B.applyDragonBlastImpact(target.board);
       return { ok: true, skillId, targetId: target.id, effect: r };
     }
     if (skillId === 'thunder_zap') {

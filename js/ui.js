@@ -695,8 +695,9 @@
         const sk = C.SKILLS[me.skills[i]];
         const btn = document.createElement('button');
         btn.type = 'button';
+        const cdSec = sk ? (C.getSkillCooldownSec ? C.getSkillCooldownSec(sk.id) : (sk.cooldownSec || C.SKILL_COOLDOWN_SEC)) : C.SKILL_COOLDOWN_SEC;
         btn.className = 'skill-btn ready';
-        btn.title = sk ? `${sk.name}: ${sk.desc} (15s cooldown)` : '';
+        btn.title = sk ? `${sk.name}: ${sk.desc} (${cdSec}s cooldown)` : '';
         btn.innerHTML = `<div class="skill-sweep"></div><span class="key-badge">${keys[i]}</span><div class="skill-btn-content"><span class="skill-btn-left"><span class="skill-btn-icon">${sk ? sk.icon : '⭐'}</span><span class="skill-btn-label">${sk ? sk.shortName : ''}</span></span><span class="skill-cd-badge">READY</span></div>`;
         btn.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
