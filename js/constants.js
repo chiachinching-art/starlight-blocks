@@ -6,7 +6,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const APP_VERSION = 'v2.8';
+  const APP_VERSION = 'v3.0';
   const DEV_PASSCODE = '1234';
   const COLS = 10;
   const VISIBLE_ROWS = 20;

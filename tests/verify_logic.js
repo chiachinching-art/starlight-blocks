@@ -1662,7 +1662,7 @@ test('v2.6 Developer Toolbox passcode, live auto-populating rosters, engine dev 
   const M = require('../js/match.js');
   const Dev = require('../js/devtools.js');
 
-  assertEqual(C.APP_VERSION, 'v2.8', 'APP_VERSION is v2.8');
+  assertEqual(C.APP_VERSION, 'v3.0', 'APP_VERSION is v3.0');
   assertEqual(C.DEV_PASSCODE, '1234', 'Default DEV_PASSCODE is 1234');
   assert(Dev.checkPasscode('1234', C), 'Passcode 1234 unlocks');
   assert(!Dev.checkPasscode('0000', C), 'Wrong passcode rejected');
