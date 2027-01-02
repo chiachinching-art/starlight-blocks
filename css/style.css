@@ -2313,11 +2313,52 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 6px 10px;
   border: 2px solid var(--outline);
   border-radius: 12px;
   background: #fffdf6;
   font-size: 12px;
+  font-weight: 900;
+}
+
+.standing-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+.standing-stat {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.award-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1.5px solid var(--outline);
+  border-radius: 99px;
+  background: linear-gradient(180deg, #fff8d6 0%, #ffe08a 100%);
+  color: var(--outline);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.sitting-tally-pill {
+  display: inline-block;
+  margin: 0 auto 8px;
+  padding: 3px 10px;
+  border: 2px solid var(--outline);
+  border-radius: 99px;
+  background: #eef9ff;
+  color: var(--outline);
+  font-size: 10.5px;
   font-weight: 900;
 }
 

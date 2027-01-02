@@ -962,9 +962,10 @@ test('test_v12_pvp_targeting_crown_sunset_and_stickers', () => {
   M.stepMatch(m, 0.1);
   assertEqual(m.sunsetFever, true, 'Sunset Fever triggers at 0:45 remaining');
   assert(m.players[0].board.sunsetSpeedMult < 1.0, 'Sunset Fever gently lifts fall pace');
-  // Clear 1 line during Sunset Fever -> 1 base coin * 2 = 2 coins
+  // Clear 1 normal (non-All-Clear) line during Sunset Fever -> 2 base coins * 2 = 4 coins
   m.players[0].coins = 0;
   m.players[0].board.piecesPlaced = 0;
+  m.players[0].board.grid[C.TOTAL_ROWS - 2][5] = 1;
   for (let x = 1; x < C.COLS; x++) m.players[0].board.grid[C.TOTAL_ROWS - 1][x] = 2;
   m.players[0].board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
   M.applyPlayerAction(m, 'p1', 'hard');
@@ -2067,6 +2068,111 @@ test('Task 3: Keyboard DAS/ARR blur cancellation, Music toggle UI, compact Bubbl
   const rendSrc = fs.readFileSync(path.join(ROOT, 'js', 'renderer.js'), 'utf8');
   assert(rendSrc.includes('setLineDash'), 'renderer.js draws dotted empty HOLD hint');
   assert(rendSrc.includes('isSkillLab'), 'renderer.js docks mobile Skill Lab callout over upper board clear of tabs');
+});
+
+// ============================================================================
+// Task 4 (v2.9): ALL CLEAR!, BACK-TO-BACK! & Match-End Family Awards
+// ============================================================================
+test('Task 4: isBoardEmpty ALL CLEAR! & BACK-TO-BACK! 4-line bonuses (gentle on Kids, Boss dmg)', () => {
+  const C = require('../js/constants.js');
+  const B = require('../js/board.js');
+  const M = require('../js/match.js');
+
+  assertEqual(typeof B.isBoardEmpty, 'function', 'B.isBoardEmpty is exported');
+  const b = B.createBoard({ difficulty: 'family', rng: () => 0.42 });
+  assertEqual(B.isBoardEmpty(b), true, 'Fresh board is empty');
+  // Set up an All-Clear single line using a horizontal I piece across cols 6..9
+  const bottom = C.TOTAL_ROWS - 1;
+  for (let x = 0; x < 6; x++) b.grid[bottom][x] = 2;
+  b.active = { type: 'I', rot: 0, x: 6, y: bottom - 1 };
+  const acRes = B.hardDrop(b);
+  assertEqual(acRes.linesCleared, 1, 'Cleared the final row');
+  assertEqual(acRes.allClear, true, 'All-Clear detected when board becomes empty');
+  assert(b.callouts.some((c) => c.text === 'ALL CLEAR!'), 'ALL CLEAR! callout pushed');
+  assert(acRes.lineCoins >= (C.LINE_COIN_TABLE[1] || 0) + 6, 'All-Clear awards +6 bonus coins');
+
+  // Back-to-Back 4-line STARLIGHT! detection
+  const b2 = B.createBoard({ difficulty: 'pro', rng: () => 0.42 });
+  for (let dy = 0; dy < 4; dy++) {
+    for (let x = 0; x < 9; x++) b2.grid[C.TOTAL_ROWS - 1 - dy][x] = 1;
+  }
+  b2.active = { type: 'I', rot: 1, x: 7, y: C.BUFFER_ROWS }; // vertical I in col 9 (rot 1 uses x+2)
+  const firstQuad = B.hardDrop(b2);
+  assertEqual(firstQuad.linesCleared, 4, 'First quad clears 4 lines');
+  assertEqual(firstQuad.backToBack, false, 'First quad is not yet Back-to-Back');
+  for (let dy = 0; dy < 4; dy++) {
+    for (let x = 0; x < 9; x++) b2.grid[C.TOTAL_ROWS - 1 - dy][x] = 1;
+  }
+  b2.active = { type: 'I', rot: 1, x: 7, y: C.BUFFER_ROWS };
+  const secondQuad = B.hardDrop(b2);
+  assertEqual(secondQuad.linesCleared, 4, 'Second quad clears 4 lines');
+  assertEqual(secondQuad.backToBack, true, 'Second consecutive 4-line clear triggers Back-to-Back!');
+  assert(b2.callouts.some((c) => c.text === 'BACK-TO-BACK!'), 'BACK-TO-BACK! callout pushed');
+
+  // Co-op Boss All-Clear +18 dmg and Back-to-Back +8 dmg
+  const cm = M.createMatch({
+    gameMode: 'coop_boss',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'family', isBot: true },
+    ],
+    seed: 2940,
+  });
+  cm.countdownTimer = 0;
+  cm.status = 'playing';
+  const cp1 = M.getPlayer(cm, 'p1');
+  const hpBefore = cm.boss.hp;
+  for (let x = 0; x < 6; x++) cp1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  cp1.board.active = { type: 'I', rot: 0, x: 6, y: C.TOTAL_ROWS - 2 };
+  M.applyPlayerAction(cm, 'p1', 'hard');
+  assert(hpBefore - cm.boss.hp >= 22, `All-Clear deals base + 18 bonus Boss damage (dealt ${hpBefore - cm.boss.hp})`);
+
+  // Versus All-Clear sends +2 bonus rows to Family/Pro, 0 extra harsh rows to Kid
+  const vmKid = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'Pro', petId: 'sparky', difficulty: 'pro' },
+      { id: 'p2', name: 'Kid', petId: 'bloop', difficulty: 'kid' },
+    ],
+    seed: 2941,
+  });
+  vmKid.countdownTimer = 0;
+  vmKid.status = 'playing';
+  const vp1 = M.getPlayer(vmKid, 'p1');
+  const vp2 = M.getPlayer(vmKid, 'p2');
+  for (let x = 0; x < 6; x++) vp1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  vp1.board.active = { type: 'I', rot: 0, x: 6, y: C.TOTAL_ROWS - 2 };
+  M.applyPlayerAction(vmKid, 'p1', 'hard');
+  assertEqual(B.getPendingGarbageTotal(vp2.board), 0, 'All-Clear single sends 0 harsh extra rows to a Kid target');
+});
+
+test('Task 4: M.computeMatchAwards returns cheerful British English badges for every player', () => {
+  const M = require('../js/match.js');
+  assertEqual(typeof M.computeMatchAwards, 'function', 'M.computeMatchAwards is exported');
+
+  const m = M.createMatch({
+    gameMode: 'versus',
+    seats: [
+      { id: 'p1', name: 'Alex', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'Sam', petId: 'bloop', difficulty: 'family', isBot: true },
+      { id: 'p3', name: 'Jo', petId: 'mocha', difficulty: 'kid', isBot: true },
+    ],
+    seed: 2942,
+  });
+  const p1 = M.getPlayer(m, 'p1');
+  const p2 = M.getPlayer(m, 'p2');
+  const p3 = M.getPlayer(m, 'p3');
+  p1.stats.starlightClears = 2;
+  p2.stats.tricksBought = 4;
+  p3.stats.shieldsBlocked = 2;
+
+  const awards = M.computeMatchAwards(m);
+  assert(awards.p1 && awards.p1.icon && awards.p1.title, 'p1 receives a Family Award');
+  assert(awards.p2 && awards.p2.icon && awards.p2.title, 'p2 receives a Family Award');
+  assert(awards.p3 && awards.p3.icon && awards.p3.title, 'p3 receives a Family Award');
+  assertEqual(awards.p1.title, 'Starlight Sweeper', 'Player with 4-line clears gets Starlight Sweeper');
+  assertEqual(awards.p2.title, 'Cheeky Trickster', 'Player buying most tricks gets Cheeky Trickster');
+  assertEqual(awards.p3.title, 'Bubble Hero', 'Player blocking with Bubble Shield gets Bubble Hero');
 });
 
 // ============================================================================

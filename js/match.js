@@ -154,6 +154,15 @@
     player.petStickerCooldown = 0;
     player.bossDamage = 0;
     player.rescuesUsed = 0;
+    player.stats = {
+      maxCombo: 0,
+      tricksBought: 0,
+      shieldsBlocked: 0,
+      starlightClears: 0,
+      allClears: 0,
+      backToBacks: 0,
+      rescuesUsed: 0,
+    };
   }
 
   function createBossState(playerCount) {
@@ -588,6 +597,7 @@
     if (!target || !target.board) return;
     target.board.bubbleShield = false;
     target.shieldPopTimer = 0.85;
+    if (target.stats) target.stats.shieldsBlocked = (target.stats.shieldsBlocked || 0) + 1;
     if (B.triggerBubbleShieldPop) B.triggerBubbleShieldPop(target.board);
     target.board.callouts.push({
       text: 'BLOCKED!',
@@ -813,10 +823,22 @@
     }
     if (res.linesCleared > 0) {
       const pet = C.PETS[player.petId];
-      if (player.board.combo >= 2 || res.linesCleared >= 4) {
-        player.petDanceTimer = Math.max(player.petDanceTimer || 0, res.linesCleared >= 4 ? 1.5 : 1.0);
+      if (player.stats) {
+        player.stats.maxCombo = Math.max(player.stats.maxCombo || 0, player.board.combo || 0);
+        if (res.linesCleared >= 4) player.stats.starlightClears = (player.stats.starlightClears || 0) + 1;
+        if (res.allClear) player.stats.allClears = (player.stats.allClears || 0) + 1;
+        if (res.backToBack) player.stats.backToBacks = (player.stats.backToBacks || 0) + 1;
       }
-      if (res.countered) {
+      if (player.board.combo >= 2 || res.linesCleared >= 4 || res.allClear) {
+        player.petDanceTimer = Math.max(player.petDanceTimer || 0, res.allClear ? 1.8 : (res.linesCleared >= 4 ? 1.5 : 1.0));
+      }
+      if (res.allClear) {
+        triggerCheer(player, 'ALL CLEAR!', { hop: true, attack: true, duration: 2.2 });
+        pushEvent(match, { type: 'all_clear', playerId: player.id });
+      } else if (res.backToBack) {
+        triggerCheer(player, 'BACK-TO-BACK!', { hop: true, attack: true, duration: 2.0 });
+        pushEvent(match, { type: 'back_to_back', playerId: player.id });
+      } else if (res.countered) {
         triggerCheer(player, pick(C.CHEER_BUBBLES.counter, match.rng), { hop: true, attack: true });
       } else {
         const bucket = res.linesCleared >= 4 ? C.CHEER_BUBBLES.clear4
@@ -832,13 +854,16 @@
         combo: player.board.combo || 1,
         coins: totalCoins,
         countered: !!res.countered,
+        allClear: !!res.allClear,
+        backToBack: !!res.backToBack,
       });
 
       if (match.mode === 'coop_boss' && match.boss && !match.boss.defeated) {
         const dmgTable = [0, 4, 9, 15, 24];
         const baseDmg = dmgTable[Math.min(4, res.linesCleared)] + (player.board.combo >= 2 ? player.board.combo * 2 : 0);
-        dealBossDamage(match, player, baseDmg, { icon: '⭐', colour: pet.accent });
-        advanceStarlightMeter(match, res.linesCleared * 12);
+        const bonusDmg = (res.allClear ? 18 : 0) + (res.backToBack ? 8 : 0);
+        dealBossDamage(match, player, baseDmg + bonusDmg, { icon: res.allClear ? '🌈' : '⭐', colour: pet.accent });
+        advanceStarlightMeter(match, res.linesCleared * 12 + (res.allClear ? 18 : 0));
         // Clearing lines during Slime King's telegraph counters the Boss move!
         if (match.boss.telegraphTimer > 0 && !match.boss.defeated) {
           match.boss.attackCounterProgress += res.linesCleared;
@@ -855,16 +880,20 @@
         const targetId = (res.countered && res.counterTargetId && getPlayer(match, res.counterTargetId) && !getPlayer(match, res.counterTargetId).ko)
           ? res.counterTargetId
           : resolveTargetId(match, player.id);
+        const targetP = getPlayer(match, targetId);
+        // All-Clear sends +2 bonus rows to Family/Pro rivals, and 0 harsh extra rows to Kids!
+        const allClearBonus = (res.allClear && targetP && targetP.difficulty !== 'kid') ? 2 : 0;
+        const totalAttack = (res.attackSent || 0) + allClearBonus;
 
-        if (res.attackSent > 0) {
+        if (totalAttack > 0) {
           deliverGarbageAttack(
             match,
             player,
             targetId,
-            res.attackSent,
-            res.countered ? '🪃 COUNTER!' : `+${res.attackSent}`,
-            res.countered ? '🪃' : '✨',
-            res.countered ? '#5cc9ff' : pet.accent,
+            totalAttack,
+            res.allClear ? '🌈 ALL CLEAR!' : (res.countered ? '🪃 COUNTER!' : `+${totalAttack}`),
+            res.allClear ? '🌈' : (res.countered ? '🪃' : '✨'),
+            res.allClear ? '#ffe45c' : (res.countered ? '#5cc9ff' : pet.accent),
             { isBoomerang: !!res.countered }
           );
         } else if (res.countered && targetId) {
@@ -1110,6 +1139,7 @@
     }
 
     p.coins -= effectiveCost;
+    if (p.stats) p.stats.tricksBought = (p.stats.tricksBought || 0) + 1;
     slot.cooldown = C.TRICK_REFRESH_SEC;
     slot.rotateTimer = C.TRICK_ROTATE_SEC;
     // Bug 6 Fix: Swap to the next Trick immediately so icon, name & price update together in the exact same frame!
@@ -1954,11 +1984,88 @@
     return res;
   }
 
+  function computeMatchAwards(match) {
+    const out = {};
+    if (!match || !Array.isArray(match.players) || !match.players.length) return out;
+    const players = match.players;
+    const assigned = new Set();
+
+    const pickWinner = (scoreFn) => {
+      let bestP = null;
+      let bestVal = 0;
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        if (assigned.has(p.id)) continue;
+        const val = scoreFn(p);
+        if (val > bestVal) {
+          bestVal = val;
+          bestP = p;
+        }
+      }
+      return bestP;
+    };
+
+    const categories = [
+      {
+        award: { icon: '👑', title: 'Boss Buster' },
+        score: (p) => (match.mode === 'coop_boss' ? (p.bossDamage || 0) : 0),
+      },
+      {
+        award: { icon: '✨', title: 'Starlight Sweeper' },
+        score: (p) => ((p.stats && p.stats.allClears) || 0) * 100
+          + ((p.stats && p.stats.starlightClears) || 0) * 20
+          + ((p.board && p.board.linesClearedTotal >= 4) ? p.board.linesClearedTotal : 0),
+      },
+      {
+        award: { icon: '🛡️', title: 'Bubble Hero' },
+        score: (p) => (p.stats && p.stats.shieldsBlocked) || 0,
+      },
+      {
+        award: { icon: '🎭', title: 'Cheeky Trickster' },
+        score: (p) => (p.stats && p.stats.tricksBought) || 0,
+      },
+      {
+        award: { icon: '🔥', title: 'Combo Wiz' },
+        score: (p) => ((p.stats && p.stats.backToBacks) || 0) * 10
+          + (((p.stats && p.stats.maxCombo) || 0) >= 2 ? p.stats.maxCombo : 0),
+      },
+      {
+        award: { icon: '💖', title: 'Comeback Star' },
+        score: (p) => (p.rescuesUsed || 0) * 4 + (p.heartsLost || 0),
+      },
+    ];
+
+    for (let c = 0; c < categories.length; c++) {
+      const winner = pickWinner(categories[c].score);
+      if (winner) {
+        out[winner.id] = Object.assign({}, categories[c].award);
+        assigned.add(winner.id);
+      }
+    }
+
+    const fallbacks = [
+      { icon: '🧱', title: 'Tidy Builder' },
+      { icon: '🌟', title: 'Sunny Spirit' },
+      { icon: '💛', title: 'Cosy Star' },
+      { icon: '🍀', title: 'Lucky Charm' },
+    ];
+    let fbIdx = 0;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (!out[p.id]) {
+        out[p.id] = Object.assign({}, fallbacks[fbIdx % fallbacks.length]);
+        fbIdx++;
+      }
+    }
+    return out;
+  }
+
   return {
     createMatch,
     getPlayer,
     getStandingPlayers,
     getStandings,
+    computeMatchAwards,
     setTargetMode,
     cycleTargetMode,
     setManualTarget,

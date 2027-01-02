@@ -69,6 +69,17 @@
     return 0;
   }
 
+  function isBoardEmpty(board) {
+    if (!board || !board.grid) return true;
+    for (let y = 0; y < C.TOTAL_ROWS; y++) {
+      const row = board.grid[y];
+      for (let x = 0; x < C.COLS; x++) {
+        if (row[x] !== 0) return false;
+      }
+    }
+    return true;
+  }
+
   function getDangerLevel(board) {
     const h = getStackHeight(board);
     if (h >= 14) return 'red';
@@ -654,6 +665,8 @@
     let lineCoins = 0;
     let paintChainPopped = 0;
     let garbageLanded = 0;
+    let allClear = false;
+    let backToBack = false;
     const pieceCoins = (!board.pureClassic && (board.piecesPlaced % (C.PIECES_PER_COIN || 2) === 0)) ? 1 : 0;
 
     if (splicedRows.length > 0) {
@@ -753,6 +766,56 @@
         });
       }
 
+      // Back-to-Back 4-line STARLIGHT! streak detection
+      const isQuad = linesCleared >= 4;
+      backToBack = isQuad && !!board.b2bActive;
+      board.b2bActive = isQuad;
+      if (backToBack) {
+        board.callouts.push({
+          text: 'BACK-TO-BACK!',
+          colour: '#ff9d47',
+          accent: '#fffbe0',
+          row: Math.max(2, clearRowAvg - 1.8),
+          timer: C.CALLOUT_SEC,
+          maxTimer: C.CALLOUT_SEC,
+          big: true,
+        });
+      }
+
+      // All-Clear detection (100% spotless board!)
+      allClear = isBoardEmpty(board);
+      if (allClear) {
+        board.callouts.push({
+          text: 'ALL CLEAR!',
+          colour: '#ffe45c',
+          accent: '#ff70d9',
+          row: 9,
+          timer: C.CALLOUT_SEC + 0.35,
+          maxTimer: C.CALLOUT_SEC + 0.35,
+          big: true,
+        });
+        const acCols = ['#ffd94a', '#ff7597', '#4fd2ff', '#6ce077', '#c27dff', '#ff9d47'];
+        for (let k = 0; k < 20; k++) {
+          const ang = (k / 20) * Math.PI * 2 + board.rng() * 0.3;
+          const spd = 2.6 + board.rng() * 4.4;
+          board.lineConfetti.push({
+            x: 5 + (board.rng() - 0.5) * 3.2,
+            y: 11,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 2.8,
+            rot: board.rng() * Math.PI * 2,
+            vrot: (board.rng() - 0.5) * 12,
+            colour: acCols[k % acCols.length],
+            isStar: true,
+            timer: 1.05,
+            maxTimer: 1.05,
+          });
+        }
+        if (board.lineConfetti.length > 32) {
+          board.lineConfetti.splice(0, board.lineConfetti.length - 32);
+        }
+      }
+
       const baseAttack = C.LINE_ATTACK_TABLE[Math.min(4, linesCleared)] || 0;
       const comboBonus = board.combo >= 3 ? Math.min(2, board.combo - 2) : (board.combo === 2 && linesCleared === 1 ? 1 : 0);
       const rawAttack = baseAttack + comboBonus;
@@ -785,7 +848,9 @@
       if (!board.pureClassic) {
         const baseCoins = C.LINE_COIN_TABLE[Math.min(4, linesCleared)] || 0;
         const comboCoins = board.combo >= 2 ? 1 : 0;
-        lineCoins = baseCoins + comboCoins;
+        const b2bCoins = backToBack ? 2 : 0;
+        const allClearCoins = allClear ? 6 : 0;
+        lineCoins = baseCoins + comboCoins + b2bCoins + allClearCoins;
       }
     } else {
       board.combo = 0;
@@ -819,6 +884,8 @@
       paintChainPopped,
       garbageLanded,
       isBombArmed: isBombPiece,
+      allClear,
+      backToBack,
       combo: board.combo,
       toppedOut,
     };
@@ -2168,6 +2235,7 @@
     applyGiggleTwist,
     applyRescueClear,
     getStackHeight,
+    isBoardEmpty,
     getDangerLevel,
     getSilhouette,
     hydrateBoardFromSilhouette,

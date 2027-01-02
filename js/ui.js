@@ -84,6 +84,8 @@
     let cachedAnchors = null;
     let cachedAnchorsLocalId = null;
     let lastHudCache = {};
+    const sittingWins = new Map();
+    let lastTalliedMatchKey = '';
     const reducedMotionQuery = typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
       : null;
@@ -1182,6 +1184,18 @@
       clearSunsetTint(match ? match.arena : 'windmill_meadow');
       const ranked = M.getStandings(match);
       const winner = ranked[0];
+      const awards = M.computeMatchAwards ? M.computeMatchAwards(match) : {};
+      const matchKey = `${match.seed}_${(match.elapsedSec || 0).toFixed(2)}_${match.finishReason || ''}`;
+      if (matchKey !== lastTalliedMatchKey) {
+        lastTalliedMatchKey = matchKey;
+        if (match.mode === 'coop_boss') {
+          if (match.bossVictory) {
+            sittingWins.set('Team Boss Wins', (sittingWins.get('Team Boss Wins') || 0) + 1);
+          }
+        } else if (winner) {
+          sittingWins.set(winner.name, (sittingWins.get(winner.name) || 0) + 1);
+        }
+      }
       if (match.mode === 'coop_boss') {
         el('victoryTitle').textContent = match.bossVictory ? '🎉 Slime King Defeated!' : '💛 Nice Try, Team!';
         el('victorySub').textContent = match.bossVictory
@@ -1196,10 +1210,32 @@
             : 'Heart Rescue Champion! Last star standing!');
       }
 
+      // Ephemeral in-session "Wins This Sitting" pill (purely celebratory, zero carryover!)
+      const inner = dlg.querySelector('.victory-inner');
+      let tallyEl = el('sittingTallyPill');
+      if (!tallyEl && inner) {
+        tallyEl = document.createElement('div');
+        tallyEl.id = 'sittingTallyPill';
+        tallyEl.className = 'sitting-tally-pill';
+        const stList = el('victoryStandings');
+        if (stList) inner.insertBefore(tallyEl, stList);
+      }
+      if (tallyEl) {
+        if (sittingWins.size > 0) {
+          const parts = [];
+          sittingWins.forEach((cnt, nm) => parts.push(`${nm} ${cnt}`));
+          tallyEl.textContent = `🏆 Wins This Sitting: ${parts.slice(0, 4).join(' · ')}`;
+          tallyEl.classList.remove('hidden');
+        } else {
+          tallyEl.classList.add('hidden');
+        }
+      }
+
       const list = el('victoryStandings');
       list.innerHTML = '';
       ranked.forEach((p, idx) => {
         const pet = C.PETS[p.petId] || C.PETS.sparky;
+        const aw = awards[p.id];
         const row = document.createElement('div');
         row.className = `standing-row${idx === 0 ? ' winner' : ''}`;
         const stat = match.mode === 'coop_boss'
@@ -1207,11 +1243,21 @@
           : (match.mode === 'knockout_bo3'
             ? `👑 ${p.crowns} · ${p.board.linesClearedTotal} lines`
             : `⭐ ${p.starPoints} · ${p.hearts}💛 · ${p.board.linesClearedTotal}L`);
+        const leftWrap = document.createElement('div');
+        leftWrap.className = 'standing-left';
         const leftSpan = document.createElement('span');
         leftSpan.textContent = `#${idx + 1} ${pet.badge} ${p.name}`;
+        leftWrap.appendChild(leftSpan);
+        if (aw) {
+          const awPill = document.createElement('span');
+          awPill.className = 'award-pill';
+          awPill.textContent = `${aw.icon} ${aw.title}`;
+          leftWrap.appendChild(awPill);
+        }
         const rightSpan = document.createElement('span');
+        rightSpan.className = 'standing-stat';
         rightSpan.textContent = stat;
-        row.appendChild(leftSpan);
+        row.appendChild(leftWrap);
         row.appendChild(rightSpan);
         list.appendChild(row);
       });
