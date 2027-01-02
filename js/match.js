@@ -1414,11 +1414,7 @@
     if (trickId === 'giggle_twist') {
       effect = B.applyGiggleTwist(target.board, isKid);
     } else if (trickId === 'mystery_ribbon') {
-      target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
-      target.board.mysteryRibbonKid = isKid;
-      target.board.mysteryRibbonPopTimer = 0.58;
-      target.board.mysteryRibbonPopMax = 0.58;
-      effect = { wrapped: target.board.mysteryRibbonRemaining, clue: isKid };
+      effect = B.applyMysteryRibbon(target.board, isKid);
     } else if (trickId === 'row_scrambler') {
       effect = B.applyRowScrambler(target.board, isKid);
     } else if (trickId === 'mirror_flip') {
@@ -1491,12 +1487,7 @@
         return { ok: true, blocked: true };
       }
       if (payload.trickId === 'giggle_twist') B.applyGiggleTwist(target.board, isKid);
-      else if (payload.trickId === 'mystery_ribbon') {
-        target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
-        target.board.mysteryRibbonKid = isKid;
-        target.board.mysteryRibbonPopTimer = 0.58;
-        target.board.mysteryRibbonPopMax = 0.58;
-      } else if (payload.trickId === 'row_scrambler') B.applyRowScrambler(target.board, isKid);
+      else if (payload.trickId === 'mystery_ribbon') B.applyMysteryRibbon(target.board, isKid); else if (payload.trickId === 'row_scrambler') B.applyRowScrambler(target.board, isKid);
       else if (payload.trickId === 'mirror_flip') {
         target.board.mirrorSheenTimer = 0.65;
         target.board.mirrorSheenMax = 0.65;
@@ -2190,10 +2181,7 @@
                 B.applyFrostLockImpact(tp.board, isKid);
                 tp.board.frostLockDrops = isKid ? 1 : 2;
               } else if (move.id === 'icicle_tumble') {
-                tp.board.mysteryRibbonRemaining = isKid ? 1 : 2;
-                tp.board.mysteryRibbonKid = isKid;
-                tp.board.mysteryRibbonPopTimer = 0.58;
-                tp.board.mysteryRibbonPopMax = 0.58;
+                B.applyMysteryRibbon(tp.board, isKid);
               } else if (move.id === 'giggle_spores') {
                 B.applyGiggleTwist(tp.board, isKid);
               } else if (move.id === 'bouncy_caps') {
@@ -2360,9 +2348,9 @@
         return { ok: true, skillId, targetId: p.id, effect: { shield: true } };
       }
       if (skillId === 'golden_drop') {
-        B.applyGoldenDrop(p.board);
-        triggerCheer(p, 'Golden 1×1!', { hop: true, attack: true });
-        return { ok: true, skillId, targetId: p.id, effect: { helperQueued: true } };
+        B.applyGoldenDrop(p.board, 2);
+        triggerCheer(p, 'Golden ×2!', { hop: true, attack: true });
+        return { ok: true, skillId, targetId: p.id, effect: { helperQueued: true, count: 2 } };
       }
       if (skillId === 'rainbow_beam') {
         const res = B.applyRainbowBeam(p.board);
@@ -2519,11 +2507,7 @@
     if (trickId === 'giggle_twist') {
       effect = B.applyGiggleTwist(target.board, isKid);
     } else if (trickId === 'mystery_ribbon') {
-      target.board.mysteryRibbonRemaining = isKid ? 1 : 2;
-      target.board.mysteryRibbonKid = isKid;
-      target.board.mysteryRibbonPopTimer = 0.58;
-      target.board.mysteryRibbonPopMax = 0.58;
-      effect = { wrapped: target.board.mysteryRibbonRemaining, clue: isKid };
+      effect = B.applyMysteryRibbon(target.board, isKid);
     } else if (trickId === 'row_scrambler') {
       effect = B.applyRowScrambler(target.board, isKid);
     } else if (trickId === 'mirror_flip') {

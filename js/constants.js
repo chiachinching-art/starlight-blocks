@@ -6,7 +6,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const APP_VERSION = 'v3.2';
+  const APP_VERSION = 'v3.4';
   const DEV_PASSCODE = '1234';
   const COLS = 10;
   const VISIBLE_ROWS = 20;
@@ -684,7 +684,7 @@
       cost: 3,
       target: 'rival',
       colour: '#ff8ad4',
-      desc: 'Spins rival’s falling piece once (Kid: Next piece).',
+      desc: 'Spins rival’s falling piece and locks its rotation (🔒) until dropped (Kid: spins Next piece).',
       bossDesc: 'Spins the Boss dizzy for bonus Boss damage!',
     },
     mystery_ribbon: {
@@ -697,7 +697,7 @@
       cost: 4,
       target: 'rival',
       colour: '#ff7096',
-      desc: 'Wraps rival’s next 2 pieces in gift boxes (Kid: 1 with clue).',
+      desc: 'Pops a gift bow on rival’s falling piece, swapping it mid-air into a surprise shape (Kid: wraps & swaps Next).',
       bossDesc: 'Tosses a cheeky gift box at the Boss for bonus Boss damage!',
     },
     magnet_fix: {

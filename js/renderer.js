@@ -1155,7 +1155,9 @@
       const leanAngle = (board.moveLean || 0) * 0.095;
       const rs = board.rotSpring || 0;
       const springAngle = rs > 0 ? Math.sin(rs * Math.PI * 2.2) * rs * 0.28 * (board.rotSpringDir || 1) : 0;
-      const totalAngle = leanAngle + springAngle;
+      const lockShakeT = board.rotateLockShakeTimer || 0;
+      const lockShakeAngle = lockShakeT > 0 ? Math.sin(lockShakeT * 52) * 0.14 * (lockShakeT / 0.34) : 0;
+      const totalAngle = leanAngle + springAngle + lockShakeAngle;
       const rp = board.rotPop || 0;
       const rotScale = rp > 0 ? (1 + Math.sin(rp * Math.PI) * 0.075) : 1;
 
@@ -1178,6 +1180,107 @@
         }
       }
       ctx.restore();
+
+      // v3.4 Giggle Twist Rotation Lock: Crisp storybook padlock badge directly on the locked falling piece!
+      if (board.active.rotationLocked && aCount > 0) {
+        const cx0 = avgAx / aCount;
+        const cy0 = avgAy / aCount;
+        const shakeX = lockShakeT > 0 ? Math.sin(lockShakeT * 56) * cell * 0.16 : 0;
+        const lx = cx0 + shakeX;
+        const ly = cy0;
+        const badgeR = Math.max(9, cell * 0.44);
+        ctx.save();
+        // Warm pink/gold circular badge behind the padlock (zero shadowBlur)
+        ctx.fillStyle = 'rgba(255, 138, 212, 0.94)';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(lx, ly, badgeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Padlock shackle arch
+        const sw = badgeR * 0.46;
+        ctx.strokeStyle = '#fffbe0';
+        ctx.lineWidth = Math.max(2, badgeR * 0.2);
+        ctx.beginPath();
+        ctx.arc(lx, ly - badgeR * 0.14, sw, Math.PI, 0);
+        ctx.stroke();
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        // Golden padlock body
+        const bw = badgeR * 1.12;
+        const bh = badgeR * 0.78;
+        const bx = lx - bw / 2;
+        const by = ly - badgeR * 0.06;
+        ctx.fillStyle = '#ffd94a';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1.8;
+        roundRectPath(ctx, bx, by, bw, bh, Math.max(2, badgeR * 0.22));
+        ctx.fill();
+        ctx.stroke();
+        // Keyhole dot
+        ctx.fillStyle = OUTLINE;
+        ctx.beginPath();
+        ctx.arc(lx, by + bh * 0.48, Math.max(1.6, badgeR * 0.14), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // v3.4 Mystery Ribbon Surprise Swap: Popping ribbon bow & confetti burst over the swapped falling piece!
+      if (board.mysteryRibbonSwapFx && board.mysteryRibbonSwapFx.timer > 0 && aCount > 0) {
+        const mf = board.mysteryRibbonSwapFx;
+        const mp = 1 - mf.timer / mf.maxTimer;
+        const cx0 = avgAx / aCount;
+        const cy0 = avgAy / aCount;
+        const fade = Math.max(0, 1 - Math.max(0, (mp - 0.62) / 0.38));
+        ctx.save();
+        ctx.globalAlpha = fade;
+        // Expanding ribbon ring
+        ctx.strokeStyle = '#ff7096';
+        ctx.lineWidth = 3.0 * (1 - mp * 0.5);
+        ctx.beginPath();
+        ctx.arc(cx0, cy0, cell * (0.65 + mp * 1.65), 0, Math.PI * 2);
+        ctx.stroke();
+        // Popping red-pink ribbon bow perched above the swapped piece
+        if (mp < 0.75) {
+          const bowScale = mp < 0.22 ? (0.5 + (mp / 0.22) * 0.72) : (1.22 - ((mp - 0.22) / 0.53) * 0.35);
+          const bowY = cy0 - cell * (0.85 + mp * 0.45);
+          ctx.save();
+          ctx.translate(cx0, bowY);
+          ctx.scale(bowScale, bowScale);
+          ctx.fillStyle = '#ff3b6b';
+          ctx.strokeStyle = OUTLINE;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.ellipse(-cell * 0.34, 0, cell * 0.36, cell * 0.22, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(cell * 0.34, 0, cell * 0.36, cell * 0.22, 0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ffd94a';
+          ctx.beginPath();
+          ctx.arc(0, 0, cell * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Confetti burst
+        for (let i = 0; i < mf.pieces.length; i++) {
+          const pc = mf.pieces[i];
+          const px = cx0 + pc.vx * cell * mp * 1.15;
+          const py = cy0 + pc.vy * cell * mp * 1.15 + mp * mp * cell * 0.9;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(pc.rot + mp * 6.5);
+          ctx.fillStyle = pc.colour;
+          ctx.fillRect(-pc.size * cell * 0.5, -pc.size * cell * 0.3, pc.size * cell, pc.size * cell * 0.6);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
 
       // v2.8 Giggle Twist: Pink-and-gold sparkle whirlwind with floating musical notes & bouncy "Wheee!" wobble!
       if (board.giggleTwistFx && board.giggleTwistFx.mode === 'active' && aCount > 0) {

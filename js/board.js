@@ -298,6 +298,8 @@
       bubbleDomeFx: null,
       bubblePopFx: null,
       mysteryRibbonOpenFx: null,
+      mysteryRibbonSwapFx: null,
+      rotateLockShakeTimer: 0,
       blockImpulses: [],
       flyingBlocks: [],
       skillFrameGlow: null,
@@ -379,6 +381,7 @@
       rot: board.active.rot,
       x: board.active.x + dx,
       y: board.active.y + dy,
+      rotationLocked: !!board.active.rotationLocked,
     };
     if (!canPlace(board, candidate)) return false;
     board.active = candidate;
@@ -392,8 +395,12 @@
     return true;
   }
 
-  function rotatePiece(board, dir) {
+  function rotatePiece(board, dir, opts) {
     if (!board.active) return false;
+    if (board.active.rotationLocked && !(opts && opts.force)) {
+      board.rotateLockShakeTimer = 0.28;
+      return false;
+    }
     if (board.active.type === 'O' || board.active.type === 'H1' || board.active.type === 'BOMB') return true;
     const oldRot = board.active.rot;
     const newRot = ((oldRot + (dir < 0 ? -1 : 1)) % 4 + 4) % 4;
@@ -406,6 +413,7 @@
         rot: newRot,
         x: board.active.x + kicks[i][0],
         y: board.active.y + kicks[i][1],
+        rotationLocked: !!board.active.rotationLocked,
       };
       if (canPlace(board, candidate)) {
         board.active = candidate;
@@ -1668,6 +1676,13 @@
       board.giggleTwistFx.timer -= safeDt;
       if (board.giggleTwistFx.timer <= 0) board.giggleTwistFx = null;
     }
+    if (board.mysteryRibbonSwapFx) {
+      board.mysteryRibbonSwapFx.timer -= safeDt;
+      if (board.mysteryRibbonSwapFx.timer <= 0) board.mysteryRibbonSwapFx = null;
+    }
+    if ((board.rotateLockShakeTimer || 0) > 0) {
+      board.rotateLockShakeTimer = Math.max(0, board.rotateLockShakeTimer - safeDt);
+    }
     if (board.magnetFixFx) {
       board.magnetFixFx.timer -= safeDt;
       if (board.magnetFixFx.timer <= 0) board.magnetFixFx = null;
@@ -2070,12 +2085,110 @@
     if (isKid) {
       board.nextInitialRot = ((board.nextInitialRot || 0) + 1) % 4;
       board.giggleTwistFx = { timer: 0.72, maxTimer: 0.72, mode: 'next' };
-      return { twisted: true, mode: 'next' };
+      return { twisted: true, mode: 'next', locked: false };
     }
-    if (!board.active) return { twisted: false, mode: 'active' };
-    const ok = rotatePiece(board, 1);
-    board.giggleTwistFx = { timer: 0.72, maxTimer: 0.72, mode: 'active' };
-    return { twisted: ok, mode: 'active' };
+    if (!board.active) return { twisted: false, mode: 'active', locked: false };
+    const ok = rotatePiece(board, 1, { force: true });
+    board.active.rotationLocked = true;
+    board.rotateLockShakeTimer = 0.34;
+    board.giggleTwistFx = { timer: 0.82, maxTimer: 0.82, mode: 'active' };
+    board.callouts.push({
+      text: '🔒 TWIST LOCKED!',
+      colour: '#ff8ad4',
+      accent: '#fffbe0',
+      row: Math.max(3, (board.active.y || 4) - C.BUFFER_ROWS),
+      timer: C.CALLOUT_SEC,
+      maxTimer: C.CALLOUT_SEC,
+      big: false,
+    });
+    return { twisted: ok, mode: 'active', locked: true };
+  }
+
+  function pickSurpriseSwapType(curType, rng) {
+    const r = typeof rng === 'function' ? rng : Math.random;
+    const tricky = ['S', 'Z'].filter((t) => t !== curType);
+    const others = ['T', 'J', 'L'].filter((t) => t !== curType);
+    if (tricky.length > 0 && (others.length === 0 || r() < 0.72)) {
+      return tricky[Math.floor(r() * tricky.length)];
+    }
+    return others[Math.floor(r() * others.length)];
+  }
+
+  function applyMysteryRibbon(board, isKid) {
+    ensureNextQueue(board);
+    if (isKid) {
+      const curNext = board.nextQueue[0];
+      if (curNext && curNext !== 'H1' && curNext !== 'BOMB') {
+        board.nextQueue[0] = pickSurpriseSwapType(curNext, board.rng);
+      }
+      board.mysteryRibbonRemaining = 1;
+      board.mysteryRibbonKid = true;
+      board.mysteryRibbonPopTimer = 0.58;
+      board.mysteryRibbonPopMax = 0.58;
+      return { wrapped: 1, clue: true, mode: 'next', swappedTo: board.nextQueue[0] };
+    }
+
+    if (board.active && board.active.type !== 'H1' && board.active.type !== 'BOMB') {
+      const oldType = board.active.type;
+      const newType = pickSurpriseSwapType(oldType, board.rng);
+      const nudges = [
+        [0, 0], [-1, 0], [1, 0], [0, -1],
+        [-2, 0], [2, 0], [0, -2], [-1, -1], [1, -1],
+      ];
+      let placed = null;
+      for (let i = 0; i < nudges.length; i++) {
+        const cand = {
+          type: newType,
+          rot: 0,
+          x: board.active.x + nudges[i][0],
+          y: board.active.y + nudges[i][1],
+          rotationLocked: !!board.active.rotationLocked,
+        };
+        if (canPlace(board, cand)) {
+          placed = cand;
+          break;
+        }
+      }
+      if (placed) {
+        board.active = placed;
+        board.rotPop = 1.0;
+        const colours = ['#ff7096', '#ffd94a', '#4fd2ff', '#6ce077', '#c27dff', '#fffbe0'];
+        const pieces = [];
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2 + (board.rng() - 0.5) * 0.3;
+          pieces.push({
+            vx: Math.cos(ang) * (1.8 + board.rng() * 2.2),
+            vy: Math.sin(ang) * (1.8 + board.rng() * 2.2) - 0.9,
+            colour: colours[i % colours.length],
+            size: 0.18 + board.rng() * 0.14,
+            rot: board.rng() * Math.PI * 2,
+          });
+        }
+        board.mysteryRibbonSwapFx = { timer: 0.85, maxTimer: 0.85, pieces };
+        board.callouts.push({
+          text: '🎁 SURPRISE!',
+          colour: '#ff7096',
+          accent: '#fffbe0',
+          row: Math.max(3, (board.active.y || 4) - C.BUFFER_ROWS),
+          timer: C.CALLOUT_SEC,
+          maxTimer: C.CALLOUT_SEC,
+          big: false,
+        });
+        triggerSkillImpactPunch(board, '#ff7096', { hitStop: 0.03, jolt: 0.14 });
+        return { swapped: true, mode: 'active', fromType: oldType, toType: newType };
+      }
+    }
+
+    // Safe fallback if active piece is a Golden Helper, Spark Bomb, or null
+    const curNext = board.nextQueue[0];
+    if (curNext && curNext !== 'H1' && curNext !== 'BOMB') {
+      board.nextQueue[0] = pickSurpriseSwapType(curNext, board.rng);
+    }
+    board.mysteryRibbonRemaining = 1;
+    board.mysteryRibbonKid = false;
+    board.mysteryRibbonPopTimer = 0.58;
+    board.mysteryRibbonPopMax = 0.58;
+    return { swapped: true, wrapped: 1, mode: 'next', swappedTo: board.nextQueue[0] };
   }
 
   function applyRescueClear(board) {
@@ -2186,6 +2299,8 @@
     board.rainbowWaveTimer = 0;
     board.mysteryRibbonRemaining = 0;
     board.mysteryRibbonOpenFx = null;
+    board.mysteryRibbonSwapFx = null;
+    board.rotateLockShakeTimer = 0;
     if (!board.active || !canPlace(board, board.active)) {
       spawnNextPiece(board);
     }
@@ -2458,6 +2573,7 @@
     applyMagnetFix,
     applyRowScrambler,
     applyGiggleTwist,
+    applyMysteryRibbon,
     applyRescueClear,
     patchSingleTrappedHole,
     applyTeamRescue,

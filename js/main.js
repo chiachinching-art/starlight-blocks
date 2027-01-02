@@ -1694,7 +1694,7 @@
         me.board.bubbleExpandMax = 0.56;
         B.triggerSkillImpactPunch(me.board, '#5cd6ff', { hitStop: 0, jolt: 0.14 });
       } else if (skillId === 'golden_drop') {
-        B.applyGoldenDrop(me.board);
+        B.applyGoldenDrop(me.board, 2);
         B.stepBoard(me.board, 0.34, false);
       } else if (skillId === 'slime_splat') {
         me.board.slimeSplatTimer = 3.2;
@@ -1750,10 +1750,8 @@
         B.applyGiggleTwist(me.board, false);
         if (me.board.giggleTwistFx) me.board.giggleTwistFx.timer = me.board.giggleTwistFx.maxTimer * 0.55;
       } else if (trickId === 'mystery_ribbon') {
-        me.board.mysteryRibbonRemaining = 2;
-        me.board.mysteryRibbonKid = false;
-        me.board.mysteryRibbonPopTimer = 0.35;
-        me.board.mysteryRibbonPopMax = 0.58;
+        B.applyMysteryRibbon(me.board, false);
+        if (me.board.mysteryRibbonSwapFx) me.board.mysteryRibbonSwapFx.timer = me.board.mysteryRibbonSwapFx.maxTimer * 0.55;
       } else if (trickId === 'magnet_fix') {
         // Ensure a visible gap so magnet moves blocks
         me.board.grid[C.TOTAL_ROWS - 1][4] = 0;

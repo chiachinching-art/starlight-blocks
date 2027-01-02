@@ -1,15 +1,21 @@
-# Handoff — Starlight Blocks (`v3.3`)
+# Handoff — Starlight Blocks (`v3.4`)
 
 - **Current Branch:** `main` (published live to GitHub Pages)
 - **Live Public URL:** `https://chiachinching-art.github.io/starlight-blocks/` (GitHub Pages from `main`, completely separate from Starlight Meadows)
 - **GitHub Repository:** `https://github.com/chiachinching-art/starlight-blocks`
-- **Design Documents:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md` · Skill Lab: `docs/superpowers/specs/2027-01-02-skill-lab-design.md` · v3.2 Skill Balance: `docs/superpowers/specs/2027-01-02-skill-balance-v32-design.md`
+- **Design Documents:** `docs/superpowers/specs/2027-01-01-starlight-blocks-v1-design.md` · Skill Lab: `docs/superpowers/specs/2027-01-02-skill-lab-design.md` · v3.2 Skill Balance: `docs/superpowers/specs/2027-01-02-skill-balance-v32-design.md` · v3.4 Tricks & Golden Fix: `docs/superpowers/specs/2027-01-02-tricks-and-golden-fix-design.md`
 - **Master Build Plan (`v2.9 → v3.0`):** `docs/superpowers/plans/2027-01-02-master-oneshot-v29-to-v30.md`
 - **Live Game Brief (Google Doc for Gemini Notebook):** [Starlight Blocks — Live Game Brief](https://docs.google.com/document/d/1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4/edit) (`1s-hMZXl-m0QvkFErQA4Ql6b2PxCWS11JVBDONd3XUY4`)
 - **Game Review & Future Ideas (Google Doc):** [Starlight Blocks — Game Review & Future Ideas](https://docs.google.com/document/d/1ijQVQneJP3EjP7fUWzSCtpY1SN9At5uG-4d-f8HIg0Q/edit) (`1ijQVQneJP3EjP7fUWzSCtpY1SN9At5uG-4d-f8HIg0Q`)
 - **Action Plan (Google Doc):** [Starlight Blocks — Action Plan](https://docs.google.com/document/d/1pbHg1R_gJ4DzGhyxFni4WXecYEpG6iYfrqrK1diokX0/edit) (`1pbHg1R_gJ4DzGhyxFni4WXecYEpG6iYfrqrK1diokX0`)
-- **Tests (All Green):** `63/63` logic, v2.9–v3.3 rules, bots, audio, Boss trio, Boss Cast Pop-Out, Team Rescue, 4 Pet Ultimates & Skill Lab tests (`node tests/verify_logic.js`) · `7/7` v3.0+ Mobile & Desktop E2E + visual proof checks (`node tests/verify_v30.js`) · `9/9` Skill Lab Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all JS modules.
+- **Tests (All Green):** `64/64` logic, v2.9–v3.4 rules, bots, audio, Boss trio, Boss Cast Pop-Out, Team Rescue, 4 Pet Ultimates, Trick Reworks & Skill Lab tests (`node tests/verify_logic.js`) · `7/7` v3.0+ Mobile & Desktop E2E + visual proof checks (`node tests/verify_v30.js`) · `9/9` Skill Lab Chrome E2E checks (`node tests/verify_v26_dev.js`) · `37/37` complete 4-layout regression checks (`node tests/visual_e2e.js`, `0` console errors, `0` broken assets, `0` clipping/overlaps) · `node --check` clean on all JS modules.
 - **Visual Proofs (`testing result/v3.3/`):** `01_mobile_bigger_boss_and_sos.png`, `02_mobile_boss_skill_popout.png`, `03_desktop_boss_hit_and_sos.png`, `04_desktop_boss_throwing_blocks.png`, `05_mobile_pet_ultimate_popout.png`.
+
+## v3.4 Giggle Twist Rotation Lock, Mystery Ribbon Surprise Swap & Skill Lab Golden Fix (`2027-01-02`)
+- **Giggle Twist Upgrade (3🪙):** Spins the rival's falling piece once and **locks its rotation** until dropped (or swapped with HOLD), showing a crisp golden padlock badge (`🔒`) right on the falling piece, a locked wobble when attempting to rotate, and a `🔒 TWIST LOCKED!` callout. Kid mode stays gentle (spins NEXT piece without locking rotation). Truffle Toad's `Giggle Spores!` uses the same upgraded helper.
+- **Mystery Ribbon Rework (4🪙 — Surprise Shape Swap):** Pops a ribboned gift bow and confetti burst right on the rival's falling piece and **swaps it mid-air into a tricky surprise shape** (guaranteed different from their current piece, favouring `S`/`Z` zigzags, and never overwriting a Golden `1×1` Helper or Spark Bomb) with a `🎁 SURPRISE!` callout. Kid mode wraps and swaps the NEXT piece with a width clue. Frost Yeti's `Icicle Tumble!` uses the same upgraded helper.
+- **Golden 1×1 Skill Lab Fix:** Fixed Skill Lab testing so **Golden 1×1** queues **2** Golden cubes, matching live matches.
+- **Visual Proofs (`testing result/v3.4/`):** `01_giggle_twist_lock.png`, `02_mystery_ribbon_swap.png`.
 
 ## v3.3 Fierce Co-op Boss Battles, Option 2 Phone Layout, 4 Pet Ultimates & Team Rescue (`2027-01-02`)
 - **Fiercer Kid-Cool Raid Boss Art (9 New Compressed WebP Sprites, 36–48 KB each):** Regenerated **Slime King**, **Frost Yeti**, and **Truffle Toad** (Idle, Attack, and Hit poses) as bold, fierce cartoon raid bosses with crisp `#4c2b1a` outlines, roaring attack poses, and dizzy bonked hit poses.

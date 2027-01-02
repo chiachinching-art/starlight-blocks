@@ -1276,7 +1276,7 @@ test('test_v21_all_5_shop_tricks_trigger_board_animations', () => {
     assert(res.ok, `Trick ${tid} purchase must succeed`);
   }
   assert(p2.board.giggleTwistFx && p2.board.giggleTwistFx.timer > 0, 'Giggle Twist sets dizzy star orbit FX');
-  assert(p2.board.mysteryRibbonPopTimer > 0, 'Mystery Ribbon sets bow pop FX');
+  assert((p2.board.mysteryRibbonSwapFx && p2.board.mysteryRibbonSwapFx.timer > 0) || p2.board.mysteryRibbonPopTimer > 0, 'Mystery Ribbon sets swap/bow pop FX');
   assert(p1.board.magnetFixFx && p1.board.magnetFixFx.moves.length > 0, 'Magnet Fix records sliding block moves');
   assert(p2.board.rowScrambleFx && p2.board.rowScrambleFx.rows.length > 0, 'Row Scrambler records wavy row shifts');
   assert(p2.board.mirrorSheenTimer > 0, 'Mirror Flip sets sparkling mirror sheen FX');
@@ -1680,7 +1680,7 @@ test('v2.6 Developer Toolbox passcode, live auto-populating rosters, engine dev 
   const M = require('../js/match.js');
   const Dev = require('../js/devtools.js');
 
-  assertEqual(C.APP_VERSION, 'v3.2', 'APP_VERSION is v3.2');
+  assertEqual(C.APP_VERSION, 'v3.4', 'APP_VERSION is v3.4');
   assertEqual(C.DEV_PASSCODE, '1234', 'Default DEV_PASSCODE is 1234');
   assert(Dev.checkPasscode('1234', C), 'Passcode 1234 unlocks');
   assert(!Dev.checkPasscode('0000', C), 'Wrong passcode rejected');
@@ -2470,12 +2470,12 @@ test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Ph
   assertEqual(ap1.board.frostLockDrops, 2, 'Frost Yeti Snowball Freeze freezes Family bottom rows for 2 drops');
   assertEqual(ap2.board.frostLockDrops, 1, 'Frost Yeti Snowball Freeze freezes Kid bottom rows for 1 drop');
 
-  // Move 2: Icicle Tumble! -> Mystery Ribbon wrap
+  // Move 2: Icicle Tumble! -> Mystery Ribbon surprise swap (or NEXT wrap fallback)
   arctic.boss.nextMove = C.BOSSES.frost_yeti.moves[1];
   arctic.boss.telegraphTimer = 0.05;
   M.stepMatch(arctic, 0.1);
   for (let s = 0; s < 14; s++) M.stepMatch(arctic, 0.1);
-  assert(ap1.board.mysteryRibbonRemaining >= 1, 'Frost Yeti Icicle Tumble wraps next piece in Mystery Ribbon');
+  assert((ap1.board.mysteryRibbonSwapFx && ap1.board.mysteryRibbonSwapFx.timer > 0) || ap1.board.mysteryRibbonRemaining >= 1, 'Frost Yeti Icicle Tumble triggers Mystery Ribbon surprise swap');
 
   // Phase 2: Blizzard Roar! -> frost lock + 1 snowy warning row
   ap1.board.frostLockDrops = 0;
@@ -2955,6 +2955,72 @@ test('test_v34_four_unique_pet_ultimates_charge_cast_and_zero_carryover', () => 
   const u4 = M.usePetUltimate(m, 'p4');
   assertEqual(u4.ok, true, 'Rexy Dino Stomp casts');
   assert(hp4 - m.boss.hp >= 26, 'Rexy Dino Stomp deals heavy Boss damage');
+});
+
+test('64. v3.4 Giggle Twist rotation lock, Mystery Ribbon surprise swap, and Skill Lab Golden 1x1 fix', () => {
+  const B = require('../js/board.js');
+  const M = require('../js/match.js');
+  // 1. Giggle Twist locks rotation on Family/Pro until dropped or held
+  const bFam = B.createBoard({ difficulty: 'family', seed: 9101 });
+  bFam.active = { type: 'T', rot: 0, x: 4, y: 8 };
+  const tw = B.applyGiggleTwist(bFam, false);
+  assertEqual(tw.locked, true, 'Giggle Twist locks rotation on Family/Pro');
+  assertEqual(bFam.active.rot, 1, 'Giggle Twist rotates active piece once');
+  assertEqual(bFam.active.rotationLocked, true, 'Active piece carries rotationLocked flag');
+  assertEqual(B.rotatePiece(bFam, -1), false, 'Locked piece cannot rotate back');
+  assertEqual(bFam.active.rot, 1, 'Rotation stays unchanged when locked');
+  assert(bFam.rotateLockShakeTimer > 0, 'Attempting to rotate triggers locked shake');
+  assertEqual(B.movePiece(bFam, -1, 0), true, 'Locked piece can still slide sideways');
+  assertEqual(bFam.active.rotationLocked, true, 'Sliding preserves rotationLocked flag');
+  assertEqual(B.holdPiece(bFam), true, 'HOLD swaps out the locked piece');
+  assertEqual(!!bFam.active.rotationLocked, false, 'Swapped piece from HOLD is unlocked');
+
+  // Kid variant spins NEXT without locking active piece
+  const bKid = B.createBoard({ difficulty: 'kid', seed: 9102 });
+  bKid.active = { type: 'L', rot: 0, x: 4, y: 8 };
+  const twKid = B.applyGiggleTwist(bKid, true);
+  assertEqual(twKid.locked, false, 'Kid Giggle Twist does not lock rotation');
+  assertEqual(!!bKid.active.rotationLocked, false, 'Kid active piece remains unlocked');
+
+  // 2. Mystery Ribbon swaps active falling piece mid-air into a different tricky shape
+  const bSwap = B.createBoard({ difficulty: 'pro', seed: 9103 });
+  bSwap.active = { type: 'I', rot: 0, x: 3, y: 8 };
+  const sw = B.applyMysteryRibbon(bSwap, false);
+  assertEqual(sw.swapped, true, 'Mystery Ribbon swaps active piece mid-air');
+  assertEqual(sw.mode, 'active', 'Mystery Ribbon targets active falling piece on Family/Pro');
+  assert(bSwap.active.type !== 'I', 'Swapped piece is guaranteed different from previous shape');
+  assert(bSwap.mysteryRibbonSwapFx && bSwap.mysteryRibbonSwapFx.timer > 0, 'Swap triggers ribbon confetti FX');
+
+  // Never overwrites Golden 1x1 Helper or Spark Bomb
+  const bGold = B.createBoard({ difficulty: 'pro', seed: 9104 });
+  bGold.active = { type: 'H1', rot: 0, x: 4, y: 8 };
+  const swGold = B.applyMysteryRibbon(bGold, false);
+  assertEqual(bGold.active.type, 'H1', 'Mystery Ribbon never overwrites active Golden 1x1 Helper');
+  assertEqual(swGold.mode, 'next', 'Falls back cleanly to NEXT when active piece is special');
+
+  // Kid variant wraps & swaps NEXT instead of active piece
+  const bKidSw = B.createBoard({ difficulty: 'kid', seed: 9105 });
+  bKidSw.active = { type: 'I', rot: 0, x: 3, y: 8 };
+  const swKid = B.applyMysteryRibbon(bKidSw, true);
+  assertEqual(bKidSw.active.type, 'I', 'Kid Mystery Ribbon leaves active falling piece intact');
+  assertEqual(bKidSw.mysteryRibbonRemaining, 1, 'Kid Mystery Ribbon wraps 1 NEXT piece');
+  assertEqual(swKid.mode, 'next', 'Kid Mystery Ribbon targets NEXT');
+
+  // 3. Skill Lab Golden 1x1 queues 2 cubes (matching real matches)
+  const lab = M.createMatch({
+    seats: [
+      { id: 'p1', name: 'Tester', petId: 'sparky', difficulty: 'family', skills: ['golden_drop', 'star_sweep'] },
+      { id: 'p2', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true, skills: ['star_sweep', 'dragon_blast'] },
+    ],
+    seed: 9106,
+  });
+  lab.status = 'playing';
+  const labRes = M.devTriggerSkill(lab, 'p1', 'golden_drop', 'self');
+  assertEqual(labRes.ok, true, 'Skill Lab Golden 1x1 triggers cleanly');
+  assertEqual(labRes.effect.count, 2, 'Skill Lab Golden 1x1 reports 2 cubes');
+  const me = M.getPlayer(lab, 'p1');
+  assertEqual(me.board.nextQueue[0], 'H1', 'Skill Lab queues 1st Golden 1x1 cube');
+  assertEqual(me.board.nextQueue[1], 'H1', 'Skill Lab queues 2nd Golden 1x1 cube');
 });
 
 // ============================================================================
