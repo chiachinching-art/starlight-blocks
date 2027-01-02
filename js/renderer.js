@@ -325,11 +325,12 @@
     ctx.restore();
   }
 
-  function getCachedBoardFrame(fw, fh, frameW, gridW, gridH, cell) {
+  function getCachedBoardFrame(fw, fh, frameW, gridW, gridH, cell, arenaId) {
     if (typeof document === 'undefined') return null;
     const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
     const pad = 8;
-    const key = `${fw}_${fh}_${frameW}_${cell}_${dpr}`;
+    const arena = arenaId || 'windmill_meadow';
+    const key = `${fw}_${fh}_${frameW}_${cell}_${dpr}_${arena}`;
     let cached = boardFrameCache.get(key);
     if (cached) return cached;
 
@@ -350,17 +351,30 @@
     roundRectPath(fctx, fx + 1, fy + 5, fw, fh, 14);
     fctx.fill();
 
+    // Arena-themed wooden frame timber palette (cached offscreen once, 0 per-frame cost!)
     const grad = fctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
-    grad.addColorStop(0, '#d8924d');
-    grad.addColorStop(0.5, '#b66c31');
-    grad.addColorStop(1, '#8c4c1f');
+    if (arena === 'arctic_pairs') {
+      grad.addColorStop(0, '#c6e8ff');
+      grad.addColorStop(0.45, '#7cb2d9');
+      grad.addColorStop(1, '#4f7ea6');
+    } else if (arena === 'mushroom_forest') {
+      grad.addColorStop(0, '#b97748');
+      grad.addColorStop(0.5, '#8c522c');
+      grad.addColorStop(1, '#61341a');
+    } else {
+      grad.addColorStop(0, '#d8924d');
+      grad.addColorStop(0.5, '#b66c31');
+      grad.addColorStop(1, '#8c4c1f');
+    }
     roundRectPath(fctx, fx, fy, fw, fh, 13);
     fctx.fillStyle = grad;
     fctx.fill();
 
     roundRectPath(fctx, fx + 2, fy + 2, fw - 4, fh - 4, 11);
     fctx.lineWidth = 2;
-    fctx.strokeStyle = 'rgba(255, 229, 179, 0.55)';
+    fctx.strokeStyle = arena === 'arctic_pairs'
+      ? 'rgba(240, 252, 255, 0.72)'
+      : (arena === 'mushroom_forest' ? 'rgba(182, 240, 146, 0.45)' : 'rgba(255, 229, 179, 0.55)');
     fctx.stroke();
 
     roundRectPath(fctx, fx, fy, fw, fh, 13);
@@ -376,13 +390,74 @@
       [fx + fw - inset, fy + fh - inset],
     ];
     for (let i = 0; i < rivets.length; i++) {
-      fctx.beginPath();
-      fctx.arc(rivets[i][0], rivets[i][1], Math.max(2.3, frameW * 0.24), 0, Math.PI * 2);
-      fctx.fillStyle = '#ffe082';
-      fctx.fill();
-      fctx.lineWidth = 1.2;
-      fctx.strokeStyle = OUTLINE;
-      fctx.stroke();
+      const rx = rivets[i][0];
+      const ry = rivets[i][1];
+      if (arena === 'arctic_pairs') {
+        // Frosted ice crystal corner stud + icy highlight
+        drawStar(fctx, rx, ry, Math.max(4.0, frameW * 0.42), Math.max(1.8, frameW * 0.19), 6);
+        fctx.fillStyle = '#e8fbff';
+        fctx.fill();
+        fctx.lineWidth = 1.1;
+        fctx.strokeStyle = '#2d5e82';
+        fctx.stroke();
+      } else if (arena === 'mushroom_forest') {
+        // Cosy miniature spotted red mushroom cap corner stud
+        const mr = Math.max(3.6, frameW * 0.36);
+        fctx.beginPath();
+        fctx.arc(rx, ry, mr, Math.PI, 0);
+        fctx.closePath();
+        fctx.fillStyle = '#eb5a46';
+        fctx.fill();
+        fctx.lineWidth = 1.2;
+        fctx.strokeStyle = OUTLINE;
+        fctx.stroke();
+        fctx.fillStyle = '#fff5dc';
+        fctx.beginPath();
+        fctx.arc(rx - mr * 0.3, ry - mr * 0.35, 1.1, 0, Math.PI * 2);
+        fctx.arc(rx + mr * 0.28, ry - mr * 0.25, 1.0, 0, Math.PI * 2);
+        fctx.fill();
+      } else {
+        // Windmill Meadow: golden sunflower / windmill gear corner rivet
+        drawStar(fctx, rx, ry, Math.max(3.8, frameW * 0.38), Math.max(2.1, frameW * 0.22), 8);
+        fctx.fillStyle = '#ffd94a';
+        fctx.fill();
+        fctx.lineWidth = 1.1;
+        fctx.strokeStyle = OUTLINE;
+        fctx.stroke();
+        fctx.beginPath();
+        fctx.arc(rx, ry, Math.max(1.4, frameW * 0.14), 0, Math.PI * 2);
+        fctx.fillStyle = '#8b4d24';
+        fctx.fill();
+      }
+    }
+
+    // Subtle offscreen-baked rail accents per Arena
+    if (arena === 'arctic_pairs') {
+      // Frosted snow cap accent along top wooden rail
+      fctx.fillStyle = 'rgba(240, 252, 255, 0.84)';
+      for (let sx = fx + 18; sx < fx + fw - 18; sx += 22) {
+        fctx.beginPath();
+        fctx.arc(sx, fy + 2.5, 4.2, 0, Math.PI);
+        fctx.fill();
+      }
+    } else if (arena === 'mushroom_forest') {
+      // Glowing forest moss dots along left & right rails
+      fctx.fillStyle = '#9be870';
+      for (let my = fy + 24; my < fy + fh - 20; my += 36) {
+        fctx.beginPath();
+        fctx.arc(fx + inset, my, 2.0, 0, Math.PI * 2);
+        fctx.arc(fx + fw - inset, my + 12, 2.0, 0, Math.PI * 2);
+        fctx.fill();
+      }
+    } else {
+      // Warm golden meadow stud ticks along side rails
+      fctx.fillStyle = 'rgba(255, 232, 130, 0.72)';
+      for (let wy = fy + 28; wy < fy + fh - 24; wy += 40) {
+        fctx.beginPath();
+        fctx.arc(fx + inset, wy, 1.6, 0, Math.PI * 2);
+        fctx.arc(fx + fw - inset, wy, 1.6, 0, Math.PI * 2);
+        fctx.fill();
+      }
     }
 
     roundRectPath(fctx, gx, gy, gridW, gridH, 5);
@@ -629,7 +704,8 @@
       ctx.translate(-(gx + gridW / 2), -(gy + gridH / 2));
     }
 
-    const frameSprite = getCachedBoardFrame(fw, fh, frameW, gridW, gridH, cell);
+    const arenaId = (opts && opts.arenaId) || 'windmill_meadow';
+    const frameSprite = getCachedBoardFrame(fw, fh, frameW, gridW, gridH, cell, arenaId);
     if (frameSprite) {
       ctx.drawImage(frameSprite.canvas, fx - frameSprite.pad, fy - frameSprite.pad, frameSprite.w, frameSprite.h);
     } else {

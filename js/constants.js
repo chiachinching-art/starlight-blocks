@@ -500,6 +500,10 @@
     boss_slime_king_idle: 'assets/boss_slime_king_idle.webp',
     boss_slime_king_hit: 'assets/boss_slime_king_hit.webp',
     boss_slime_king_attack: 'assets/boss_slime_king_attack.webp',
+    boss_frost_yeti_idle: 'assets/boss_frost_yeti_idle.webp',
+    boss_frost_yeti_attack: 'assets/boss_frost_yeti_attack.webp',
+    boss_truffle_toad_idle: 'assets/boss_truffle_toad_idle.webp',
+    boss_truffle_toad_attack: 'assets/boss_truffle_toad_attack.webp',
   };
 
   const PARTY_EVENTS = {
@@ -546,7 +550,11 @@
 
   const BOSS_CONFIG = {
     slime_king: {
+      id: 'slime_king',
+      arenaId: 'windmill_meadow',
       name: 'Slime King',
+      badge: '👑',
+      accent: '#4de6c8',
       idleSrc: 'assets/boss_slime_king_idle.webp',
       hitSrc: 'assets/boss_slime_king_hit.webp',
       attackSrc: 'assets/boss_slime_king_attack.webp',
@@ -556,13 +564,66 @@
       telegraphSec: 3.5,
       starlightMax: 100,
       starlightBurstSec: 6.0,
+      phase2Bubble: '👑 Phase 2! My Crown!',
       moves: [
         { id: 'slime_drop', name: 'Slime Drop!', icon: '🟢' },
         { id: 'messy_wave', name: "King's Quake!", icon: '🌊' },
       ],
       phase2Move: { id: 'crown_bounce', name: 'Crown Bounce!', icon: '👑' },
     },
+    frost_yeti: {
+      id: 'frost_yeti',
+      arenaId: 'arctic_pairs',
+      name: 'Frost Yeti',
+      badge: '❄️',
+      accent: '#74d7ff',
+      idleSrc: 'assets/boss_frost_yeti_idle.webp',
+      hitSrc: 'assets/boss_frost_yeti_idle.webp',
+      attackSrc: 'assets/boss_frost_yeti_attack.webp',
+      baseHp: 64,
+      hpPerPlayer: 25,
+      attackIntervalSec: 12.0,
+      telegraphSec: 3.5,
+      starlightMax: 100,
+      starlightBurstSec: 6.0,
+      phase2Bubble: '❄️ Phase 2! Brrr-illiant!',
+      moves: [
+        { id: 'snowball_freeze', name: 'Snowball Freeze!', icon: '❄️' },
+        { id: 'icicle_tumble', name: 'Icicle Tumble!', icon: '🎁' },
+      ],
+      phase2Move: { id: 'blizzard_roar', name: 'Blizzard Roar!', icon: '🌨️' },
+    },
+    truffle_toad: {
+      id: 'truffle_toad',
+      arenaId: 'mushroom_forest',
+      name: 'Truffle Toad',
+      badge: '🍄',
+      accent: '#ff7d6b',
+      idleSrc: 'assets/boss_truffle_toad_idle.webp',
+      hitSrc: 'assets/boss_truffle_toad_idle.webp',
+      attackSrc: 'assets/boss_truffle_toad_attack.webp',
+      baseHp: 62,
+      hpPerPlayer: 25,
+      attackIntervalSec: 12.0,
+      telegraphSec: 3.5,
+      starlightMax: 100,
+      starlightBurstSec: 6.0,
+      phase2Bubble: '🍄 Phase 2! Hop-hop!',
+      moves: [
+        { id: 'giggle_spores', name: 'Giggle Spores!', icon: '🌀' },
+        { id: 'bouncy_caps', name: 'Bouncy Caps!', icon: '🍄' },
+      ],
+      phase2Move: { id: 'mega_toad_hop', name: 'Mega Toad Hop!', icon: '💥' },
+    },
   };
+
+  const BOSSES = BOSS_CONFIG;
+
+  function getBossForArena(arenaId) {
+    if (arenaId === 'arctic_pairs') return BOSS_CONFIG.frost_yeti;
+    if (arenaId === 'mushroom_forest') return BOSS_CONFIG.truffle_toad;
+    return BOSS_CONFIG.slime_king;
+  }
 
   const DEFAULT_SKILLS = ['star_sweep', 'dragon_blast'];
 
@@ -735,6 +796,8 @@
     FX_ASSETS,
     PARTY_EVENTS,
     BOSS_CONFIG,
+    BOSSES,
+    getBossForArena,
     TRICKS,
     TRICK_SLOT_POOLS,
     SUPPORTER_STICKERS,

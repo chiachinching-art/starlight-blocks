@@ -463,8 +463,10 @@
         ? roomState.seats.map((s) => s.difficulty)
         : [prefs.difficulty].concat(prefs.botConfigs.slice(0, prefs.botCount).map((b) => b.difficulty));
       const allPro = activeDiffs.length >= 2 && activeDiffs.every((d) => d === 'pro');
+      const curArena = (roomState && roomState.arena) || prefs.arena || 'windmill_meadow';
+      const arenaBoss = C.getBossForArena ? C.getBossForArena(curArena) : C.BOSS_CONFIG.slime_king;
       el('autoModePreview').textContent = isCoop
-        ? '👑 Co-op vs Slime King'
+        ? `${arenaBoss.badge || '👑'} Co-op vs ${arenaBoss.name}`
         : (allPro ? '👑 Knockout (Bo3)' : '💛 Heart Rescue');
 
       // Start button state
@@ -991,7 +993,7 @@
       // Render animated Storybook Arena backdrop, main board, NEXT, HOLD, Pet
       if (R.beginRenderFrame) R.beginRenderFrame();
       R.renderMeadowBackdrop(el('meadowBackdropCanvas'), timeSec, !!(reducedMotionQuery && reducedMotionQuery.matches), !!match.sunsetFever, match.arena);
-      R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec, { screenShake: match.screenShake !== false });
+      R.renderMainBoard(el('mainBoardCanvas'), me, assets, timeSec, { screenShake: match.screenShake !== false, arenaId: match.arena });
       R.renderNextQueue(el('nextQueueCanvas'), me, timeSec, assets);
       R.renderHoldPiece(el('portraitHoldCanvas'), me.board.holdType);
       R.renderHoldPiece(el('desktopHoldCanvas'), me.board.holdType);
@@ -1000,6 +1002,11 @@
       // Update Co-op Boss Banner OR Versus Rivals
       if (isCoop && match.boss) {
         const boss = match.boss;
+        const bCfg = C.BOSS_CONFIG[boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
+        const bossNameEl = el('bossName') || (el('bossBanner') ? el('bossBanner').querySelector('.boss-name') : null);
+        if (bossNameEl) {
+          bossNameEl.textContent = `${bCfg.badge || '👑'} ${boss.name || bCfg.name}`;
+        }
         const spriteImg = el('bossSpriteImg');
         const spriteWrap = el('bossSpriteWrap');
         const speechEl = el('bossSpeechBubble');
@@ -1008,11 +1015,18 @@
         const isTelegraphing = !isHit && !isAttacking && (boss.telegraphTimer || 0) > 0;
         if (spriteImg) {
           const wantSrc = isHit
-            ? C.BOSS_CONFIG.slime_king.hitSrc
+            ? (bCfg.hitSrc || bCfg.idleSrc)
             : (isAttacking
-              ? (C.BOSS_CONFIG.slime_king.attackSrc || C.BOSS_CONFIG.slime_king.idleSrc)
-              : C.BOSS_CONFIG.slime_king.idleSrc);
-          if (!spriteImg.getAttribute('src') || !spriteImg.getAttribute('src').endsWith(wantSrc)) {
+              ? (bCfg.attackSrc || bCfg.idleSrc)
+              : bCfg.idleSrc);
+          if (spriteImg.dataset.bossWantSrc !== wantSrc) {
+            spriteImg.dataset.bossWantSrc = wantSrc;
+            spriteImg.alt = boss.name || bCfg.name;
+            spriteImg.onerror = () => {
+              if (spriteImg.dataset.fallbackApplied === wantSrc) return;
+              spriteImg.dataset.fallbackApplied = wantSrc;
+              spriteImg.src = buildFallbackBossDataUrl(boss.bossId || 'slime_king', isAttacking ? 'attack' : 'idle');
+            };
             spriteImg.setAttribute('src', wantSrc);
           }
         }
@@ -1265,10 +1279,11 @@
         }
       }
       if (match.mode === 'coop_boss') {
-        el('victoryTitle').textContent = match.bossVictory ? '🎉 Slime King Defeated!' : '💛 Nice Try, Team!';
+        const bossTitle = (match.boss && match.boss.name) || 'Slime King';
+        el('victoryTitle').textContent = match.bossVictory ? `🎉 ${bossTitle} Defeated!` : '💛 Nice Try, Team!';
         el('victorySub').textContent = match.bossVictory
-          ? `Brilliant teamwork! Slime King was defeated in ${formatClock(match.elapsedSec)}!`
-          : 'Slime King wobbled away this time — ready for another go?';
+          ? `Brilliant teamwork! ${bossTitle} was defeated in ${formatClock(match.elapsedSec)}!`
+          : `${bossTitle} wobbled away this time — ready for another go?`;
       } else {
         el('victoryTitle').textContent = winner ? `${winner.name} Wins!` : 'Match Complete!';
         el('victorySub').textContent = match.mode === 'knockout_bo3'
@@ -1356,6 +1371,83 @@
     function closeSkillPickerDialog() {
       const dlg = el('skillPickerDialog');
       if (dlg && dlg.open) dlg.close();
+    }
+
+    const fallbackBossCache = new Map();
+    function buildFallbackBossDataUrl(bossId, pose) {
+      const k = `${bossId}_${pose}`;
+      if (fallbackBossCache.has(k)) return fallbackBossCache.get(k);
+      try {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        const out = '#4c2b1a';
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = out;
+        ctx.lineJoin = 'round';
+        if (bossId === 'frost_yeti') {
+          ctx.fillStyle = '#e6f7ff';
+          ctx.beginPath();
+          ctx.arc(128, 138, 76, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ff6b7a';
+          ctx.fillRect(74, 152, 108, 20);
+          ctx.strokeRect(74, 152, 108, 20);
+          ctx.fillStyle = '#74d7ff';
+          ctx.beginPath();
+          ctx.moveTo(96, 66);
+          ctx.lineTo(114, 34);
+          ctx.lineTo(128, 56);
+          ctx.lineTo(142, 34);
+          ctx.lineTo(160, 66);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (bossId === 'truffle_toad') {
+          ctx.fillStyle = '#7ed98b';
+          ctx.beginPath();
+          ctx.ellipse(128, 156, 72, 62, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#eb5a46';
+          ctx.beginPath();
+          ctx.ellipse(128, 92, 86, 48, 0, Math.PI, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fff5dc';
+          ctx.beginPath();
+          ctx.arc(96, 74, 12, 0, Math.PI * 2);
+          ctx.arc(146, 68, 14, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#4de6c8';
+          ctx.beginPath();
+          ctx.arc(128, 144, 76, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.fillStyle = out;
+        ctx.beginPath();
+        ctx.arc(104, 128, 9, 0, Math.PI * 2);
+        ctx.arc(152, 128, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(101, 125, 3, 0, Math.PI * 2);
+        ctx.arc(149, 125, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(128, pose === 'attack' ? 148 : 142, 14, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+        const url = c.toDataURL('image/png');
+        fallbackBossCache.set(k, url);
+        return url;
+      } catch (_) {
+        return '';
+      }
     }
 
     function showLobbyView(arenaId) {

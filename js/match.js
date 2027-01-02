@@ -169,8 +169,8 @@
     };
   }
 
-  function createBossState(seatsOrCount) {
-    const cfg = C.BOSS_CONFIG.slime_king;
+  function createBossState(seatsOrCount, arenaId) {
+    const cfg = (C.getBossForArena ? C.getBossForArena(arenaId) : null) || C.BOSS_CONFIG.slime_king;
     const isList = Array.isArray(seatsOrCount);
     const count = isList ? Math.max(2, seatsOrCount.length) : Math.max(2, seatsOrCount || 2);
     const weights = { kid: 0.72, family: 1.0, pro: 1.28 };
@@ -191,7 +191,9 @@
     const attackIntervalSec = Math.max(9.5, Math.min(15.0, Number(baseInterval.toFixed(1))));
     return {
       id: 'boss',
-      bossId: 'slime_king',
+      bossId: cfg.id || 'slime_king',
+      badge: cfg.badge || '👑',
+      accent: cfg.accent || '#4de6c8',
       name: cfg.name,
       maxHp,
       hp: maxHp,
@@ -277,7 +279,7 @@
       lastPartyEventId: null,
       skillCutIns,
       cutIns: [],
-      boss: isCoopBoss ? createBossState(seats) : null,
+      boss: isCoopBoss ? createBossState(seats, arena) : null,
       bossVictory: false,
       teamHearts: teamHeartsMax,
       teamHeartsMax,
@@ -465,7 +467,7 @@
       match.boss.halfHpTriggered = true;
       match.boss.enraged = true;
       match.boss.phase = 2;
-      match.boss.bubbleText = '👑 Phase 2! My Crown!';
+      match.boss.bubbleText = (bCfg && bCfg.phase2Bubble) || '👑 Phase 2! My Crown!';
       match.boss.bubbleTimer = 3.6;
       const fasterInt = Math.max(7.0, Number(((match.boss.baseAttackIntervalSec || bCfg.attackIntervalSec) * 0.85).toFixed(2)));
       match.boss.attackIntervalSec = fasterInt;
@@ -1537,7 +1539,7 @@
     match.lastPartyEventId = null;
     match.cutIns = [];
     if (match.mode === 'coop_boss') {
-      match.boss = createBossState(match.players);
+      match.boss = createBossState(match.players, match.arena);
       match.bossVictory = false;
       match.teamHearts = match.teamHeartsMax;
       match.starlightMeter = 0;
@@ -1771,7 +1773,7 @@
       if (boss.telegraphTimer > 0) {
         boss.telegraphTimer = Math.max(0, boss.telegraphTimer - safeDt);
         if (boss.telegraphTimer === 0) {
-          // Execute Boss attack on standing players!
+          // Execute Boss attack on standing players (supports Slime King, Frost Yeti & Truffle Toad!)
           const bCfg = C.BOSS_CONFIG[boss.bossId || 'slime_king'] || C.BOSS_CONFIG.slime_king;
           const standing = getStandingPlayers(match);
           const move = boss.nextMove || bCfg.moves[0];
@@ -1781,15 +1783,48 @@
           for (let i = 0; i < standing.length; i++) {
             const tp = standing[i];
             if (tp.isRemote) continue;
+            const isKid = tp.difficulty === 'kid';
             spawnSpellArc(match, 'boss', tp.id, {
               icon: move.icon,
-              colour: '#4de6c8',
+              colour: boss.accent || '#4de6c8',
               label: move.name,
               kind: 'slime_blob',
               duration: 0.62,
             });
-            const qRows = (move.id === 'slime_drop' || move.id === 'crown_bounce') ? 1 : rows;
-            const res = B.queueGarbage(tp.board, qRows, { fromId: 'boss', style: 'slime' });
+            // Non-garbage specialty Boss moves first check Bubble Shield / Rescue Immunity cleanly
+            const isPureSpecial = move.id === 'snowball_freeze' || move.id === 'icicle_tumble'
+              || move.id === 'giggle_spores' || move.id === 'bouncy_caps' || move.id === 'mega_toad_hop';
+            if (isPureSpecial) {
+              if (tp.board.rescueImmunityTimer > 0) continue;
+              if (tp.board.bubbleShield) {
+                consumeBubbleShield(match, tp, 'boss', { kind: 'boss_attack' });
+                continue;
+              }
+              markTargetHit(tp);
+              tp.board.thumpTimer = C.BOARD_THUMP_SEC;
+              tp.board.joltTimer = 0.34;
+              tp.board.joltMax = 0.34;
+              if (move.id === 'snowball_freeze') {
+                B.applyFrostLockImpact(tp.board, isKid);
+                tp.board.frostLockDrops = isKid ? 1 : 2;
+              } else if (move.id === 'icicle_tumble') {
+                tp.board.mysteryRibbonRemaining = isKid ? 1 : 2;
+                tp.board.mysteryRibbonKid = isKid;
+                tp.board.mysteryRibbonPopTimer = 0.58;
+                tp.board.mysteryRibbonPopMax = 0.58;
+              } else if (move.id === 'giggle_spores') {
+                B.applyGiggleTwist(tp.board, isKid);
+              } else if (move.id === 'bouncy_caps') {
+                B.applyRowScrambler(tp.board, isKid);
+              } else if (move.id === 'mega_toad_hop') {
+                B.applyRowScrambler(tp.board, isKid);
+                const corner = match.rng() < 0.5 ? 'left' : 'right';
+                B.applySlimeSplatImpact(tp.board, true, corner);
+              }
+              continue;
+            }
+            const qRows = (move.id === 'slime_drop' || move.id === 'crown_bounce' || move.id === 'blizzard_roar') ? 1 : rows;
+            const res = B.queueGarbage(tp.board, qRows, { fromId: 'boss', style: boss.bossId === 'frost_yeti' ? 'frost' : 'slime' });
             if (res.blockedByShield) {
               consumeBubbleShield(match, tp, 'boss', { kind: 'boss_attack' });
             } else {
@@ -1799,7 +1834,10 @@
               tp.board.joltMax = 0.36;
               if ((move.id === 'slime_drop' || move.id === 'crown_bounce') && tp.board.rescueImmunityTimer <= 0) {
                 const corner = match.rng() < 0.5 ? 'left' : 'right';
-                B.applySlimeSplatImpact(tp.board, tp.difficulty === 'kid', corner);
+                B.applySlimeSplatImpact(tp.board, isKid, corner);
+              } else if (move.id === 'blizzard_roar' && tp.board.rescueImmunityTimer <= 0) {
+                B.applyFrostLockImpact(tp.board, isKid);
+                tp.board.frostLockDrops = isKid ? 1 : 2;
               }
             }
           }

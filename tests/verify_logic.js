@@ -2412,6 +2412,121 @@ test('Task 6: M.tapSidelineCheer 5-tap Cheer Spark (cosmetic-only in Versus vs +
 });
 
 // ============================================================================
+// Task 7 (v3.0): 3 Arena Bosses (Slime King, Frost Yeti, Truffle Toad) & Arena Frame Trims
+// ============================================================================
+test('Task 7: All 3 Arenas spawn matching C.BOSSES Boss and execute Phase 1 & Phase 2 moves', () => {
+  const C = require('../js/constants.js');
+  const B = require('../js/board.js');
+  const M = require('../js/match.js');
+
+  assert(C.BOSSES && C.BOSSES.slime_king && C.BOSSES.frost_yeti && C.BOSSES.truffle_toad, 'C.BOSSES defines all 3 Arena Bosses');
+  assertEqual(typeof C.getBossForArena, 'function', 'C.getBossForArena is exported');
+
+  // 1. Arctic Pairs -> Frost Yeti (Snowball Freeze, Icicle Tumble, Phase 2 Blizzard Roar)
+  const arctic = M.createMatch({
+    gameMode: 'coop_boss',
+    arena: 'arctic_pairs',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'bloop', difficulty: 'kid', isBot: true },
+    ],
+    seed: 3001,
+  });
+  arctic.countdownTimer = 0;
+  arctic.status = 'playing';
+  assertEqual(arctic.boss.bossId, 'frost_yeti', 'Arctic Pairs spawns Frost Yeti');
+  assertEqual(arctic.boss.name, 'Frost Yeti', 'Frost Yeti display name');
+
+  const ap1 = M.getPlayer(arctic, 'p1');
+  const ap2 = M.getPlayer(arctic, 'p2');
+  ap1.board.bubbleShield = false;
+  ap2.board.bubbleShield = false;
+  // Move 1: Snowball Freeze! -> frostLockDrops (Family: 2, Kid: 1)
+  arctic.boss.nextMove = C.BOSSES.frost_yeti.moves[0];
+  arctic.boss.telegraphTimer = 0.05;
+  M.stepMatch(arctic, 0.1);
+  assertEqual(ap1.board.frostLockDrops, 2, 'Frost Yeti Snowball Freeze freezes Family bottom rows for 2 drops');
+  assertEqual(ap2.board.frostLockDrops, 1, 'Frost Yeti Snowball Freeze freezes Kid bottom rows for 1 drop');
+
+  // Move 2: Icicle Tumble! -> Mystery Ribbon wrap
+  arctic.boss.nextMove = C.BOSSES.frost_yeti.moves[1];
+  arctic.boss.telegraphTimer = 0.05;
+  M.stepMatch(arctic, 0.1);
+  assert(ap1.board.mysteryRibbonRemaining >= 1, 'Frost Yeti Icicle Tumble wraps next piece in Mystery Ribbon');
+
+  // Phase 2: Blizzard Roar! -> frost lock + 1 snowy warning row
+  ap1.board.frostLockDrops = 0;
+  M.dealBossDamage(arctic, ap1, Math.ceil(arctic.boss.maxHp * 0.55));
+  assertEqual(arctic.boss.phase, 2, 'Frost Yeti enters Phase 2');
+  assertEqual(arctic.boss.nextMove.id, 'blizzard_roar', 'Frost Yeti Phase 2 queues Blizzard Roar!');
+  arctic.boss.telegraphTimer = 0.05;
+  M.stepMatch(arctic, 0.1);
+  assert(ap1.board.frostLockDrops >= 1, 'Blizzard Roar applies frost lock');
+  assert(B.getPendingGarbageTotal(ap1.board) >= 1, 'Blizzard Roar queues snowy warning row');
+
+  // 2. Mushroom Forest -> Truffle Toad (Giggle Spores, Bouncy Caps, Phase 2 Mega Toad Hop)
+  const mush = M.createMatch({
+    gameMode: 'coop_boss',
+    arena: 'mushroom_forest',
+    seats: [
+      { id: 'p1', name: 'A', petId: 'sparky', difficulty: 'family' },
+      { id: 'p2', name: 'B', petId: 'mocha', difficulty: 'family', isBot: true },
+    ],
+    seed: 3002,
+  });
+  mush.countdownTimer = 0;
+  mush.status = 'playing';
+  assertEqual(mush.boss.bossId, 'truffle_toad', 'Mushroom Forest spawns Truffle Toad');
+  assertEqual(mush.boss.name, 'Truffle Toad', 'Truffle Toad display name');
+  const mp1 = M.getPlayer(mush, 'p1');
+  mp1.board.bubbleShield = false;
+  for (let x = 0; x < 5; x++) mp1.board.grid[C.TOTAL_ROWS - 1][x] = 3;
+
+  // Move 1: Giggle Spores! -> giggleTwistFx
+  mush.boss.nextMove = C.BOSSES.truffle_toad.moves[0];
+  mush.boss.telegraphTimer = 0.05;
+  M.stepMatch(mush, 0.1);
+  assert(mp1.board.giggleTwistFx && mp1.board.giggleTwistFx.timer > 0, 'Truffle Toad Giggle Spores triggers Giggle Twist');
+
+  // Move 2: Bouncy Caps! -> rowScrambleFx
+  mush.boss.nextMove = C.BOSSES.truffle_toad.moves[1];
+  mush.boss.telegraphTimer = 0.05;
+  M.stepMatch(mush, 0.1);
+  assert(mp1.board.rowScrambleFx && mp1.board.rowScrambleFx.timer > 0, 'Truffle Toad Bouncy Caps triggers Row Scrambler');
+
+  // Phase 2: Mega Toad Hop! -> side-bump + slimed blocks
+  M.dealBossDamage(mush, mp1, Math.ceil(mush.boss.maxHp * 0.55));
+  assertEqual(mush.boss.nextMove.id, 'mega_toad_hop', 'Truffle Toad Phase 2 queues Mega Toad Hop!');
+  mush.boss.telegraphTimer = 0.05;
+  M.stepMatch(mush, 0.1);
+  let mushSlime = 0;
+  for (let y = 0; y < C.TOTAL_ROWS; y++) {
+    for (let x = 0; x < C.COLS; x++) if (mp1.board.slimeGrid[y][x]) mushSlime++;
+  }
+  assert(mushSlime >= 1, 'Mega Toad Hop coats mushroom slime blocks');
+});
+
+test('Task 7: Offscreen Arena wooden frame trim caching keyed by arenaId & Boss WebP assets < 80 KB with zero stray png/jpg', () => {
+  const rendSrc = fs.readFileSync(path.join(ROOT, 'js', 'renderer.js'), 'utf8');
+  assert(rendSrc.includes('getCachedBoardFrame') && rendSrc.includes('arenaId'), 'getCachedBoardFrame caches custom trims per arenaId');
+  const assetFiles = fs.readdirSync(path.join(ROOT, 'assets'));
+  const strayRaw = assetFiles.filter((f) => /\.(png|jpe?g)$/i.test(f));
+  assertEqual(strayRaw.length, 0, `Zero raw .png/.jpg leftovers in assets/, found: ${strayRaw.join(', ')}`);
+  const newBosses = [
+    'boss_frost_yeti_idle.webp',
+    'boss_frost_yeti_attack.webp',
+    'boss_truffle_toad_idle.webp',
+    'boss_truffle_toad_attack.webp',
+  ];
+  for (const f of newBosses) {
+    const p = path.join(ROOT, 'assets', f);
+    assert(fs.existsSync(p), `New Boss sprite exists: ${f}`);
+    const sz = fs.statSync(p).size;
+    assert(sz > 2000 && sz < 80 * 1024, `${f} is compressed < 80 KB (${Math.round(sz / 1024)} KB)`);
+  }
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

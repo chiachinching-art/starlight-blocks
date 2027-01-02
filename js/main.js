@@ -696,7 +696,7 @@
     if (!res.buffered) {
       const me = M.getPlayer(match, localPlayerId);
       if (me) {
-        R.renderMainBoard(document.getElementById('mainBoardCanvas'), me, assets, elapsedRenderSec, { screenShake: match.screenShake !== false });
+        R.renderMainBoard(document.getElementById('mainBoardCanvas'), me, assets, elapsedRenderSec, { screenShake: match.screenShake !== false, arenaId: match.arena });
         if (action === 'hold' || action === 'hard') {
           R.renderHoldPiece(document.getElementById('portraitHoldCanvas'), me.board.holdType);
           R.renderHoldPiece(document.getElementById('desktopHoldCanvas'), me.board.holdType);
