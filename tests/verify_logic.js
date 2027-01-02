@@ -2527,6 +2527,96 @@ test('Task 7: Offscreen Arena wooden frame trim caching keyed by arenaId & Boss 
 });
 
 // ============================================================================
+// Task 8 (v3.0): 2v2 Family Team Versus ("Sun Team vs Moon Team")
+// ============================================================================
+test('Task 8: 2v2 Team Versus zero friendly fire, partner Helper toss, 3.5s Team Combo & Team Victory ranking', () => {
+  const C = require('../js/constants.js');
+  const B = require('../js/board.js');
+  const M = require('../js/match.js');
+  const Bot = require('../js/bot.js');
+
+  assert(C.TEAMS && C.TEAMS.sun && C.TEAMS.moon, 'C.TEAMS defines Sun Team and Moon Team');
+
+  const tm = M.createMatch({
+    gameMode: 'versus_teams',
+    seats: [
+      { id: 'p1', name: 'Mum', petId: 'sparky', difficulty: 'family', teamId: 'sun', skills: ['dragon_blast', 'golden_drop'] },
+      { id: 'p2', name: 'Kid', petId: 'bloop', difficulty: 'kid', teamId: 'sun', isBot: true, skills: ['star_sweep', 'golden_drop'] },
+      { id: 'p3', name: 'Dad', petId: 'mocha', difficulty: 'family', teamId: 'moon', isBot: true, skills: ['dragon_blast', 'frost_lock'] },
+      { id: 'p4', name: 'Pip', petId: 'rexy', difficulty: 'family', teamId: 'moon', isBot: true, skills: ['slime_splat', 'golden_drop'] },
+    ],
+    seed: 3008,
+  });
+  tm.countdownTimer = 0;
+  tm.status = 'playing';
+  assertEqual(tm.isTeams, true, '2v2 Team Versus sets match.isTeams = true');
+
+  const p1 = M.getPlayer(tm, 'p1');
+  const p2 = M.getPlayer(tm, 'p2');
+  const p3 = M.getPlayer(tm, 'p3');
+  const p4 = M.getPlayer(tm, 'p4');
+  assertEqual(p1.teamId, 'sun', 'Seat 1 on Sun Team');
+  assertEqual(p2.teamId, 'sun', 'Seat 2 on Sun Team');
+  assertEqual(p3.teamId, 'moon', 'Seat 3 on Moon Team');
+  assertEqual(p4.teamId, 'moon', 'Seat 4 on Moon Team');
+
+  // 1. Strict zero friendly fire: auto-leader, manual tap, and bot targeting never pick a teammate
+  M.setManualTarget(tm, 'p1', 'p2');
+  assertEqual(p1.manualTargetId, null, 'Manual target refuses to lock onto own teammate');
+  for (const mode of C.TARGET_MODES) {
+    M.setTargetMode(tm, 'p1', mode);
+    const tid = M.resolveTargetId(tm, 'p1');
+    assert(tid === 'p3' || tid === 'p4', `Target mode ${mode} strictly picks Moon rival, never Sun teammate (got ${tid})`);
+  }
+  const botP3 = Bot.createBotController('p3', 'family');
+  botP3.powerTimer = 0.01;
+  botP3.pauseTimer = 10;
+  p4.board.bubbleShield = false;
+  Bot.stepBot(botP3, tm, 0.05);
+  assertEqual(B.getPendingGarbageTotal(p4.board), 0, 'Moon bot never fires Dragon Blast at Moon partner');
+
+  // 2. Partner Toss-a-Helper works in 2v2 Teams (and fails against rival)
+  p1.coins = 5;
+  assertEqual(M.tossTeammateHelper(tm, 'p1', 'p3').ok, false, 'Cannot toss Helper to rival team');
+  const hRes = M.tossTeammateHelper(tm, 'p1', 'p2');
+  assertEqual(hRes.ok, true, 'Partner Toss-a-Helper succeeds in 2v2 Teams');
+  assertEqual(p2.board.nextQueue[0], 'H1', 'Sun partner receives Golden 1x1 Helper');
+
+  // 3. Team Combo Burst when both Sun partners clear lines within 3.5s
+  tm.cutIns = [];
+  p1.board.hitPauseTimer = 0;
+  p2.board.hitPauseTimer = 0;
+  p1.coins = 0;
+  p2.coins = 0;
+  p3.board.pendingGarbage = [];
+  p4.board.pendingGarbage = [];
+  tm.elapsedSec = 10.0;
+  p1.board.grid[C.TOTAL_ROWS - 2][5] = 1;
+  for (let x = 1; x < C.COLS; x++) p1.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  p1.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(tm, 'p1', 'hard');
+
+  tm.elapsedSec = 12.0; // within 3.5s!
+  const p1CoinsAfterFirst = p1.coins;
+  p2.board.grid[C.TOTAL_ROWS - 2][5] = 1;
+  for (let x = 1; x < C.COLS; x++) p2.board.grid[C.TOTAL_ROWS - 1][x] = 2;
+  p2.board.active = { type: 'H1', rot: 0, x: -1, y: C.BUFFER_ROWS };
+  M.applyPlayerAction(tm, 'p2', 'hard');
+  assert(tm.eventLog.some((e) => e.type === 'team_combo' && e.teamId === 'sun'), 'Team Combo event fires when Sun partners clear within 3.5s');
+  assertEqual(p1.coins, p1CoinsAfterFirst + 2, 'Sun Team Combo awards +2 bonus coins to partner');
+  assert(B.getPendingGarbageTotal(p3.board) + B.getPendingGarbageTotal(p4.board) >= 1, 'Team Combo sends +1 bonus warning row to rival team leader');
+
+  // 4. Team Victory Resolution: KO'ing one Moon player does NOT end match; KO'ing both crowns Sun Team!
+  p3.hearts = 0;
+  M.handlePlayerTopOut(tm, 'p3');
+  assertEqual(tm.status, 'playing', 'Match continues while Moon Team still has 1 player standing');
+  p4.hearts = 0;
+  M.handlePlayerTopOut(tm, 'p4');
+  assertEqual(tm.status, 'finished', 'Match ends when Moon Team has 0 players standing');
+  assertEqual(tm.winningTeamId, 'sun', 'Sun Team is crowned winner');
+});
+
+// ============================================================================
 // Runner Summary
 // ============================================================================
 const passed = results.filter((r) => r.ok).length;

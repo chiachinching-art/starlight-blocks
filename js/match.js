@@ -158,6 +158,7 @@
     player.cheerSparkCount = 0;
     player.cheerTargetId = null;
     player.supporterSparkCooldown = 0;
+    player.lastClearAtSec = -99;
     player.stats = {
       maxCombo: 0,
       tricksBought: 0,
@@ -233,6 +234,20 @@
               { id: 'bot1', name: 'Pip', petId: 'bloop', difficulty: 'family', isBot: true },
             ]);
     const isCoopBoss = !isSkillLab && (o.gameMode === 'coop_boss' || o.mode === 'coop_boss');
+    const isTeams = !isSkillLab && !isCoopBoss && (o.gameMode === 'versus_teams' || o.mode === 'versus_teams');
+    if (isTeams && seats.length < 4) {
+      const petKeys = Object.keys(C.PETS);
+      while (seats.length < 4) {
+        const idx = seats.length;
+        seats.push({
+          id: `bot_fill_${idx}`,
+          name: (C.BOT_NAMES && C.BOT_NAMES[(idx - 1) % C.BOT_NAMES.length]) || `Bot ${idx}`,
+          petId: petKeys[idx % petKeys.length],
+          difficulty: 'family',
+          isBot: true,
+        });
+      }
+    }
     const pureClassic = (isCoopBoss || isSkillLab) ? false : !!o.pureClassic;
     const allPro = seats.every((s) => (s.difficulty || 'family') === 'pro');
     const mode = isSkillLab ? 'skill_lab' : (isCoopBoss ? 'coop_boss' : (allPro ? 'knockout_bo3' : 'heart_rescue'));
@@ -245,11 +260,15 @@
     const players = seats.map((s, idx) => {
       const petId = C.PETS[s.petId] ? s.petId : 'sparky';
       const difficulty = C.DIFFICULTIES[s.difficulty] ? s.difficulty : 'family';
+      const teamId = isTeams
+        ? (s.teamId === 'moon' ? 'moon' : (s.teamId === 'sun' ? 'sun' : (idx < 2 ? 'sun' : 'moon')))
+        : null;
       const p = {
         id: String(s.id || `p${idx + 1}`),
         name: String(s.name || `Player ${idx + 1}`).slice(0, 18),
         petId,
         difficulty,
+        teamId,
         skills: sanitizeSkills(s.skills),
         isBot: isSkillLab ? false : !!s.isBot,
         isRemote: isSkillLab ? false : !!s.isRemote,
@@ -269,8 +288,11 @@
 
     return {
       mode,
-      gameMode: isSkillLab ? 'skill_lab' : (isCoopBoss ? 'coop_boss' : 'versus'),
+      gameMode: isSkillLab ? 'skill_lab' : (isCoopBoss ? 'coop_boss' : (isTeams ? 'versus_teams' : 'versus')),
       isSkillLab,
+      isTeams,
+      winningTeamId: null,
+      teamComboCooldown: { sun: 0, moon: 0 },
       arena,
       pureClassic,
       partyEventsEnabled,
@@ -569,8 +591,44 @@
     return (b.board.score || 0) - (a.board.score || 0);
   }
 
+  function getTeamSummary(match) {
+    const ids = ['sun', 'moon'];
+    const summary = ids.map((tid) => {
+      const members = match.players.filter((p) => p.teamId === tid);
+      const tDef = (C.TEAMS && C.TEAMS[tid]) || { id: tid, name: tid, badge: '⭐' };
+      return {
+        teamId: tid,
+        name: tDef.name,
+        badge: tDef.badge,
+        standingCount: members.filter((p) => !p.ko).length,
+        starPoints: members.reduce((s, p) => s + (p.starPoints || 0), 0),
+        heartsLost: members.reduce((s, p) => s + (p.heartsLost || 0), 0),
+        linesCleared: members.reduce((s, p) => s + ((p.board && p.board.linesClearedTotal) || 0), 0),
+        score: members.reduce((s, p) => s + ((p.board && p.board.score) || 0), 0),
+        members,
+      };
+    });
+    summary.sort((a, b) => {
+      if (match.finishReason !== 'timer' && b.standingCount !== a.standingCount) {
+        return b.standingCount - a.standingCount;
+      }
+      if (b.starPoints !== a.starPoints) return b.starPoints - a.starPoints;
+      if (a.heartsLost !== b.heartsLost) return a.heartsLost - b.heartsLost;
+      if (b.linesCleared !== a.linesCleared) return b.linesCleared - a.linesCleared;
+      return b.score - a.score;
+    });
+    return summary;
+  }
+
   function getStandings(match) {
-    return match.players.slice().sort((a, b) => compareStandings(match, a, b));
+    return match.players.slice().sort((a, b) => {
+      if (match.isTeams && match.winningTeamId) {
+        const aWin = a.teamId === match.winningTeamId ? 1 : 0;
+        const bWin = b.teamId === match.winningTeamId ? 1 : 0;
+        if (bWin !== aWin) return bWin - aWin;
+      }
+      return compareStandings(match, a, b);
+    });
   }
 
   function setTargetMode(match, playerId, mode) {
@@ -599,13 +657,16 @@
     }
     const target = getPlayer(match, targetId);
     if (!target || target.id === p.id || target.ko) return p.manualTargetId;
+    if (p.teamId && target.teamId && p.teamId === target.teamId) return p.manualTargetId;
     p.manualTargetId = target.id;
     return p.manualTargetId;
   }
 
   function resolveTargetId(match, attackerId) {
     const attacker = getPlayer(match, attackerId);
-    const candidates = match.players.filter((p) => p.id !== attackerId && !p.ko);
+    const candidates = match.players.filter((p) =>
+      p.id !== attackerId && !p.ko && !(attacker && attacker.teamId && p.teamId && p.teamId === attacker.teamId)
+    );
     if (!candidates.length) return null;
     if (candidates.length === 1) return candidates[0].id;
 
@@ -692,6 +753,10 @@
     if (!amount || !targetId) return { delivered: 0, blocked: false };
     const target = getPlayer(match, targetId);
     if (!target || target.ko) return { delivered: 0, blocked: false };
+    // Strict 2v2 zero friendly-fire guard
+    if (attacker && attacker.teamId && target.teamId && attacker.teamId === target.teamId) {
+      return { delivered: 0, blocked: false };
+    }
 
     // Option A Relaxed Family Ladder: 0 garbage sent to Kid players in Kid-vs-Kid play
     if (attacker.difficulty === 'kid' && target.difficulty === 'kid') {
@@ -704,7 +769,7 @@
     }
 
     // Option A Bot burst caps & breathing pauses
-    if (attacker.isBot) {
+    if (attacker.isBot && !o.bypassBotCooldown) {
       if (attacker.difficulty === 'pro') {
         amount = Math.min(amount, 3);
       } else if (attacker.difficulty === 'family') {
@@ -751,6 +816,19 @@
 
   function checkMatchEndAfterTopOut(match) {
     if (match.status !== 'playing') return;
+    if (match.isTeams) {
+      const sunStanding = match.players.filter((p) => p.teamId === 'sun' && !p.ko);
+      const moonStanding = match.players.filter((p) => p.teamId === 'moon' && !p.ko);
+      if (sunStanding.length > 0 && moonStanding.length > 0) return;
+      const winTeamId = sunStanding.length > 0 ? 'sun' : 'moon';
+      const winners = winTeamId === 'sun' ? sunStanding : moonStanding;
+      match.winningTeamId = winTeamId;
+      match.finishReason = 'team_ko';
+      match.status = 'finished';
+      match.winnerId = winners[0] ? winners[0].id : (getStandings(match)[0] ? getStandings(match)[0].id : null);
+      pushEvent(match, { type: 'match_end', winnerId: match.winnerId, winningTeamId: winTeamId, reason: 'team_ko' });
+      return;
+    }
     const standing = getStandingPlayers(match);
     if (standing.length > 1) return;
 
@@ -826,7 +904,7 @@
       triggerCheer(p, 'Fresh start!', { hop: true, duration: 2.3 });
       for (let i = 0; i < match.players.length; i++) {
         const other = match.players[i];
-        if (other.id !== p.id && !other.ko) {
+        if (other.id !== p.id && !other.ko && !(p.teamId && other.teamId && p.teamId === other.teamId)) {
           other.starPoints++;
         }
       }
@@ -846,7 +924,7 @@
       p.isSupporter = true;
       for (let i = 0; i < match.players.length; i++) {
         const other = match.players[i];
-        if (other.id !== p.id && !other.ko) {
+        if (other.id !== p.id && !other.ko && !(p.teamId && other.teamId && p.teamId === other.teamId)) {
           other.starPoints++;
         }
       }
@@ -965,9 +1043,9 @@
           }
         }
       } else {
-        const targetId = (res.countered && res.counterTargetId && getPlayer(match, res.counterTargetId) && !getPlayer(match, res.counterTargetId).ko)
-          ? res.counterTargetId
-          : resolveTargetId(match, player.id);
+        const counterTarget = res.countered && res.counterTargetId ? getPlayer(match, res.counterTargetId) : null;
+        const validCounter = counterTarget && !counterTarget.ko && !(player.teamId && counterTarget.teamId && player.teamId === counterTarget.teamId);
+        const targetId = validCounter ? counterTarget.id : resolveTargetId(match, player.id);
         const targetP = getPlayer(match, targetId);
         // All-Clear sends +2 bonus rows to Family/Pro rivals, and 0 harsh extra rows to Kids!
         const allClearBonus = (res.allClear && targetP && targetP.difficulty !== 'kid') ? 2 : 0;
@@ -992,6 +1070,47 @@
             label: 'COUNTER!',
             isBoomerang: true,
           });
+        }
+
+        // 2v2 Team Combo Burst: when both partners clear lines within 3.5s!
+        const nowSec = match.elapsedSec || 0;
+        if (match.isTeams && player.teamId) {
+          const partner = match.players.find((tm) => tm.id !== player.id && tm.teamId === player.teamId && !tm.ko);
+          const teamCd = (match.teamComboCooldown && match.teamComboCooldown[player.teamId]) || 0;
+          if (partner && partner.lastClearAtSec >= 0 && (nowSec - partner.lastClearAtSec) <= 3.5 && teamCd <= 0) {
+            if (!match.teamComboCooldown) match.teamComboCooldown = { sun: 0, moon: 0 };
+            match.teamComboCooldown[player.teamId] = 3.5;
+            const tDef = (C.TEAMS && C.TEAMS[player.teamId]) || { badge: '☀️', colour: '#ffd94a' };
+            const banner = `${tDef.badge} TEAM COMBO!`;
+            const duo = [player, partner];
+            for (let d = 0; d < duo.length; d++) {
+              const dp = duo[d];
+              if (!match.pureClassic) {
+                dp.coins = (dp.coins || 0) + 2;
+                dp.coinBounceTimer = 0.4;
+                spawnFlyingCoins(match, dp.id, 2, 10);
+              }
+              dp.petDanceTimer = Math.max(dp.petDanceTimer || 0, 1.4);
+              triggerCheer(dp, banner, { hop: true, attack: true, duration: 2.2 });
+              if (dp.board && dp.board.callouts) {
+                dp.board.callouts.push({
+                  text: banner,
+                  colour: tDef.colour,
+                  accent: '#fffbe0',
+                  row: 7,
+                  timer: C.CALLOUT_SEC,
+                  maxTimer: C.CALLOUT_SEC,
+                  big: true,
+                });
+              }
+            }
+            const rivalLeaderId = resolveTargetId(match, player.id);
+            if (rivalLeaderId) {
+              deliverGarbageAttack(match, player, rivalLeaderId, 1, banner, tDef.badge, tDef.colour, { bypassBotCooldown: true });
+            }
+            pushEvent(match, { type: 'team_combo', teamId: player.teamId, banner, players: [player.id, partner.id] });
+          }
+          player.lastClearAtSec = nowSec;
         }
       }
     }
@@ -1532,6 +1651,8 @@
     match.bountyHolderId = null;
     match.elapsedSec = 0;
     match.winnerId = null;
+    match.winningTeamId = null;
+    match.teamComboCooldown = { sun: 0, moon: 0 };
     match.lastRoundWinnerId = null;
     match.finishReason = '';
     match.partyEventNextTimer = C.PARTY_EVENT_INTERVAL_SEC;
@@ -1878,6 +1999,11 @@
       }
     }
 
+    if (match.teamComboCooldown) {
+      if (match.teamComboCooldown.sun > 0) match.teamComboCooldown.sun = Math.max(0, match.teamComboCooldown.sun - safeDt);
+      if (match.teamComboCooldown.moon > 0) match.teamComboCooldown.moon = Math.max(0, match.teamComboCooldown.moon - safeDt);
+    }
+
     if (match.status === 'playing' && match.mode === 'heart_rescue') {
       match.timerRemaining = Math.max(0, match.timerRemaining - safeDt);
       if (!match.sunsetFever && match.timerRemaining <= C.SUNSET_FEVER_SEC && match.timerRemaining > 0) {
@@ -1890,10 +2016,14 @@
       }
       if (match.timerRemaining <= 0) {
         match.finishReason = 'timer';
+        if (match.isTeams) {
+          const teamRanked = getTeamSummary(match);
+          match.winningTeamId = teamRanked[0] ? teamRanked[0].teamId : 'sun';
+        }
         const ranked = getStandings(match);
         match.status = 'finished';
         match.winnerId = ranked[0] ? ranked[0].id : null;
-        pushEvent(match, { type: 'match_end', winnerId: match.winnerId, reason: 'timer' });
+        pushEvent(match, { type: 'match_end', winnerId: match.winnerId, winningTeamId: match.winningTeamId || null, reason: 'timer' });
       }
     }
   }
@@ -2295,6 +2425,7 @@
     getPlayer,
     getStandingPlayers,
     getStandings,
+    getTeamSummary,
     computeMatchAwards,
     setTargetMode,
     cycleTargetMode,

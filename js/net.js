@@ -87,6 +87,7 @@
       petId: C.PETS[p.petId] ? p.petId : 'sparky',
       difficulty: C.DIFFICULTIES[p.difficulty] ? p.difficulty : 'family',
       skills: Array.isArray(p.skills) && p.skills.length === 2 ? p.skills.slice() : C.DEFAULT_SKILLS.slice(),
+      teamId: p.teamId === 'moon' ? 'moon' : (p.teamId === 'sun' ? 'sun' : null),
       isBot: !!p.isBot,
       isBotTakeover: !!p.isBotTakeover,
     };
@@ -206,7 +207,7 @@
     const state = {
       code,
       phase: 'lobby', // 'lobby' | 'match' | 'summary'
-      gameMode: o.gameMode === 'coop_boss' ? 'coop_boss' : 'versus',
+      gameMode: o.gameMode === 'coop_boss' ? 'coop_boss' : (o.gameMode === 'versus_teams' ? 'versus_teams' : 'versus'),
       arena: C.ARENAS && C.ARENAS[o.arena] ? o.arena : 'windmill_meadow',
       partyEventsEnabled: !!o.partyEventsEnabled,
       pureClassic: !!o.pureClassic,
@@ -353,7 +354,7 @@
         emitState();
       },
       setGameMode(mode) {
-        state.gameMode = mode === 'coop_boss' ? 'coop_boss' : 'versus';
+        state.gameMode = mode === 'coop_boss' ? 'coop_boss' : (mode === 'versus_teams' ? 'versus_teams' : 'versus');
         emitState();
       },
       setArena(arenaId) {

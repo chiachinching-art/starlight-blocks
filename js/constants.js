@@ -625,6 +625,11 @@
     return BOSS_CONFIG.slime_king;
   }
 
+  const TEAMS = {
+    sun: { id: 'sun', name: 'Sun Team', badge: '☀️', colour: '#ffd94a' },
+    moon: { id: 'moon', name: 'Moon Team', badge: '🌙', colour: '#8aa8ff' },
+  };
+
   const DEFAULT_SKILLS = ['star_sweep', 'dragon_blast'];
 
   const TRICKS = {
@@ -798,6 +803,7 @@
     BOSS_CONFIG,
     BOSSES,
     getBossForArena,
+    TEAMS,
     TRICKS,
     TRICK_SLOT_POOLS,
     SUPPORTER_STICKERS,

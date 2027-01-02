@@ -296,6 +296,17 @@
         refreshLobby();
       }
     },
+    onToggleBotTeam(idx) {
+      // Keep balanced 2v2: local player is on Sun Team, so tapping any bot makes that bot your Sun partner!
+      for (let i = 0; i < 3; i++) {
+        if (prefs.botConfigs[i]) {
+          prefs.botConfigs[i].teamId = (i === idx) ? 'sun' : 'moon';
+        }
+      }
+      ui.savePrefs(prefs);
+      A.playButton();
+      refreshLobby();
+    },
     onSelectArena(arenaId) {
       if (!C.ARENAS || !C.ARENAS[arenaId]) return;
       prefs.arena = arenaId;
@@ -550,16 +561,29 @@
   }
 
   function startSoloMatch() {
+    const isTeams = prefs.gameMode === 'versus_teams';
     const seats = [
-      Object.assign({ id: 'p1', isBot: false }, getLocalProfile()),
+      Object.assign({ id: 'p1', isBot: false, teamId: isTeams ? 'sun' : null }, getLocalProfile()),
     ];
-    for (let i = 0; i < prefs.botCount; i++) {
+    const count = isTeams ? 3 : prefs.botCount;
+    let sunPartnerSet = false;
+    for (let i = 0; i < count; i++) {
       const b = prefs.botConfigs[i];
+      let botTeam = null;
+      if (isTeams) {
+        if (!sunPartnerSet && (b.teamId === 'sun' || (i === 0 && !prefs.botConfigs.slice(0, 3).some((x) => x.teamId === 'sun')))) {
+          botTeam = 'sun';
+          sunPartnerSet = true;
+        } else {
+          botTeam = 'moon';
+        }
+      }
       seats.push({
         id: `bot${i + 1}`,
         name: b.name,
         petId: b.petId,
         difficulty: b.difficulty,
+        teamId: botTeam,
         skills: Bot.pickBotSkills ? Bot.pickBotSkills(b.difficulty, i, Math.random) : C.DEFAULT_SKILLS.slice(),
         isBot: true,
       });
@@ -761,6 +785,9 @@
         if (match && match.mode === 'coop_boss') ui.showToast('🌟 Starlight Zone! Double Boss Damage!');
       } else if (ev.type === 'party_event') {
         if (A.playPartyEvent) A.playPartyEvent();
+      } else if (ev.type === 'team_combo') {
+        if (A.playPartyEvent) A.playPartyEvent();
+        ui.showToast(`${ev.banner || '☀️ TEAM COMBO!'} +2🪙 & +1 row!`);
       } else if (ev.type === 'crown_bounty') {
         const holder = M.getPlayer(match, ev.playerId);
         if (holder) ui.showToast(`👑 ${holder.name} claimed the Star Crown (+1 row)!`);
@@ -918,7 +945,9 @@
     document.getElementById('gameModeRow').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-gmode]');
       if (!btn) return;
-      prefs.gameMode = btn.dataset.gmode === 'coop_boss' ? 'coop_boss' : 'versus';
+      const gm = btn.dataset.gmode;
+      prefs.gameMode = gm === 'coop_boss' ? 'coop_boss' : (gm === 'versus_teams' ? 'versus_teams' : 'versus');
+      if (prefs.gameMode === 'versus_teams') prefs.botCount = 3;
       ui.savePrefs(prefs);
       if (roomCtrl && roomCtrl.isHost) roomCtrl.setGameMode(prefs.gameMode);
       A.playButton();

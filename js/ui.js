@@ -320,7 +320,9 @@
           badgeEl.textContent = '2 / 2';
         }
       }
-      const isCoop = (roomState ? roomState.gameMode : prefs.gameMode) === 'coop_boss';
+      const activeGameMode = (roomState ? roomState.gameMode : prefs.gameMode) || 'versus';
+      const isCoop = activeGameMode === 'coop_boss';
+      const isTeams = activeGameMode === 'versus_teams';
       el('skillPickerSection').classList.toggle('hidden', !!prefs.pureClassic && !isCoop);
 
       // Storybook Arena Selector
@@ -340,11 +342,13 @@
         });
       }
 
-      // Game Mode Switcher (Versus vs Co-op Boss)
+      // Game Mode Switcher (Versus, 2v2 Teams, Co-op Boss)
       const vsBtn = el('modeVersusBtn');
+      const tmBtn = el('modeTeamsBtn');
       const cpBtn = el('modeCoopBtn');
       if (vsBtn && cpBtn) {
-        vsBtn.classList.toggle('selected', !isCoop);
+        vsBtn.classList.toggle('selected', !isCoop && !isTeams);
+        if (tmBtn) tmBtn.classList.toggle('selected', isTeams);
         cpBtn.classList.toggle('selected', isCoop);
       }
 
@@ -365,7 +369,8 @@
 
       const botList = el('botSeatList');
       botList.innerHTML = '';
-      for (let i = 0; i < prefs.botCount; i++) {
+      const displayBotCount = isTeams ? 3 : prefs.botCount;
+      for (let i = 0; i < displayBotCount; i++) {
         const cfg = prefs.botConfigs[i];
         const pet = C.PETS[cfg.petId] || C.PETS.bloop;
         const row = document.createElement('div');
@@ -377,6 +382,19 @@
 
         const controls = document.createElement('div');
         controls.className = 'seat-bot-controls';
+
+        if (isTeams) {
+          const teamId = cfg.teamId || (i === 0 ? 'sun' : 'moon');
+          const tBtn = document.createElement('button');
+          tBtn.type = 'button';
+          tBtn.className = `mini-pill seat-team-pill team-${teamId}`;
+          tBtn.textContent = teamId === 'sun' ? '☀️ Sun' : '🌙 Moon';
+          tBtn.title = 'Tap to swap partner onto Sun Team';
+          tBtn.addEventListener('click', () => {
+            if (handlers.onToggleBotTeam) handlers.onToggleBotTeam(i);
+          });
+          controls.appendChild(tBtn);
+        }
 
         // Per-Bot Pet Picker (Sparky, Bloop, Mocha, Rexy)
         const petSel = document.createElement('select');
@@ -467,7 +485,9 @@
       const arenaBoss = C.getBossForArena ? C.getBossForArena(curArena) : C.BOSS_CONFIG.slime_king;
       el('autoModePreview').textContent = isCoop
         ? `${arenaBoss.badge || '👑'} Co-op vs ${arenaBoss.name}`
-        : (allPro ? '👑 Knockout (Bo3)' : '💛 Heart Rescue');
+        : (isTeams
+          ? '☀️ Sun vs 🌙 Moon (2v2)'
+          : (allPro ? '👑 Knockout (Bo3)' : '💛 Heart Rescue'));
 
       // Start button state
       const startBtn = el('startMatchBtn');
@@ -623,10 +643,12 @@
         }
       } else {
         rivalBand.classList.toggle('mode-1v1', others.length === 1);
+        const mePlayer = M.getPlayer(match, localId);
         others.forEach((rv) => {
           const pet = C.PETS[rv.petId] || C.PETS.bloop;
+          const isPartner = !!(match.isTeams && mePlayer && mePlayer.teamId && rv.teamId === mePlayer.teamId);
           const card = document.createElement('div');
-          card.className = 'rival-card danger-green';
+          card.className = `rival-card danger-green${isPartner ? ' is-partner' : ''}${rv.teamId ? ` team-card-${rv.teamId}` : ''}`;
           card.dataset.playerId = rv.id;
 
           const cvs = document.createElement('canvas');
@@ -639,7 +661,8 @@
           const nameRow = document.createElement('div');
           nameRow.className = 'rival-name-row';
           const badgeEl = document.createElement('span');
-          badgeEl.textContent = pet.badge;
+          const teamPrefix = rv.teamId && C.TEAMS && C.TEAMS[rv.teamId] ? C.TEAMS[rv.teamId].badge : '';
+          badgeEl.textContent = `${teamPrefix}${pet.badge}`;
           const nameEl = document.createElement('span');
           nameEl.className = 'rival-name';
           nameEl.textContent = rv.name;
@@ -649,7 +672,7 @@
 
           const diffTag = document.createElement('div');
           diffTag.className = 'rival-points';
-          diffTag.textContent = C.DIFFICULTIES[rv.difficulty].label;
+          diffTag.textContent = isPartner ? 'Partner' : C.DIFFICULTIES[rv.difficulty].label;
           meta.appendChild(diffTag);
 
           const heartsEl = document.createElement('div');
@@ -659,6 +682,20 @@
           const pointsEl = document.createElement('div');
           pointsEl.className = 'rival-points';
           meta.appendChild(pointsEl);
+
+          let tossBtn = null;
+          if (isPartner) {
+            tossBtn = document.createElement('button');
+            tossBtn.type = 'button';
+            tossBtn.className = 'toss-helper-pill';
+            tossBtn.textContent = '🎁 4🪙';
+            tossBtn.title = `Toss a Golden Helper to partner ${rv.name} (4 coins)`;
+            tossBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (handlers.onTossHelper) handlers.onTossHelper(rv.id);
+            });
+            meta.appendChild(tossBtn);
+          }
 
           const targetBadge = document.createElement('span');
           targetBadge.className = 'rival-target-badge hidden';
@@ -671,7 +708,13 @@
           crownBadge.title = 'Star Crown Bounty (+1 attack row)';
           card.appendChild(crownBadge);
 
-          if (others.length >= 2) {
+          if (isPartner) {
+            card.classList.add('tappable-rival');
+            card.title = `Tap to toss a Golden Helper to ${rv.name} (4 coins)`;
+            card.addEventListener('click', () => {
+              if (handlers.onTossHelper) handlers.onTossHelper(rv.id);
+            });
+          } else if (others.length >= 2) {
             card.classList.add('tappable-rival');
             card.title = `Tap to target ${rv.name}`;
             card.addEventListener('click', () => {
@@ -681,7 +724,7 @@
 
           card.appendChild(meta);
           rivalBand.appendChild(card);
-          rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge, crownBadge });
+          rivalCanvases.set(rv.id, { card, canvas: cvs, heartsEl, pointsEl, targetBadge, crownBadge, tossBtn, isPartner });
         });
       }
 
@@ -1121,6 +1164,17 @@
           if (entry.crownBadge) {
             entry.crownBadge.classList.toggle('hidden', match.pureClassic || !rv.hasStarCrown || !!rv.ko);
           }
+          if (entry.tossBtn) {
+            const cd = Math.ceil(me.helperTossCooldown || 0);
+            const hide = match.pureClassic || !!rv.ko || !!me.ko;
+            entry.tossBtn.classList.toggle('hidden', hide);
+            if (!hide) {
+              const canAfford = (me.coins || 0) >= 4 && cd <= 0;
+              entry.tossBtn.classList.toggle('can-afford', canAfford);
+              entry.tossBtn.classList.toggle('cooling', cd > 0);
+              entry.tossBtn.textContent = cd > 0 ? `🎁 ${cd}s` : '🎁 4🪙';
+            }
+          }
           R.renderRivalBoard(entry.canvas, rv, timeSec, rvIdx++);
         });
       }
@@ -1274,6 +1328,9 @@
           if (match.bossVictory) {
             sittingWins.set('Team Boss Wins', (sittingWins.get('Team Boss Wins') || 0) + 1);
           }
+        } else if (match.isTeams && match.winningTeamId) {
+          const wt = (C.TEAMS && C.TEAMS[match.winningTeamId]) || { name: 'Sun Team' };
+          sittingWins.set(wt.name, (sittingWins.get(wt.name) || 0) + 1);
         } else if (winner) {
           sittingWins.set(winner.name, (sittingWins.get(winner.name) || 0) + 1);
         }
@@ -1284,6 +1341,12 @@
         el('victorySub').textContent = match.bossVictory
           ? `Brilliant teamwork! ${bossTitle} was defeated in ${formatClock(match.elapsedSec)}!`
           : `${bossTitle} wobbled away this time — ready for another go?`;
+      } else if (match.isTeams && match.winningTeamId) {
+        const wt = (C.TEAMS && C.TEAMS[match.winningTeamId]) || C.TEAMS.sun;
+        el('victoryTitle').textContent = `${wt.badge} ${wt.name} Wins!`;
+        el('victorySub').textContent = match.finishReason === 'timer'
+          ? '2v2 Family Teams · Ranked by combined team Star Points → fewest Hearts lost → lines cleared.'
+          : '2v2 Family Team Champions! Brilliant teamwork!';
       } else {
         el('victoryTitle').textContent = winner ? `${winner.name} Wins!` : 'Match Complete!';
         el('victorySub').textContent = match.mode === 'knockout_bo3'
@@ -1329,7 +1392,8 @@
         const leftWrap = document.createElement('div');
         leftWrap.className = 'standing-left';
         const leftSpan = document.createElement('span');
-        leftSpan.textContent = `#${idx + 1} ${pet.badge} ${p.name}`;
+        const tBadge = (match.isTeams && p.teamId && C.TEAMS && C.TEAMS[p.teamId]) ? `${C.TEAMS[p.teamId].badge} ` : '';
+        leftSpan.textContent = `#${idx + 1} ${tBadge}${pet.badge} ${p.name}`;
         leftWrap.appendChild(leftSpan);
         if (aw) {
           const awPill = document.createElement('span');
